@@ -40,6 +40,15 @@ language test modules, 5,500 tests, with the same results as `python`.
 statement and all 29 kinds of expression in Python 3.15's grammar, from
 `match` and `async` / `await` to generators, decorators and template strings.
 
+## Get Party
+
+**[Download the installer for macOS](https://github.com/partylang/party/releases/latest/download/party-0.1.0.pkg)**
+(Apple silicon; signed and notarized). It puts the `party` command in
+`/usr/local/bin`. Party needs `python3` and `cc`, which Apple's command line
+tools provide: `xcode-select --install`.
+
+Or, from a clone of this repository: `pip install .`
+
 ## Thirty seconds
 
 ```python

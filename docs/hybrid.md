@@ -7,7 +7,7 @@ party app.py
 ```
 
 A program that is inside [what PArty compiles](language.md) is compiled to
-assembly. One that is not (it imports Django, uses generators, mixes types in
+assembly. One that is not (it imports Django, needs big integers, mixes types in
 a list ...) still becomes a binary, with the same command: it carries the program's source and
 runs it on CPython, which it links instead of compiling. `party` says which of
 the two happened; `party --strict app.py` refuses the second and reports the

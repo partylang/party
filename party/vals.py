@@ -4,7 +4,7 @@ import copy
 import collections
 import os
 
-from .typesys import INT, mangle
+from .typesys import INT, CompileError, mangle
 
 # Object layout, see rt.py.
 LEN, ITEMS, FIELDS, MESSAGE, C_SLOTS = 16, 32, 32, 40, 48
@@ -307,6 +307,201 @@ def lift_class_level(tree):
     return Use().visit(tree)
 
 
+# ---- async ----------------------------------------------------------------
+# A coroutine is compiled as a generator: `async def` becomes `def`, `await x`
+# becomes `yield from x`, and what reaches the event loop (party/lib/asyncio.py)
+# through those yields is how long the coroutine wants to wait.
+
+LOOP = "asyncio__"      # the name the rewritten code uses for PArty's asyncio module
+
+
+def loop_call(name, *args):
+    return ast.Call(ast.Attribute(name_of(LOOP), name, ast.Load()), list(args), [])
+
+
+class Async(ast.NodeTransformer):
+    def __init__(self, tree):
+        self.count = 0
+        self.used = False
+        # names for asyncio's functions in this file: asyncio.run, or run after `from asyncio import run`
+        self.modules = {a.asname or a.name for n in tree.body if isinstance(n, ast.Import)
+                        for a in n.names if a.name == "asyncio"}
+        self.direct = {a.asname or a.name: a.name for n in tree.body
+                       if isinstance(n, ast.ImportFrom) and n.module == "asyncio" for a in n.names}
+
+    def fresh(self, what):
+        self.count += 1
+        return f"{what}__{self.count}"
+
+    def which(self, node):
+        """'gather', 'run' ... if node calls that function of asyncio."""
+        if not isinstance(node, ast.Call):
+            return None
+        f = node.func
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in self.modules:
+            return f.attr
+        if isinstance(f, ast.Name) and f.id in self.direct:
+            return self.direct[f.id]
+        return None
+
+    def gathered(self, call_node, wanted):
+        """asyncio.gather(...), with its results (wanted) or only for what the coroutines do."""
+        args = call_node.args
+        if len(args) == 1 and isinstance(args[0], ast.Starred):    # gather(*tasks): a list
+            return loop_call("_gather_list" if wanted else "_gather_list_quiet", args[0].value)
+        if wanted:
+            return loop_call("gather", *args)
+        return loop_call("_gather_quiet", *[loop_call("_quiet", a) for a in args])
+
+    def awaited(self, value, wanted):
+        """What `await value` yields from."""
+        if self.which(value) == "gather":
+            return self.gathered(value, wanted)
+        return value
+
+    # -- expressions: an await inside a larger expression is taken out in front of its statement
+
+    def hoist(self, node, pre):
+        if node is None:
+            return None
+        outer = self
+
+        class Hoist(ast.NodeTransformer):
+            def visit_Await(self, n):
+                name = outer.fresh("awaited")
+                value = outer.awaited(self.visit(n.value), True)
+                pre.append(ast.Assign([name_of(name, True)], ast.YieldFrom(value)))
+                return name_of(name)
+
+            def guarded(self, n):
+                if any(isinstance(x, ast.Await) for x in ast.walk(n)):
+                    raise CompileError("await inside and/or, a conditional expression, a comprehension or a lambda "
+                                       "is not supported: await into a variable first", n)
+                return n
+
+            visit_BoolOp = visit_IfExp = visit_ListComp = visit_SetComp = visit_DictComp = guarded
+            visit_GeneratorExp = visit_Lambda = guarded
+
+        return Hoist().visit(node)
+
+    # -- statements
+
+    def body(self, stmts, value_tasks):
+        out = []
+        for st in stmts:
+            out += self.statement(st, value_tasks)
+        return [ast.fix_missing_locations(ast.copy_location(made, stmts[0])) if not hasattr(made, "lineno") else
+                ast.fix_missing_locations(made) for made in out] if stmts else []
+
+    def statement(self, st, value_tasks):
+        pre = []
+        at = lambda made: ast.copy_location(made, st)      # noqa: E731
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return [self.visit(st)]
+        if isinstance(st, ast.Expr) and isinstance(st.value, ast.Await):      # await x, result unused
+            value = self.awaited(self.hoist(st.value.value, pre), False)
+            return [at(p) for p in pre] + [at(ast.Expr(ast.YieldFrom(value)))]
+        if isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Return)) and isinstance(st.value, ast.Await):
+            value = ast.YieldFrom(self.awaited(self.hoist(st.value.value, pre), True))
+            if isinstance(st, ast.Return):      # return await x
+                name = self.fresh("awaited")
+                return [at(p) for p in pre] + [at(ast.Assign([name_of(name, True)], value)), at(ast.Return(name_of(name)))]
+            st.value = value
+            return [at(p) for p in pre] + [st]
+        if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) \
+                and self.which(st.value) == "create_task" and st.targets[0].id not in value_tasks:
+            st.value = loop_call("_task_quiet", *st.value.args)       # nobody reads this task's result
+            return [st]
+        if isinstance(st, ast.Expr) and self.which(st.value) == "create_task":
+            return [at(ast.Expr(loop_call("_task_quiet", *st.value.args)))]
+        if isinstance(st, ast.While):
+            test = self.hoist(st.test, pre)
+            inner = self.body(st.body, value_tasks)
+            if pre:     # the condition awaits: it is worked out again at the top of every round
+                leave = ast.If(ast.UnaryOp(ast.Not(), test), [ast.Break()], [])
+                return [at(ast.While(ast.Constant(True), pre + [leave] + inner, []))]
+            st.test, st.body = test, inner
+            return [st]
+        if isinstance(st, ast.If):
+            st.test = self.hoist(st.test, pre)
+            st.body, st.orelse = self.body(st.body, value_tasks), self.body(st.orelse, value_tasks)
+        elif isinstance(st, (ast.For, ast.AsyncFor)):
+            # async for walks through an asynchronous generator; one that only yields is a generator like any other
+            st = at(ast.For(st.target, self.hoist(st.iter, pre), self.body(st.body, value_tasks),
+                            self.body(st.orelse, value_tasks)))
+        elif isinstance(st, ast.With):
+            for item in st.items:
+                item.context_expr = self.hoist(item.context_expr, pre)
+            st.body = self.body(st.body, value_tasks)
+        elif isinstance(st, ast.AsyncWith):
+            return self.async_with(st, 0, value_tasks)
+        elif isinstance(st, ast.Try):
+            st.body, st.orelse = self.body(st.body, value_tasks), self.body(st.orelse, value_tasks)
+            st.finalbody = self.body(st.finalbody, value_tasks)
+            for h in st.handlers:
+                h.body = self.body(h.body, value_tasks)
+        elif isinstance(st, ast.Match):
+            st.subject = self.hoist(st.subject, pre)
+            for case in st.cases:
+                case.body = self.body(case.body, value_tasks)
+        else:
+            st = self.hoist(st, pre)
+        return [at(p) for p in pre] + [st]
+
+    def async_with(self, st, index, value_tasks):
+        """async with m as x: body  is  x = await m.__aenter__(), the body, then await m.__aexit__(...)"""
+        if index == len(st.items):
+            return self.body(st.body, value_tasks)
+        pre, item = [], st.items[index]
+        manager = self.fresh("manager")
+        pre.append(ast.Assign([name_of(manager, True)], self.hoist(item.context_expr, pre)))
+        enter = ast.YieldFrom(ast.Call(ast.Attribute(name_of(manager), "__aenter__", ast.Load()), [], []))
+        pre.append(ast.Assign([item.optional_vars], enter) if item.optional_vars is not None else ast.Expr(enter))
+        nothing = [call("__nothing") for _ in range(3)]
+        leave = ast.Expr(ast.YieldFrom(ast.Call(ast.Attribute(name_of(manager), "__aexit__", ast.Load()), nothing, [])))
+        guarded = ast.Try(self.async_with(st, index + 1, value_tasks), [], [], [leave])
+        return [ast.copy_location(made, st) for made in pre + [guarded]]
+
+    def visit_AsyncFunctionDef(self, node):
+        self.used = True
+        # tasks whose result is read: `x = await task`, as opposed to a bare `await task`
+        bare = {id(n.value) for n in ast.walk(node) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Await)}
+        value_tasks = {n.value.id for n in ast.walk(node) if isinstance(n, ast.Await) and id(n) not in bare
+                       and isinstance(n.value, ast.Name)}
+        inner = self.body(node.body, value_tasks)
+        if not any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in walk_scope(inner)):
+            # a coroutine that never waits is still a coroutine: it must not run before it is awaited
+            inner.append(ast.If(ast.Constant(False), [ast.Expr(ast.Yield(ast.Constant(0.0)))], []))
+        made = ast.FunctionDef(name=node.name, args=node.args, body=inner, decorator_list=node.decorator_list,
+                               returns=None, type_params=[])
+        return ast.fix_missing_locations(ast.copy_location(made, node))
+
+    def visit_Expr(self, node):         # asyncio.run(main()) as a statement: the result is not needed
+        self.generic_visit(node)
+        if self.which(node.value) == "run":
+            self.used = True
+            node.value = ast.copy_location(loop_call("_run_quiet", *node.value.args), node.value)
+            ast.fix_missing_locations(node)
+        return node
+
+    def visit_Call(self, node):         # the other uses of asyncio's functions go to PArty's module too
+        self.generic_visit(node)
+        name = self.which(node)
+        if name is not None:
+            self.used = True
+            return ast.fix_missing_locations(ast.copy_location(loop_call(name, *node.args), node))
+        return node
+
+
+def without_async(tree):
+    worker = Async(tree)
+    tree = worker.visit(tree)
+    if worker.used:
+        bring = ast.Import([ast.alias("asyncio", LOOP)])
+        tree.body.insert(0, ast.fix_missing_locations(ast.copy_location(bring, tree.body[0])))
+    return tree
+
+
 # Names that come from one of PArty's own modules without being imported.
 IMPLICIT = {"ExceptionGroup": "_groups", "Template": "_templates", "Interpolation": "_templates"}
 
@@ -315,6 +510,7 @@ def prepare(tree):
     """Everything that is done to a syntax tree before it is lowered."""
     # `from __future__ import ...` asks for what this Python does anyway
     tree.body = [st for st in tree.body if not (isinstance(st, ast.ImportFrom) and st.module == "__future__")]
+    tree = without_async(tree)
     tree = lift_class_level(tree)
     tree = Undecorate().visit(tree)
     tree = PrepareMatch().visit(tree)

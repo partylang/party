@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.3%C3%97%20CPython-e76624?style=for-the-badge" alt="8.3 times the speed of CPython"></a>
-  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-59%20of%2059-2ea44f?style=for-the-badge" alt="59 of 59 tests pass"></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-69%20of%2069-2ea44f?style=for-the-badge" alt="69 of 69 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>
@@ -35,6 +35,10 @@ in one list, needs big integers), the same command still gives you one binary,
 which runs on the Python inside it with its computing functions compiled.
 CPython's own test suite is the yardstick: a PArty binary runs 75 of its
 language test modules, 5,500 tests, with the same results as `python`.
+
+**Every kind of Python syntax compiles to assembly**: all 28 kinds of
+statement and all 29 kinds of expression in Python 3.15's grammar, from
+`match` and `async` / `await` to generators, decorators and template strings.
 
 ## Thirty seconds
 
@@ -142,14 +146,14 @@ counting route drops from 246 ms to 13 ms. [How to run them](demos/README.md).
 |---|---|
 | **Values** | `int` `float` `bool` `str` `list` `dict` `set` `tuple` `None`, instances of your classes |
 | **Control** | `if` `while` `for` `break` `continue` `match` `with` `try` / `except` / `else` / `finally` `raise` `assert` |
-| **Functions** | defaults, keyword arguments, `*args`, decorators, recursion, `lambda`, nested defs, functions as arguments and results |
+| **Functions** | defaults, keyword arguments, `*args`, decorators, generators, `async` / `await`, recursion, `lambda`, nested defs, functions as arguments and results |
 | **Classes** | fields, methods, class constants, `@property` `@staticmethod` `@classmethod`, single inheritance, `super()`, overriding, `__str__` `__eq__` `__lt__` `__add__` `__len__` and friends |
 | **Text** | f-strings with Python's number formats (`:,.2f` `:.3e` `:#x` `:+.1%` ...), slicing, 16 `str` methods, exact float printing |
 | **Containers** | list, dict and set comprehensions, `sorted` / `min` / `max` with `key=`, `map` `filter` `zip` `enumerate`, tuples as dict keys |
 | **Files** | `open` for text, `read` `readline` `write`, `with open(...) as f`, `print(..., file=f)` |
 | **Modules** | your own files, and PArty's versions of `math` `random` `os` `os.path` `sys` `time` `string` `bisect` `heapq` `functools` `keyword` |
 
-**Not compiled to assembly yet:** generators, async, `**kwargs`, big integers,
+**Not compiled to assembly yet:** `**kwargs`, big integers,
 binary files, and anything whose type changes at run time. A program that uses
 them is built as a hybrid binary; with `--strict` it is rejected with the line
 and the reason. The exact

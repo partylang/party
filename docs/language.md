@@ -51,6 +51,9 @@ PArty compiles a subset of Python. No annotations are needed.
   and with arguments: `@cache`, `@scaled(10)`); `lambda`, defs inside functions, and functions passed
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with
   `key=`, `map`, `filter`
+- **Async:** `async def`, `await`, `async with`, `async for`, and `asyncio`'s
+  `run`, `sleep`, `gather` and `create_task`, on an event loop of PArty's own
+  that runs tasks in the order asyncio does
 - **Generators:** functions with `yield` and `yield from`, generator
   expressions kept in variables, passed around and returned; `for`, `next()`
   with or without a default, `in`, unpacking, and `list sum min max sorted any
@@ -110,8 +113,8 @@ argument of `sum`, `list`, `sorted`, `min`, `max`, `any`, `all` or `join` it
 has no such limit: there it is run at once.)
 
 Not there yet: big integers, values whose type changes at run time,
-decorators, `nonlocal`, binary files, sets, slices with a step, class
-attributes, properties, multiple inheritance, packages with relative imports. Anything outside the
+`**kwargs`, binary files, slices with a step, multiple inheritance, packages
+with relative imports, and most of the standard library. Anything outside the
 subset is a compile error, never a silently different result.
 
 See also [Differences from Python](differences.md) and the

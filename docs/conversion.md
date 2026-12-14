@@ -11,14 +11,14 @@ compiler or the library changes.
 
 | Measure | Today | Goal |
 |---|---|---|
-| Statement kinds compiled | 25 of 28 | 28 |
-| Expression kinds compiled | 26 of 29 | 29 |
+| Statement kinds compiled | 28 of 28 | 28 |
+| Expression kinds compiled | 29 of 29 | 29 |
 | Standard library modules with a PArty version | 11 of 192, most partial | 192 |
 | Value types | `int float bool str list dict set tuple None` and class instances | adds `bytes complex frozenset` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
-| Tests passing (`python3 tests/run.py`) | 59 of 59 | all |
+| Tests passing (`python3 tests/run.py`) | 69 of 69 | all |
 | CPython's own language tests, run by a PArty binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,528 tests, same results as python | all |
-| Syntax by usage: statements and expressions in CPython's library that are of kinds PArty compiles | 99.82% (what is left: async/await and generators) | 100% |
+| Syntax by usage: statements and expressions in CPython's library that are of kinds PArty compiles | 100.00% (3,372,548 of 3,372,548) | 100% |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
@@ -88,27 +88,30 @@ compiled code runs with Python's interpreter lock held.
 
 ## Language
 
-Converted: `int`, `float`, `bool`, `str`, `list`, `dict`, `tuple`, `None`; arithmetic,
-comparison and boolean operators; `if`, `while`, `for`, `break`, `continue`,
-`del`, `assert`, `global`; functions with defaults and keyword arguments;
-comprehensions; f-strings with width, alignment and fill; classes with single
-inheritance, `super()` and special methods; exceptions with `try` / `except` /
-`else` / `finally`; `with`; text files; `lambda`, nested defs and functions as
-values (one particular function per variable); `key=` functions, `map`,
-`filter`; `import` of the user's own files and
-of PArty's library modules.
+Every kind of statement and expression in Python's grammar is compiled (28 of
+28 and 29 of 29; `python3 tests/conformance.py` counts them, and
+[Language](language.md) lists what each covers). Converted: `int`, `float`,
+`bool`, `str`, `list`, `dict`, `set`, `tuple`, `None`; all operators; every
+control statement including `match`; functions with defaults, keyword
+arguments, `*args`, decorators, closures and `nonlocal`; generators and
+coroutines (`async` / `await` on PArty's own event loop); comprehensions;
+f-strings with Python's format specs; classes with single inheritance,
+`super()`, special methods, class constants, properties, static and class
+methods; exceptions, `except*`, `with`; text files; type aliases and type
+parameters; `import` of the user's own files and of PArty's library modules.
+
+That every kind is compiled does not mean every program is: the rows below
+are what still sends a program to the hybrid path.
 
 Not converted, roughly in the order they block library code:
 
 | Missing | What it blocks |
 |---|---|
-| A variable or container holding different functions; `nonlocal`; decorators | callback tables, `functools`, most decorator-based code |
-| Generators (`yield`) | `itertools`, lazy iteration |
-| `*args` / `**kwargs`, starred expressions | 79 library files stop here first |
-| Class attributes, properties, decorators, multiple inheritance | 69 + 54 library files stop here first |
-| A variable or container holding more than one type | `json.loads`, most dynamic code |
+| Library modules PArty has no version of (`codecs`, `collections`, `re`, `io`, `builtins` ...) | most library files stop at an import |
+| Base classes from other modules, multiple inheritance, relative imports | about 90 library files stop here first |
+| A variable or container holding more than one type, or different functions | `json.loads`, callback tables, most dynamic code |
 | Big integers | results beyond 64 bits raise `OverflowError` today |
-| Sets, slices with a step, `nonlocal`, walrus, `match`, `async` / `await` | |
+| `**kwargs`, keyword-only parameters, property setters, slices with a step | |
 | Bytes | `struct`, `base64`, `hashlib`, sockets |
 
 ## Standard library
@@ -158,7 +161,6 @@ Accelerator limits, measured or known:
 
 ## Next
 
-1. Generators.
 2. `**kwargs`, property setters, and containers that hold different functions.
 3. Automatic compilation in hybrid binaries: also for imported modules and for methods.
 4. Accelerator: class instances across the boundary; containers in the functions that hybrid binaries compile automatically; free what a function built before it raised.
@@ -203,3 +205,5 @@ Accelerator limits, measured or known:
 - **2026-12-14** `party app.py` now builds every Python program: to assembly when the whole program compiles, otherwise as a hybrid binary (what `--hybrid` asked for before). `--strict` refuses a program that is not compiled whole. Tests, benchmarks and the compiled demos use `--strict`.
 - **2026-12-14** `isinstance(x, C)` narrows `x` to `C` inside the branch it guards (`if`, `elif`, `and`, conditional expressions), so fields and methods of a subclass can be used there. `from __future__ import ...` is accepted. Tests: 58 of 58.
 - **2026-12-14** Classes: constants in the class body, `@staticmethod`, `@classmethod` (lifted to module level by a rewrite of the syntax tree) and `@property`. Tests: 59 of 59.
+- **2026-12-14** Generators: `yield`, `yield from` with return values, generator expressions as values, `send` / `throw` / `close`; compiled as resumable functions whose live values sit in the generator object (1.5 ns per value, 16x CPython on a 50M-item loop); abandoned generators run their `finally` blocks and free what they hold.
+- **2026-12-14** `async def`, `await`, `async with`, `async for`: a coroutine is rewritten into a generator before lowering, and `party/lib/asyncio.py` is an event loop on generators with `run`, `sleep`, `gather` and `create_task` that runs tasks in asyncio's order. With this, every kind of statement (28 of 28) and expression (29 of 29) in Python's grammar is compiled, and syntax by usage over CPython's library is 100%. Tests: 69 of 69.

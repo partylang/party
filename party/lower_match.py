@@ -165,6 +165,10 @@ class MatchMixin:
                 return False
         return True
 
+    def builtin___nothing(self, n):
+        """A None that can be passed where a value of any type is expected (see async with in vals.py)."""
+        return Val(self.const(0), Var(nullable=True))
+
     def builtin___cast(self, n):
         """The value, known to be an instance of the class: only made after an isinstance test."""
         v = self.expr(n.args[0])

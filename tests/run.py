@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential tests: every program must behave the same under CPython and PArty."""
+"""Differential tests: every program must behave the same under CPython and Party."""
 import glob
 import os
 import subprocess
@@ -38,7 +38,7 @@ for path in programs:
         leaks = "try:" in f.read()
     code, out, err = run(STRICT + ["--run", path] + ([] if leaks else ["--leak-check"]))
     report((code, out) == (want_code, want_out), path,
-           f"  CPython: exit {want_code}\n{want_out}\n  PArty: exit {code}\n{out}{err}")
+           f"  CPython: exit {want_code}\n{want_out}\n  Party: exit {code}\n{out}{err}")
 
 # Behaviour that deliberately differs from CPython; expectations are in the header.
 for path in sorted(glob.glob(os.path.join(ROOT, "tests", "party_only", "*.py"))):
@@ -53,7 +53,7 @@ for path in sorted(glob.glob(os.path.join(ROOT, "tests", "party_only", "*.py")))
     ok = code == int(want["exit"]) and want["stderr"] in err and out.strip() == want.get("stdout", "")
     report(ok, path, f"  expected {want}\n  got exit {code}\n{out}{err}")
 
-# Programs outside what PArty compiles: --hybrid builds a binary that runs them on CPython.
+# Programs outside what Party compiles: --hybrid builds a binary that runs them on CPython.
 sys.path.insert(0, ROOT)
 from party import hybrid  # noqa: E402
 
@@ -72,7 +72,7 @@ for path in sorted(glob.glob(os.path.join(ROOT, "tests", "hybrid", "*.py"))):
     report(built and (code, out) == (want_code, want_out), path,
            f"  CPython: exit {want_code}\n{want_out}\n  hybrid binary: exit {code}\n{out}{err}")
 
-# ... and a program PArty does compile stays pure assembly even with --hybrid.
+# ... and a program Party does compile stays pure assembly even with --hybrid.
 if hybrid.library() is not None:
     path = os.path.join(ROOT, "examples", "inventory.py")
     code, out, err = run(PARTY + ["--hybrid", "-S", "-o", "-", path])

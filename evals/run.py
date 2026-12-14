@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every evaluation of PArty, with one command.
+"""Every evaluation of Party, with one command.
 
     python3 evals/run.py                  all of them (about four minutes)
     python3 evals/run.py --quick          without the speed measurements (about two minutes)
@@ -54,7 +54,7 @@ def venv_python():
 # ---- correctness ------------------------------------------------------------
 
 def tests():
-    """Programs compiled by PArty print what CPython prints, and free their memory"""
+    """Programs compiled by Party print what CPython prints, and free their memory"""
     done = run([sys.executable, "tests/run.py"])
     lines = [line for line in done.stdout.splitlines() if line.startswith(("ok ", "FAIL"))]
     passed = sum(line.startswith("ok ") for line in lines)
@@ -89,8 +89,8 @@ def frameworks():
             want = run([python, app], cwd=tmp, check=True).stdout
             got = run([binary], cwd=tmp, check=True).stdout
             # the Flask demo reports which engine ran each function: that is the one intended difference
-            same = got.replace("compiled by PArty", "python") == want and want.strip() != ""
-            compiled = got.count("compiled by PArty") > 0
+            same = got.replace("compiled by Party", "python") == want and want.strip() != ""
+            compiled = got.count("compiled by Party") > 0
             rows.append({"name": name, "same_output": same, "functions_compiled": compiled})
             passed += same
     if passed != len(rows) or not rows[0]["functions_compiled"]:
@@ -106,7 +106,7 @@ def conformance():
     done = run([sys.executable, "tests/conformance.py"], check=True)
     numbers = {}
     for key, pattern in (("statements", r"statements: (\d+) of (\d+)"), ("expressions", r"expressions: (\d+) of (\d+)"),
-                         ("library_modules", r"with a PArty version: (\d+) of (\d+)"),
+                         ("library_modules", r"with a Party version: (\d+) of (\d+)"),
                          ("stdlib_files", r"standard library \([^)]*\): (\d+) of (\d+)")):
         found = re.search(pattern, done.stdout)
         if not found:
@@ -119,7 +119,7 @@ def conformance():
 
 
 def cpython():
-    """CPython's own test suite: its language tests run by a PArty binary, and syntax kinds by usage"""
+    """CPython's own test suite: its language tests run by a Party binary, and syntax kinds by usage"""
     done = run([sys.executable, os.path.join("tests", "cpython", "suite.py")])
     line = [l for l in done.stdout.splitlines() if l.startswith("RESULT ")]
     if not line:
@@ -184,7 +184,7 @@ EVALS = [("tests", "correctness", tests), ("accelerator", "correctness", acceler
 
 
 def setup():
-    """Make demos/.venv with the web frameworks and this copy of PArty in it."""
+    """Make demos/.venv with the web frameworks and this copy of Party in it."""
     if not os.path.exists(VENV_PYTHON):
         print("making demos/.venv ...")
         subprocess.run([sys.executable, "-m", "venv", os.path.dirname(os.path.dirname(VENV_PYTHON))], check=True)
@@ -212,7 +212,7 @@ def main():
     chosen = [e for e in EVALS if (e[0] in args.names if args.names else not (args.quick and e[1] == "speed"))]
 
     results, failed = {}, 0
-    print(f"PArty evaluations on Python {platform.python_version()}, {platform.machine()} {platform.system()}\n")
+    print(f"Party evaluations on Python {platform.python_version()}, {platform.machine()} {platform.system()}\n")
     for name, kind, fn in chosen:
         if sys.stdout.isatty():
             print(f"  {name:12} ...", end="", flush=True)

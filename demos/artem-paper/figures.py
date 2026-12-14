@@ -184,9 +184,9 @@ def speed(theme_name):
     height = top + row_h * len(rows) + 56
     most = max(r["speedup"] for r in rows)
     total = data["total"]
-    body = [text(24, 34, f"The paper's experiments, {total['speedup']:.1f}× faster as a PArty binary", t["text"], 17, weight="600"),
+    body = [text(24, 34, f"The paper's experiments, {total['speedup']:.1f}× faster as a Party binary", t["text"], 17, weight="600"),
             text(24, 56, f"Same file, same printed numbers. CPython {data['python']}: {total['cpython_seconds']:.1f} s "
-                 f"for all six. PArty: {total['party_seconds']:.1f} s.", t["muted"], 13)]
+                 f"for all six. Party: {total['party_seconds']:.1f} s.", t["muted"], 13)]
     for k, r in enumerate(rows):
         y = top + k * row_h
         body.append(text(24, y + 16, r["name"], t["text"], 14, weight="600"))

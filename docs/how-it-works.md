@@ -52,7 +52,7 @@ source.py
   top-level code becomes an init function that runs once, at the first import
   statement that executes.
 - **Runtime.** `party/rt.py` holds the allocator, strings, lists, dicts,
-  printing and exception machinery. It is written in PArty's own Python subset,
+  printing and exception machinery. It is written in Party's own Python subset,
   plus a few intrinsics for raw memory and system calls, and is compiled into
   each program by the same pipeline. Only the functions a program uses are
   included.

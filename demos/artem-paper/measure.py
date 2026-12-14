@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every experiment of vmg.py under CPython and as a PArty binary, check
+"""Run every experiment of vmg.py under CPython and as a Party binary, check
 that both print the same, and time them.
 
     python3 measure.py            # writes results.json, output.txt and build/points/
@@ -52,7 +52,7 @@ def main():
     subprocess.run([binary, "deficit"], capture_output=True)      # macOS checks a new binary on its first start
 
     rows, outputs = [], []
-    print(f"{'experiment':12} {'CPython':>9} {'PArty':>9} {'speedup':>8}  output")
+    print(f"{'experiment':12} {'CPython':>9} {'Party':>9} {'speedup':>8}  output")
     for name in EXPERIMENTS:
         py_seconds, py_out = best([sys.executable, "vmg.py", name], max(args.runs - 1, 1))
         pa_seconds, pa_out = best([binary, name], args.runs)

@@ -568,7 +568,7 @@ class DataMixin:
             if kind in ("F", "E", "G"):
                 s = helper("upper", s)
         else:
-            raise bad(f"'{kind}' is not a presentation PArty has for {show(t)}")
+            raise bad(f"'{kind}' is not a presentation Party has for {show(t)}")
         if number:
             if sep:
                 if width and (zero or align == "="):

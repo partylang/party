@@ -46,7 +46,7 @@ cannot:
   module-level things named after the class. In a class method `cls` is the
   class the method was written in, also when it is called on a subclass.
   `@property` has no setter. Other decorators on methods are not supported.
-- A coroutine is compiled as a generator, and `asyncio` is PArty's own small
+- A coroutine is compiled as a generator, and `asyncio` is Party's own small
   event loop: `run`, `sleep`, `gather` and `create_task`. There are no
   futures, queues, locks, timeouts, streams or threads. `await` inside
   `and` / `or`, a conditional expression, a comprehension or a lambda is

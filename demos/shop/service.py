@@ -1,4 +1,4 @@
-"""A small shop service: FastAPI, a SQLite database, and analytics compiled by PArty.
+"""A small shop service: FastAPI, a SQLite database, and analytics compiled by Party.
 
     party --hybrid service.py -o shop     # build a binary (from a virtual environment with fastapi and party)
     ./shop serve                          # serve on http://127.0.0.1:8770
@@ -126,7 +126,7 @@ def stats():
 @app.get("/customers/{name}/report")
 def report(name: str, budget: int = 60000, engine: str = "compiled"):
     """Analytics over a customer's order history. engine=compiled runs the
-    PArty-compiled functions, engine=python the same file under CPython."""
+    Party-compiled functions, engine=python the same file under CPython."""
     if engine not in ("compiled", "python"):
         raise HTTPException(status_code=422, detail="engine must be compiled or python")
     lib = compiled_analytics if engine == "compiled" else python_analytics

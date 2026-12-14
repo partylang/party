@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""PArty against CPython's own test suite (the `test` package that ships with Python).
+"""Party against CPython's own test suite (the `test` package that ships with Python).
 
     python3 tests/cpython/suite.py                 # both measurements
     python3 tests/cpython/suite.py test_grammar    # only these modules
 
-1. The language tests of CPython, run by a PArty binary (built with --hybrid
+1. The language tests of CPython, run by a Party binary (built with --hybrid
    from driver.py) and by python: both must report the same tests run, failed
    and skipped for every module.
 2. Syntax by usage: every statement and expression in CPython's library and
-   tests is counted by kind, and the share whose kind PArty compiles to
+   tests is counted by kind, and the share whose kind Party compiles to
    assembly is reported, with the kinds that are still missing.
 """
 import ast
@@ -50,7 +50,7 @@ def results(cmd, module):
 
 
 def run_tests(modules):
-    """[(module, what python reported, what the PArty binary reported)]"""
+    """[(module, what python reported, what the Party binary reported)]"""
     tests_dir = os.path.join(sysconfig.get_paths()["stdlib"], "test")
     modules = [m for m in modules if os.path.exists(os.path.join(tests_dir, m + ".py"))
                or os.path.isdir(os.path.join(tests_dir, m))]
@@ -97,18 +97,18 @@ def main():
     rows = run_tests(modules)
     same = sum(py == pa for _, py, pa in rows)
     ran = 0
-    print(f"{'module':28} {'python':>26}   PArty binary")
+    print(f"{'module':28} {'python':>26}   Party binary")
     for module, py, pa in rows:
         shown = py[len(module) + 1:].split(" failed=")[0] + " failed=" + py.split(" failed=")[1].split()[0] \
             if " failed=" in py else py[len(module) + 1:]
         if " ran=" in py:
             ran += int(py.split(" ran=")[1].split()[0])
         print(f"{module:28} {shown:>26}   {'same' if py == pa else 'DIFFERENT: ' + pa[len(module) + 1:][:60]}")
-    print(f"\nCPython's own tests, run by a PArty binary: {same} of {len(rows)} modules report the same as python "
+    print(f"\nCPython's own tests, run by a Party binary: {same} of {len(rows)} modules report the same as python "
           f"({ran} tests)")
     compiled, total, missing = syntax_by_usage()
     print(f"syntax by usage: {compiled} of {total} statements and expressions in CPython's library and tests "
-          f"are of kinds PArty compiles ({100 * compiled / total:.2f}%)")
+          f"are of kinds Party compiles ({100 * compiled / total:.2f}%)")
     for kind, count in sorted(missing.items(), key=lambda item: -item[1]):
         print(f"  not yet: {kind:18} {count:7}")
     summary = {"modules": len(rows), "same": same, "tests": ran, "syntax_compiled": compiled, "syntax_total": total,

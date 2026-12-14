@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for party.accel: every call is made twice, to the PArty-compiled
+"""Tests for party.accel: every call is made twice, to the Party-compiled
 function and to the same function run by CPython, and must give the same
 result or raise the same kind of exception. The host process must survive.
 
@@ -113,7 +113,7 @@ try:
     check(False, "checked(0) should raise")
 except RuntimeError as e:   # no built-in base: arrives as a RuntimeError subclass
     check(type(e) is c.Oops and str(e) == "zero", "Oops", repr(e))
-got = outcome(c.overflow, [10 ** 6], {})    # PArty ints are 64-bit; CPython's are not
+got = outcome(c.overflow, [10 ** 6], {})    # Party ints are 64-bit; CPython's are not
 check(got[0] == "raised" and got[1][0] == "OverflowError", "overflow raises OverflowError", str(got))
 check(c.overflow(1000) == 10 ** 12, "overflow(1000)")
 check(not hasattr(c, "_helper"), "names starting with _ are not exported")

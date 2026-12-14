@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Performance tests: every program in this directory is run under CPython and
-as a PArty binary. Reports the best wall-clock time of several runs, the peak
+as a Party binary. Reports the best wall-clock time of several runs, the peak
 memory, and checks that both printed the same thing.
 
     python3 bench/run.py              all benchmarks
@@ -54,7 +54,7 @@ def main():
     args = ap.parse_args()
     names = args.names or sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(HERE, "*.py"))
                                  if os.path.basename(p) != "run.py")
-    print(f"{'benchmark':15} {'CPython':>9} {'PArty':>9} {'speedup':>8} {'CPython MB':>11} {'PArty MB':>8}  output")
+    print(f"{'benchmark':15} {'CPython':>9} {'Party':>9} {'speedup':>8} {'CPython MB':>11} {'Party MB':>8}  output")
     ratios, rows = [], []
     with tempfile.TemporaryDirectory() as tmp:
         for name in names:

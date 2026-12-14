@@ -1,4 +1,4 @@
-"""Functions for PArty to compile. Ordinary Python: `import hot` works too."""
+"""Functions for Party to compile. Ordinary Python: `import hot` works too."""
 
 
 def collatz_longest(limit: int) -> int:

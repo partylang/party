@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Getting started](getting-started.md) · [Language](language.md) · [Library](standard-library.md) · [Hybrid](hybrid.md) · [Accelerator](accelerator.md) · [Performance](performance.md) · [How it works](how-it-works.md)
 
-PArty can also compile a file into a shared library, so that an ordinary
+Party can also compile a file into a shared library, so that an ordinary
 Python program (a Django view, a FastAPI endpoint, a script) runs on CPython
 and hands only its compute-heavy functions to compiled code:
 

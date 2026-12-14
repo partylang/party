@@ -10,7 +10,7 @@
    "status": "pass",
    "kind": "correctness",
    "seconds": 15.4,
-   "what": "Programs compiled by PArty print what CPython prints, and free their memory"
+   "what": "Programs compiled by Party print what CPython prints, and free their memory"
   },
   "accelerator": {
    "passed": 452,

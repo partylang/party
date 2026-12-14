@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Getting started](getting-started.md) · [Language](language.md) · [Library](standard-library.md) · [Hybrid](hybrid.md) · [Accelerator](accelerator.md) · [Performance](performance.md) · [How it works](how-it-works.md)
 
-PArty compiles a subset of Python. No annotations are needed.
+Party compiles a subset of Python. No annotations are needed.
 
 ## What compiles
 
@@ -52,7 +52,7 @@ PArty compiles a subset of Python. No annotations are needed.
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with
   `key=`, `map`, `filter`
 - **Async:** `async def`, `await`, `async with`, `async for`, and `asyncio`'s
-  `run`, `sleep`, `gather` and `create_task`, on an event loop of PArty's own
+  `run`, `sleep`, `gather` and `create_task`, on an event loop of Party's own
   that runs tasks in the order asyncio does
 - **Generators:** functions with `yield` and `yield from`, generator
   expressions kept in variables, passed around and returned; `for`, `next()`

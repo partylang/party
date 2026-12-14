@@ -40,18 +40,18 @@ def compile_source(source, filename, leak_check=False):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="party", description="PArty: compile Python straight to assembly.")
-    ap.add_argument("--version", action="version", version=f"PArty {__version__}")
+    ap = argparse.ArgumentParser(prog="party", description="Party: compile Python straight to assembly.")
+    ap.add_argument("--version", action="version", version=f"Party {__version__}")
     ap.add_argument("source", help="Python source file")
     ap.add_argument("-o", "--output", help="output file (with -S or --ir, '-' writes to stdout)")
     ap.add_argument("-S", dest="asm_only", action="store_true", help="emit assembly only, do not assemble")
     ap.add_argument("--ir", action="store_true", help="emit the intermediate representation instead")
     ap.add_argument("-r", "--run", action="store_true", help="run the program after building it")
     ap.add_argument("--strict", action="store_true",
-                    help="only compile to assembly: refuse a program that is outside what PArty compiles, "
+                    help="only compile to assembly: refuse a program that is outside what Party compiles, "
                          "with the line and the reason")
     ap.add_argument("--hybrid", action="store_true",
-                    help="what party does anyway unless --strict is given: a program outside what PArty "
+                    help="what party does anyway unless --strict is given: a program outside what Party "
                          "compiles becomes a binary that runs on the Python inside it")
     ap.add_argument("--no-auto", action="store_true",
                     help="with --hybrid: do not compile any function of a program that runs on CPython")
@@ -103,7 +103,7 @@ def main(argv=None):
         if e.in_runtime:
             sys.exit(f"party: internal error in runtime function {e.in_runtime}(), rt.py line {e.lineno}: {e}")
         problem = f"{e.path or args.source}:{e.lineno}: {e}"
-        # Every Python program builds: one PArty cannot compile whole becomes a
+        # Every Python program builds: one Party cannot compile whole becomes a
         # hybrid binary. --strict, and the options that only make sense for
         # pure assembly, ask for the error instead.
         if (args.strict or args.ir or args.leak_check) and not args.hybrid:
@@ -138,7 +138,7 @@ def main(argv=None):
             f.write(text)
         exe = args.output or (os.path.join(tmp, stem) if args.run else stem)
         if subprocess.run(["cc", "-o", exe, asm_path] + link).returncode:
-            sys.exit("party: the assembler rejected the generated code; this is a bug in PArty")
+            sys.exit("party: the assembler rejected the generated code; this is a bug in Party")
         if args.run:
             code = subprocess.run([os.path.abspath(exe)]).returncode
             sys.exit(code if code >= 0 else 128 - code)

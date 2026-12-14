@@ -1,6 +1,6 @@
-"""Calling PArty-compiled code from ordinary Python.
+"""Calling Party-compiled code from ordinary Python.
 
-Put the compute-heavy functions of a program in a file PArty can compile, and
+Put the compute-heavy functions of a program in a file Party can compile, and
 call them from CPython, inside a Django view, a FastAPI endpoint or anything
 else:
 
@@ -109,7 +109,7 @@ def digest(path):
 def build(path, out=None):
     """Compile a Python file to a shared library. Returns (library path, manifest)."""
     if (sys.platform, platform.machine()) != ("darwin", "arm64"):
-        raise AccelError("PArty only builds for arm64 macOS")
+        raise AccelError("Party only builds for arm64 macOS")
     if shutil.which("cc") is None:
         raise AccelError("no assembler found; install Apple's command line tools with `xcode-select --install`")
     path = os.path.abspath(path)
@@ -133,7 +133,7 @@ def build(path, out=None):
         staged = os.path.join(tmp, "module.dylib")
         done = subprocess.run(["cc", "-dynamiclib", "-o", staged, asm_path], capture_output=True, text=True)
         if done.returncode:
-            raise AccelError("the assembler rejected the generated code; this is a bug in PArty\n" + done.stderr)
+            raise AccelError("the assembler rejected the generated code; this is a bug in Party\n" + done.stderr)
         partial = f"{out}.{os.getpid()}.tmp"    # other processes may be loading the same file
         shutil.copyfile(staged, partial)
         os.replace(partial, out)
@@ -596,7 +596,7 @@ class CompiledModule:
     """The functions of one compiled file. Use `load` to get one."""
 
     def __init__(self, lib_path, nogil=False):
-        # The PArty runtime is not thread-safe: only one thread may be inside
+        # The Party runtime is not thread-safe: only one thread may be inside
         # it at a time, which the module's lock sees to (see _wrap). PyDLL
         # also keeps the interpreter lock during a call; with nogil the calls
         # go through CDLL, which lets go of it, so other threads run Python
@@ -614,7 +614,7 @@ class CompiledModule:
         self._pending = word.in_dll(lib, "rtg_host_err")
         self._live = word.in_dll(lib, "rtg_live")       # heap blocks in use, for leak tests
         if not hasattr(lib, "pyx__dict_flat") or any("specs" not in f for f in manifest["functions"].values()):
-            raise AccelError(f"{lib_path} was built by an older PArty; build it again")
+            raise AccelError(f"{lib_path} was built by an older Party; build it again")
         self._str_new = self._raw("pyx__str_new", 1)
         self._list_new = self._raw("pyx__list_new", 2)
         self._record_new = self._raw("pyx__record_new", 2)
@@ -645,7 +645,7 @@ class CompiledModule:
         self.__all__ = sorted(manifest["functions"])    # what can be called from Python
 
     def __repr__(self):
-        return f"<PArty-compiled module {self.__name__!r} from {self.__file__!r}>"
+        return f"<Party-compiled module {self.__name__!r} from {self.__file__!r}>"
 
     def __getattr__(self, name):    # only reached for names that are not there
         skipped = self.__dict__.get("_manifest", {}).get("skipped", {})
@@ -794,7 +794,7 @@ class CompiledModule:
 
         call.__name__ = call.__qualname__ = name
         annotated = ", ".join(f"{p}: {t}" for p, t in zip(params, spec["types"]))
-        call.__doc__ = f"{name}({annotated}) -> {spec['ret']}\n\nCompiled by PArty from {self.__name__}.py."
+        call.__doc__ = f"{name}({annotated}) -> {spec['ret']}\n\nCompiled by Party from {self.__name__}.py."
         return call
 
 

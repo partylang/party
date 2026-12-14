@@ -6,7 +6,7 @@
 party app.py
 ```
 
-A program that is inside [what PArty compiles](language.md) is compiled to
+A program that is inside [what Party compiles](language.md) is compiled to
 assembly. One that is not (it imports Django, needs big integers, mixes types in
 a list ...) still becomes a binary, with the same command: it carries the program's source and
 runs it on CPython, which it links instead of compiling. `party` says which of
@@ -24,7 +24,7 @@ Because such a binary runs CPython itself, it behaves like `python app.py`.
   HTTP.
 - `demos/shop/` is a complete service built this way: a FastAPI app with
   a SQLite database, whose compute-heavy functions (`analytics.py`) are
-  compiled by PArty and called through `party.accel` (see [Accelerator](accelerator.md)).
+  compiled by Party and called through `party.accel` (see [Accelerator](accelerator.md)).
   From a virtual environment with `fastapi`, `uvicorn`, `httpx` and `party`
   installed: `party --hybrid demos/shop/service.py -o shop`, then
   `./shop` for a walk-through of every endpoint or `./shop serve` to serve on

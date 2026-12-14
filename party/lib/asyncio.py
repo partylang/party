@@ -1,4 +1,4 @@
-"""asyncio, as far as PArty has it: coroutines, run, sleep, gather, create_task.
+"""asyncio, as far as Party has it: coroutines, run, sleep, gather, create_task.
 
 A coroutine is compiled as a generator (see `Async` in party/vals.py): `await
 x` is `yield from x`, and what a coroutine yields to the loop below is how

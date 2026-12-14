@@ -4,7 +4,7 @@
 
 ## Install
 
-PArty needs an Apple silicon Mac, Python 3.9 or newer, and Apple's command line
+Party needs an Apple silicon Mac, Python 3.9 or newer, and Apple's command line
 tools (`xcode-select --install`), whose `cc` assembles and links the output.
 
 ```
@@ -52,11 +52,11 @@ $ ./fib
 | `party app.py --run` | Compile and run, without leaving a binary behind |
 | `party app.py -S` | Write the assembly to `app.s` (`-o -` prints it) |
 | `party app.py --ir` | Print the intermediate representation |
-| `party --strict app.py` | Only compile to assembly: refuse a program outside what PArty compiles, with the line and the reason. Without it such a program becomes a binary that runs on CPython; see [Hybrid](hybrid.md) |
+| `party --strict app.py` | Only compile to assembly: refuse a program outside what Party compiles, with the line and the reason. Without it such a program becomes a binary that runs on CPython; see [Hybrid](hybrid.md) |
 | `party --shared hot.py` | Build a library of compiled functions for `party.accel`; see [Accelerator](accelerator.md) |
 | `party app.py --leak-check` | Make the program fail at exit if it did not free its memory |
 
-A program that uses something PArty does not compile is rejected with the
+A program that uses something Party does not compile is rejected with the
 file, the line and the reason. Nothing is ever compiled to something that
 quietly behaves differently; the known exceptions are listed in
 [Differences from Python](differences.md).

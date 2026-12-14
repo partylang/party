@@ -5,7 +5,7 @@
 It starts the service twice, once as `python service.py serve` and once as the
 binary built by `party --hybrid`, fills each with the same 1200 orders, and
 times every endpoint. The report endpoint is timed with its analytics in
-Python and compiled by PArty.
+Python and compiled by Party.
 """
 import concurrent.futures
 import http.client
@@ -91,7 +91,7 @@ def measure(label, command, tmp):
         line("GET /stats (group by over 1200 orders)", timed(conn, "GET", "/stats", 300))
         results["python"] = line("GET report, analytics in Python",
                                  timed(conn, "GET", "/customers/grace/report?engine=python", 20))
-        results["compiled"] = line("GET report, analytics compiled by PArty",
+        results["compiled"] = line("GET report, analytics compiled by Party",
                                    timed(conn, "GET", "/customers/grace/report?engine=compiled", 200))
         results["python x8"] = together("/customers/grace/report?engine=python", 8, 3)
         results["compiled x8"] = together("/customers/grace/report?engine=compiled", 8, 40)

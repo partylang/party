@@ -1,4 +1,4 @@
-"""sys, as far as PArty has it."""
+"""sys, as far as Party has it."""
 maxsize = 9223372036854775807
 argv: list[str] = _rt_argv_list()
 platform = "darwin"

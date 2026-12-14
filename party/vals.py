@@ -312,7 +312,7 @@ def lift_class_level(tree):
 # becomes `yield from x`, and what reaches the event loop (party/lib/asyncio.py)
 # through those yields is how long the coroutine wants to wait.
 
-LOOP = "asyncio__"      # the name the rewritten code uses for PArty's asyncio module
+LOOP = "asyncio__"      # the name the rewritten code uses for Party's asyncio module
 
 
 def loop_call(name, *args):
@@ -484,7 +484,7 @@ class Async(ast.NodeTransformer):
             ast.fix_missing_locations(node)
         return node
 
-    def visit_Call(self, node):         # the other uses of asyncio's functions go to PArty's module too
+    def visit_Call(self, node):         # the other uses of asyncio's functions go to Party's module too
         self.generic_visit(node)
         name = self.which(node)
         if name is not None:
@@ -502,7 +502,7 @@ def without_async(tree):
     return tree
 
 
-# Names that come from one of PArty's own modules without being imported.
+# Names that come from one of Party's own modules without being imported.
 IMPLICIT = {"ExceptionGroup": "_groups", "Template": "_templates", "Interpolation": "_templates"}
 
 
@@ -635,7 +635,7 @@ def without_nonlocals(tree):
 
 class Module:
     """One source file: the program itself, a file it imports, or one of
-    PArty's own versions of a standard library module (party/lib)."""
+    Party's own versions of a standard library module (party/lib)."""
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main

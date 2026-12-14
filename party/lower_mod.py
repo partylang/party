@@ -1,7 +1,7 @@
 """Lowering of imports.
 
 `import m` looks for m.py next to the program first, then in party/lib, which
-holds PArty's own versions of standard library modules. A module's top-level
+holds Party's own versions of standard library modules. A module's top-level
 code becomes an init function that runs once, at the first import statement
 that executes.
 """
@@ -30,7 +30,7 @@ class ModuleMixin:
                         raise CompileError(f"syntax error in module '{name}': {e.msg}", node) from None
                     self.modules[name] = mod
                     return mod
-        raise CompileError(f"module '{name}' is not available: PArty has no version of it yet, "
+        raise CompileError(f"module '{name}' is not available: Party has no version of it yet, "
                            f"and there is no {rel}.py next to the program", node)
 
     def run_module(self, mod):

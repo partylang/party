@@ -1,4 +1,4 @@
-"""os, as far as PArty has it."""
+"""os, as far as Party has it."""
 import posixpath as path
 
 sep = "/"

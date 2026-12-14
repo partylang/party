@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The PArty playground: run any Python program under CPython and as a PArty
+"""The Party playground: run any Python program under CPython and as a Party
 binary, side by side, and see both times.
 
     python3 demos/playground/server.py            # then open http://127.0.0.1:8777
@@ -48,6 +48,11 @@ def examples():
                 code = f.read()
             what = code.split('"""')[1].strip().split("\n")[0] if '"""' in code else name
             found.append({"name": name, "what": what, "code": code})
+    paper = os.path.join(ROOT, "demos", "artem-paper", "vmg.py")
+    if os.path.exists(paper):       # a whole research experiment: about half a minute under CPython
+        with open(paper, encoding="utf-8") as f:
+            found.append({"name": "paper_vmg", "code": f.read(),
+                          "what": "The experiments of the paper Guidance as Variance Matching (takes CPython about 30 s)"})
     for path in sorted(glob.glob(os.path.join(HERE, "examples", "*.py"))):
         with open(path, encoding="utf-8") as f:
             code = f.read()
@@ -172,9 +177,9 @@ def main():
                     help="the address to listen on; anything but 127.0.0.1 lets other machines run code here")
     args = ap.parse_args()
     if shutil.which("cc") is None:
-        sys.exit("playground: PArty needs cc; install Apple's command line tools with `xcode-select --install`")
+        sys.exit("playground: Party needs cc; install Apple's command line tools with `xcode-select --install`")
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"PArty playground on http://{args.host}:{args.port}  (CPython {sys.version.split()[0]}; Ctrl-C stops it)")
+    print(f"Party playground on http://{args.host}:{args.port}  (CPython {sys.version.split()[0]}; Ctrl-C stops it)")
     if args.host != "127.0.0.1":
         print("WARNING: other machines that can reach this address can run code on this one.")
     try:

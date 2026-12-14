@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the PArty installer for macOS.
+# Build the Party installer for macOS.
 # Usage:
 #   ./osx.sh          - build and sign dist/party-<version>.pkg (nothing is uploaded)
 #   ./osx.sh notarize - the same, then have Apple notarize it and staple the ticket
@@ -7,7 +7,7 @@
 # The package installs:
 #   /usr/local/lib/party/        the compiler (Python source) and an uninstall script
 #   /usr/local/bin/party         the command
-# PArty needs python3 (3.9 or newer) and cc on the machine; Apple's command
+# Party needs python3 (3.9 or newer) and cc on the machine; Apple's command
 # line tools (xcode-select --install) provide both.
 
 set -e
@@ -17,7 +17,7 @@ case "$MODE" in build|notarize) ;; *) echo "osx.sh: unknown mode '$MODE' (build 
 
 export NOTARY_TOOL_KEYCHAIN_PROFILE="${NOTARY_TOOL_KEYCHAIN_PROFILE:-ciign}"
 INSTALLER_IDENTITY="${INSTALLER_IDENTITY:-Developer ID Installer: CIIGN LLC (VB3DPD2466)}"
-APP_NAME="PArty"
+APP_NAME="Party"
 BUNDLE_ID="org.partylang.party"
 PREFIX="/usr/local"
 
@@ -51,7 +51,7 @@ cp LICENSE "$stage$PREFIX/lib/party/LICENSE"
 
 cat > "$stage$PREFIX/bin/party" <<'LAUNCHER'
 #!/bin/sh
-# PArty: compiles Python straight to ARM64 assembly. https://github.com/partylang/party
+# Party: compiles Python straight to ARM64 assembly. https://github.com/partylang/party
 # Runs the compiler with the python3 that is first on PATH, so that inside a
 # virtual environment `party --hybrid` uses that environment. Set PARTY_PYTHON
 # to choose another interpreter.
@@ -70,11 +70,11 @@ chmod 755 "$stage$PREFIX/bin/party"
 
 cat > "$stage$PREFIX/lib/party/uninstall.sh" <<UNINSTALL
 #!/bin/sh
-# Removes what the PArty package installed. Run with sudo.
+# Removes what the Party package installed. Run with sudo.
 rm -f "$PREFIX/bin/party"
 rm -rf "$PREFIX/lib/party"
 pkgutil --forget "$BUNDLE_ID" >/dev/null 2>&1 || true
-echo "PArty is removed."
+echo "Party is removed."
 UNINSTALL
 chmod 755 "$stage$PREFIX/lib/party/uninstall.sh"
 xattr -cr "$stage"
@@ -111,15 +111,15 @@ step "Building the installer..."
 cp LICENSE "$resources/LICENSE.txt"
 cat > "$resources/welcome.html" <<WELCOME
 <html><body style="font-family: -apple-system, Helvetica, sans-serif; font-size: 13px; line-height: 1.5">
-<h2>PArty $VERSION</h2>
-<p>PArty compiles Python straight to ARM64 assembly: you give it a Python file, it gives you a native binary.</p>
+<h2>Party $VERSION</h2>
+<p>Party compiles Python straight to ARM64 assembly: you give it a Python file, it gives you a native binary.</p>
 <p>This installs the <code>party</code> command in <code>/usr/local/bin</code> and the compiler in <code>/usr/local/lib/party</code>.</p>
-<p>PArty needs <code>python3</code> (3.9 or newer) and <code>cc</code>. Apple's command line tools provide both: <code>xcode-select --install</code>.</p>
+<p>Party needs <code>python3</code> (3.9 or newer) and <code>cc</code>. Apple's command line tools provide both: <code>xcode-select --install</code>.</p>
 </body></html>
 WELCOME
 cat > "$resources/conclusion.html" <<CONCLUSION
 <html><body style="font-family: -apple-system, Helvetica, sans-serif; font-size: 13px; line-height: 1.5">
-<h2>PArty is installed</h2>
+<h2>Party is installed</h2>
 <p>Open a new terminal and try it:</p>
 <pre>echo 'print(sum(i * i for i in range(10)))' &gt; hello.py
 party hello.py

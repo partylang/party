@@ -5,7 +5,7 @@ Justin Solomon, Vincent Sitzmann, "Guidance as Variance Matching",
 arXiv:2611.34801. Project page: https://ottogin.github.io/vmg/
 
 This file is plain Python with no dependencies. It runs under CPython
-(`python3 vmg.py`) and compiles to assembly with PArty (`party vmg.py`), and
+(`python3 vmg.py`) and compiles to assembly with Party (`party vmg.py`), and
 prints the same numbers both ways.
 
     vmg.py                 every experiment

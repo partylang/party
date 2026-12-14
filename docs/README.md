@@ -1,10 +1,10 @@
-# PArty documentation
+# Party documentation
 
 | Start here | |
 |---|---|
 | [Getting started](getting-started.md) | Install, compile a first program, the command line |
 | [Language](language.md) | What compiles, and what is fixed at compile time |
-| [Standard library](standard-library.md) | The modules PArty has its own version of |
+| [Standard library](standard-library.md) | The modules Party has its own version of |
 | [Differences from Python](differences.md) | Every place a compiled program behaves differently |
 
 | Running real programs | |

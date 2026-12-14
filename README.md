@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/hero-banner.svg" alt="PArty: Python compiled straight to ARM64 assembly. 29 times faster than CPython on its best benchmark, 8.3 times on average." width="100%">
+  <img src="docs/assets/hero-banner.svg" alt="Party: Python compiled straight to ARM64 assembly. 29 times faster than CPython on its best benchmark, 8.3 times on average." width="100%">
 </div>
 
 <p align="center">
@@ -21,7 +21,7 @@
 
 ## What it is
 
-PArty is a compiler. You give it a Python file, it gives you a native ARM64
+Party is a compiler. You give it a Python file, it gives you a native ARM64
 binary for macOS. There is no interpreter inside the binary and no bytecode:
 your loops are machine loops, your ints are machine words, your objects are a
 few words on a heap that the compiled code manages itself.
@@ -33,7 +33,7 @@ once for every combination of argument types you call it with.
 assembly when it can type it; when it cannot (it imports Django, mixes types
 in one list, needs big integers), the same command still gives you one binary,
 which runs on the Python inside it with its computing functions compiled.
-CPython's own test suite is the yardstick: a PArty binary runs 75 of its
+CPython's own test suite is the yardstick: a Party binary runs 75 of its
 language test modules, 5,500 tests, with the same results as `python`.
 
 **Every kind of Python syntax compiles to assembly**: all 28 kinds of
@@ -68,10 +68,10 @@ $ ./fib
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
-  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: PArty binaries run 2.1 to 28.8 times faster than CPython 3.15.2" width="100%">
+  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 2.1 to 28.8 times faster than CPython 3.15.2" width="100%">
 </picture>
 
-| Benchmark | What it stresses | CPython 3.15.2 | PArty | Speedup |
+| Benchmark | What it stresses | CPython 3.15.2 | Party | Speedup |
 |---|---|---:|---:|---:|
 | `collatz` | Integer arithmetic in a tight loop | 2.385 s | 0.083 s | **28.8×** |
 | `shapes` | Method calls that are decided by the object: inheritance | 0.691 s | 0.027 s | **25.7×** |
@@ -83,7 +83,7 @@ $ ./fib
 - **8.3× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
 - **Same output, byte for byte**, checked on every run.
 - **1.5 MB of memory** where CPython needs about 14 MB, for the programs that do not hold much data.
-- **Where it gains least:** sorting, dicts and strings (2.1× to 2.6×). Their time goes into PArty's runtime library, which is still simple.
+- **Where it gains least:** sorting, dicts and strings (2.1× to 2.6×). Their time goes into Party's runtime library, which is still simple.
 
 ```
 python3 bench/run.py        # measure it yourself
@@ -95,7 +95,7 @@ python3 bench/run.py        # measure it yourself
 
 | | Command | What you get |
 |---|---|---|
-| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. What happens for programs inside [what PArty compiles](docs/language.md); `--strict` insists on it. |
+| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. What happens for programs inside [what Party compiles](docs/language.md); `--strict` insists on it. |
 | **Hybrid** | `party app.py` | What the same command does for every other Python program, Django and FastAPI included: one binary that runs on the CPython it links, with its functions that only compute compiled automatically. |
 | **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
 
@@ -103,12 +103,12 @@ python3 bench/run.py        # measure it yourself
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/service-dark.svg">
-  <img src="docs/assets/service-light.svg" alt="The report endpoint of the example service takes 309 ms with its analytics in Python and 21 ms with them compiled by PArty" width="100%">
+  <img src="docs/assets/service-light.svg" alt="The report endpoint of the example service takes 309 ms with its analytics in Python and 21 ms with them compiled by Party" width="100%">
 </picture>
 
 [`demos/shop/`](demos/shop) is a FastAPI app with a SQLite
 database, built into one binary. Its analytics are five ordinary Python
-functions in [`analytics.py`](demos/shop/analytics.py), compiled by PArty:
+functions in [`analytics.py`](demos/shop/analytics.py), compiled by Party:
 
 ```python
 from party import accel
@@ -126,7 +126,7 @@ by [`measure.py`](demos/shop/measure.py); the full table is in
 
 **Try your own code:** `python3 demos/playground/server.py` opens a
 [playground](demos/playground/README.md) that runs any Python program under
-CPython and as a PArty binary, side by side.
+CPython and as a Party binary, side by side.
 
 [`demos/`](demos) has seven programs that run with one command each: a compiled
 command-line tool, the accelerator, Flask, Django and FastAPI apps built as
@@ -139,7 +139,7 @@ cd demos
 ./run.sh flask
 ```
 
-The Flask app does not mention PArty. Built with `party`, its prime
+The Flask app does not mention Party. Built with `party`, its prime
 counting route drops from 246 ms to 13 ms. [How to run them](demos/README.md).
 
 ---
@@ -155,7 +155,7 @@ counting route drops from 246 ms to 13 ms. [How to run them](demos/README.md).
 | **Text** | f-strings with Python's number formats (`:,.2f` `:.3e` `:#x` `:+.1%` ...), slicing, 16 `str` methods, exact float printing |
 | **Containers** | list, dict and set comprehensions, `sorted` / `min` / `max` with `key=`, `map` `filter` `zip` `enumerate`, tuples as dict keys |
 | **Files** | `open` for text, `read` `readline` `write`, `with open(...) as f`, `print(..., file=f)` |
-| **Modules** | your own files, and PArty's versions of `math` `random` `os` `os.path` `sys` `time` `string` `bisect` `heapq` `functools` `keyword` |
+| **Modules** | your own files, and Party's versions of `math` `random` `os` `os.path` `sys` `time` `string` `bisect` `heapq` `functools` `keyword` |
 
 **Not compiled to assembly yet:** `**kwargs`, big integers,
 binary files, and anything whose type changes at run time. A program that uses
@@ -173,7 +173,7 @@ CPython is in [Differences](docs/differences.md).
 
 - **Types are inferred while the code is lowered**, function by function, at the first call. Code that is never called is never compiled.
 - **Memory is reference counted**, and the counting code is generated by the compiler: reading a local borrows it, everything else owns what it holds.
-- **The runtime library is Python.** The allocator, strings, dicts, sorting and exceptions are written in the subset PArty compiles, and go through the same pipeline as your program.
+- **The runtime library is Python.** The allocator, strings, dicts, sorting and exceptions are written in the subset Party compiles, and go through the same pipeline as your program.
 - **Exceptions cost nothing until one is raised.** `try` saves the stack state; raising restores it and jumps.
 
 More in [How it works](docs/how-it-works.md).
@@ -196,7 +196,7 @@ More in [How it works](docs/how-it-works.md).
 
 ## Status
 
-PArty is young. It compiles 21 of Python's 28 kinds of statement and 18 of its
+Party is young. It compiles 21 of Python's 28 kinds of statement and 18 of its
 29 kinds of expression, and has its own version of 10 of the standard
 library's 192 modules. It runs on Apple silicon Macs only.
 [Conversion status](docs/conversion.md) keeps the count and the plan.

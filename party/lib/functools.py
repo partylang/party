@@ -1,4 +1,4 @@
-"""functools, as far as PArty has it."""
+"""functools, as far as Party has it."""
 
 
 def wraps(wrapped):

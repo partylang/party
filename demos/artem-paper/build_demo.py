@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build demo.html: a page that shows the paper's two-dimensional experiment
-from numbers the PArty binary computed. Plain Python, no dependencies.
+from numbers the Party binary computed. Plain Python, no dependencies.
 
     python3 build_demo.py        # after measure.py, which writes results.json and output.txt
 
-It compiles vmg.py with PArty, lets the binary write its point clouds, and puts
+It compiles vmg.py with Party, lets the binary write its point clouds, and puts
 them in the page together with the timings. The browser only draws them and
 combines a weak and a strong prediction with the guidance formula.
 """

@@ -1,6 +1,6 @@
 # Playground
 
-Run any Python program under CPython and as a PArty binary, side by side, in
+Run any Python program under CPython and as a Party binary, side by side, in
 the browser.
 
 ```
@@ -13,7 +13,7 @@ press **Run both** (or ⌘ Enter). The page shows:
 - both runs as they happen, on one time axis, and how many times faster the
   binary was;
 - whether both printed the same output;
-- how PArty built the program: all of it to assembly, or as a hybrid binary
+- how Party built the program: all of it to assembly, or as a hybrid binary
   that runs on the Python inside it (with the functions it compiled);
 - build time, binary size and peak memory of each run;
 - what each one printed.
@@ -31,7 +31,7 @@ A link such as http://127.0.0.1:8777/#fib opens that example and runs it.
 - **The server runs whatever code it is sent, as you, on this machine.** It
   listens on 127.0.0.1 only. `--host 0.0.0.0` lets other machines on the
   network use it, and run code on yours: only do that on a network you trust.
-- PArty builds for Apple silicon Macs, so the server has to run on one.
+- Party builds for Apple silicon Macs, so the server has to run on one.
 
 The examples are ten of the benchmark programs in `bench/` and the files in
 [`examples/`](examples), which show decorators, generators, `match` and a

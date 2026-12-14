@@ -1,10 +1,10 @@
 """Run-time half of automatic compilation in hybrid binaries (see auto.py).
 
 `run` executes a program on CPython after putting a guard in front of each
-function that was also compiled by PArty. The guard uses the compiled version
+function that was also compiled by Party. The guard uses the compiled version
 when the arguments have exactly the types it was compiled for; in every other
 case, and whenever the compiled version raises, the Python function runs, so
-the program sees what it would have seen without PArty.
+the program sees what it would have seen without Party.
 """
 import ast
 import functools

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Variance matching demo</title>
-<meta name="claude:search" content="An interactive demo of the two-dimensional experiment from the paper Guidance as Variance Matching. Pick a weak and a strong model, move the guidance scale, and watch a cloud of guided predictions grow to fill the dashed posterior ellipse. It also compares three samplers and races a PArty-compiled binary against CPython on the same experiments. A research explainer with scatter plots and a speed comparison.">
+<meta name="claude:search" content="An interactive demo of the two-dimensional experiment from the paper Guidance as Variance Matching. Pick a weak and a strong model, move the guidance scale, and watch a cloud of guided predictions grow to fill the dashed posterior ellipse. It also compares three samplers and races a Party-compiled binary against CPython on the same experiments. A research explainer with scatter plots and a speed comparison.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
@@ -101,7 +101,7 @@ footer { font-size: 14px; color: var(--muted); display: flex; flex-direction: co
 <header>
   <h1>Guidance as Variance Matching, in two dimensions</h1>
   <p class="lede">A diffusion model predicts the average of every clean sample that could lie behind a noisy one. Guidance combines a weak and a strong prediction and pushes past the strong one. The paper shows what the right push is: the one that gives the guided predictions the spread of the true posterior.</p>
-  <p class="source">Paper: Backour, Lukoianov, Permenter, Jaakkola, Solomon, Sitzmann, <a href="https://arxiv.org/abs/2611.34801">arXiv:2611.34801</a> · <a href="https://ottogin.github.io/vmg/">project page</a>. Every point on this page was computed by a native binary that <a href="https://github.com/partylang/party">PArty</a> compiled from one plain Python file; the browser only draws the points and applies the guidance formula.</p>
+  <p class="source">Paper: Backour, Lukoianov, Permenter, Jaakkola, Solomon, Sitzmann, <a href="https://arxiv.org/abs/2611.34801">arXiv:2611.34801</a> · <a href="https://ottogin.github.io/vmg/">project page</a>. Every point on this page was computed by a native binary that <a href="https://github.com/partylang/party">Party</a> compiled from one plain Python file; the browser only draws the points and applies the guidance formula.</p>
 </header>
 
 <section class="panel" aria-labelledby="h-guidance">
@@ -161,16 +161,16 @@ footer { font-size: 14px; color: var(--muted); display: flex; flex-direction: co
 
 <section class="panel" aria-labelledby="h-race">
   <span class="step">3 · THE SAME FILE, COMPILED</span>
-  <h2 id="h-race">The six experiments: CPython against the PArty binary</h2>
+  <h2 id="h-race">The six experiments: CPython against the Party binary</h2>
   <p class="lede" id="race-lede"></p>
   <div class="side">
-    <div class="lane"><span class="name">PArty</span><div class="track"><div class="bar" id="bar-party" style="background:var(--strong)"></div></div><span class="num time" id="time-party">0.0 s</span></div>
+    <div class="lane"><span class="name">Party</span><div class="track"><div class="bar" id="bar-party" style="background:var(--strong)"></div></div><span class="num time" id="time-party">0.0 s</span></div>
     <div class="lane"><span class="name">CPython</span><div class="track"><div class="bar" id="bar-python" style="background:var(--muted)"></div></div><span class="num time" id="time-python">0.0 s</span></div>
     <div class="row"><button class="primary" id="race" type="button">Run the race in real time</button><button id="race-fast" type="button">Run it 5× faster</button><span class="source" id="race-note"></span></div>
   </div>
   <div class="table">
     <table>
-      <thead><tr><th>Experiment</th><th>CPython</th><th>PArty</th><th>Speedup</th><th>Output</th></tr></thead>
+      <thead><tr><th>Experiment</th><th>CPython</th><th>Party</th><th>Speedup</th><th>Output</th></tr></thead>
       <tbody id="timing-rows"></tbody>
     </table>
   </div>
@@ -345,7 +345,7 @@ python3 build_demo.py          # rebuild this page from that run</pre>
     $("time-party").textContent = p.toFixed(1) + " s" + (p >= total.party_seconds ? " ✓" : "");
     $("time-python").textContent = c.toFixed(1) + " s" + (c >= total.cpython_seconds ? " ✓" : "");
     if (seconds >= total.cpython_seconds) { $("race-note").textContent = "Both finished with the same output."; }
-    else if (seconds >= total.party_seconds) { $("race-note").textContent = "PArty is done. CPython is still computing."; }
+    else if (seconds >= total.party_seconds) { $("race-note").textContent = "Party is done. CPython is still computing."; }
     else { $("race-note").textContent = ""; }
   }
   function race(speed) {

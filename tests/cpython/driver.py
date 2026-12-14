@@ -1,5 +1,5 @@
 """Run modules of CPython's own test suite (Lib/test) and print one line of
-results for each. Used by suite.py: once under python, once as a PArty binary."""
+results for each. Used by suite.py: once under python, once as a Party binary."""
 import io
 import sys
 import unittest

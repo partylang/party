@@ -1,4 +1,4 @@
-"""A command-line tool compiled entirely by PArty: no Python needed to run it.
+"""A command-line tool compiled entirely by Party: no Python needed to run it.
 
     party wordfreq.py
     ./wordfreq some-file.txt 10

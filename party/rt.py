@@ -1,6 +1,6 @@
-"""The PArty runtime library.
+"""The Party runtime library.
 
-This file is Python, but CPython never runs it: PArty compiles it into every
+This file is Python, but CPython never runs it: Party compiles it into every
 program, keeping only the functions that program needs. In here every value
 is a raw 64-bit integer and memory is reached through intrinsics:
 
@@ -290,7 +290,7 @@ def leak_report():
     if live != 0:
         flush()
         out_fd = 2
-        print_str(__addr("PArty leak check: blocks still allocated at exit: "))
+        print_str(__addr("Party leak check: blocks still allocated at exit: "))
         print_int(live)
         out_char(10)
         flush()
@@ -913,7 +913,7 @@ def val_hash(v, d):
 
 def pow(base, exp):
     if exp < 0:
-        raise_new(__exc("ValueError"), __addr("negative exponent (PArty has no floats)"), 0)
+        raise_new(__exc("ValueError"), __addr("negative exponent (Party has no floats)"), 0)
     result = 1
     while exp > 0:
         if exp % 2 == 1:
@@ -2064,7 +2064,7 @@ def set_pop(s):
 
 
 # ---- the operating system -----------------------------------------------
-# Used by PArty's own versions of standard library modules (party/lib).
+# Used by Party's own versions of standard library modules (party/lib).
 
 def set_args(c, v, e):
     global argc, argv, envp

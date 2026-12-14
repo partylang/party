@@ -1,4 +1,4 @@
-"""math, as far as PArty has it: the integer functions."""
+"""math, as far as Party has it: the integer functions."""
 
 
 def gcd(a, b):

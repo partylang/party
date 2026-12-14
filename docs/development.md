@@ -18,8 +18,8 @@ demos' own measurements, and prints one summary.
 python3 tests/run.py
 ```
 
-- `examples/` and `tests/programs/` run under CPython and under PArty; output and
-  exit code must match, and the PArty build must not leak memory (programs that
+- `examples/` and `tests/programs/` run under CPython and under Party; output and
+  exit code must match, and the Party build must not leak memory (programs that
   use `try` are exempt from the leak check, see above).
 - `tests/party_only/` covers the deliberate differences listed above.
 - `tests/hybrid/` holds programs outside the subset; built with `--hybrid`
@@ -36,7 +36,7 @@ python3 bench/run.py              # all benchmarks
 python3 bench/run.py fib dicts    # only these
 ```
 
-Each program in `bench/` runs under CPython and as a PArty binary. The runner
+Each program in `bench/` runs under CPython and as a Party binary. The runner
 reports the best of several runs, peak memory, and whether both printed the
 same output.
 
@@ -64,7 +64,7 @@ and can be overridden with `INSTALLER_IDENTITY` and
 
 ## Conformance
 
-`python3 tests/conformance.py` reports how far PArty is from all of Python:
+`python3 tests/conformance.py` reports how far Party is from all of Python:
 which kinds of syntax it handles, how many standard library modules it has,
 and how many of CPython's own library files compile unchanged. The numbers and
 the plan are kept in [conversion.md](conversion.md).
@@ -78,8 +78,8 @@ the plan are kept in [conversion.md](conversion.md).
 | `party/ir.py` | The intermediate representation and its cleanups |
 | `party/regalloc.py` | Liveness analysis and linear-scan register allocation |
 | `party/arm64.py` | IR to ARM64 assembly text |
-| `party/rt.py` | The runtime library, in the Python that PArty compiles |
-| `party/lib/` | PArty's versions of standard library modules |
+| `party/rt.py` | The runtime library, in the Python that Party compiles |
+| `party/lib/` | Party's versions of standard library modules |
 | `party/hybrid.py`, `auto.py`, `autorun.py` | Hybrid binaries and their automatic compilation |
 | `party/accel.py` | Loading compiled functions into a Python program |
 | `party/cli.py` | The `party` command |

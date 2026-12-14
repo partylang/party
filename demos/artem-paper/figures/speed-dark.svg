@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 404" width="860" height="404" role="img">
 <rect width="860" height="404" rx="10" fill="#191919"/>
-<text x="24.0" y="34.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#efefef" text-anchor="start">The paper's experiments, 8.0× faster as a PArty binary</text>
-<text x="24.0" y="56.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Same file, same printed numbers. CPython 3.15.2: 31.1 s for all six. PArty: 3.9 s.</text>
+<text x="24.0" y="34.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#efefef" text-anchor="start">The paper's experiments, 8.0× faster as a Party binary</text>
+<text x="24.0" y="56.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Same file, same printed numbers. CPython 3.15.2: 31.1 s for all six. Party: 3.9 s.</text>
 <text x="24.0" y="100.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#efefef" text-anchor="start">samplers</text>
 <text x="24.0" y="116.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9c9c9c" text-anchor="start">three samplers, 9 step counts, and the MMD</text>
 <path d="M300,90 h326.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-326.0 z" fill="#e76624"/>

@@ -1,8 +1,8 @@
-# Converting Python to PArty: status
+# Converting Python to Party: status
 
 Last updated: 2026-12-14
 
-This file tracks how much of Python runs as PArty-compiled assembly, what runs
+This file tracks how much of Python runs as Party-compiled assembly, what runs
 some other way, and what comes next. The numbers come from
 `python3 tests/conformance.py`; rerun it and update this file whenever the
 compiler or the library changes.
@@ -13,16 +13,16 @@ compiler or the library changes.
 |---|---|---|
 | Statement kinds compiled | 28 of 28 | 28 |
 | Expression kinds compiled | 29 of 29 | 29 |
-| Standard library modules with a PArty version | 11 of 192, most partial | 192 |
+| Standard library modules with a Party version | 11 of 192, most partial | 192 |
 | Value types | `int float bool str list dict set tuple None` and class instances | adds `bytes complex frozenset` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
 | Tests passing (`python3 tests/run.py`) | 69 of 69 | all |
-| CPython's own language tests, run by a PArty binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,528 tests, same results as python | all |
-| Syntax by usage: statements and expressions in CPython's library that are of kinds PArty compiles | 100.00% (3,372,548 of 3,372,548) | 100% |
+| CPython's own language tests, run by a Party binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,528 tests, same results as python | all |
+| Syntax by usage: statements and expressions in CPython's library that are of kinds Party compiles | 100.00% (3,372,548 of 3,372,548) | 100% |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
-Syntax handled is not the whole story. PArty still fixes one type per variable
+Syntax handled is not the whole story. Party still fixes one type per variable
 (an int variable cannot later hold a float) and has no big integers, and most
 real library code needs those.
 
@@ -32,7 +32,7 @@ real library code needs those.
 |---|---|---|
 | Compiled (`party app.py`) | The whole program becomes assembly. No interpreter, no C. | Works for the subset in the README |
 | Hybrid (`party --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`demos/django/` and `demos/fastapi/`, `demos/shop/`) |
-| Accelerator (`party --shared`, `party.accel`) | Functions compiled by PArty, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str`, and `list`, `dict` and `tuple` of those at any nesting. `accel.load(path, nogil=True)` lets other threads run during a call. Exceptions arrive as Python exceptions |
+| Accelerator (`party --shared`, `party.accel`) | Functions compiled by Party, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str`, and `list`, `dict` and `tuple` of those at any nesting. `accel.load(path, nogil=True)` lets other threads run during a call. Exceptions arrive as Python exceptions |
 
 The three are joined for the main file of a program: `party --hybrid` compiles
 its computing functions without the program being changed. Measured on a
@@ -55,7 +55,7 @@ a program imports, and for methods.
 
 The full service in `demos/shop/` shows the three working together: a
 FastAPI app with a SQLite database, built into one binary with `party
---hybrid`, whose analytics (`analytics.py`) are compiled by PArty and called
+--hybrid`, whose analytics (`analytics.py`) are compiled by Party and called
 through `party.accel`. Measured on a report over 400 orders: 307 ms with the
 analytics in Python, 23 ms compiled, same result. The web framework and the
 database driver in that binary run on CPython; only `analytics.py` is
@@ -75,7 +75,7 @@ every endpoint (one client, one connection; median of 200 to 1200 requests):
 | `GET /customers/ada/orders` | 0.35 ms | 0.34 ms |
 | `GET /stats` (group by over 1200 orders) | 0.43 ms | 0.43 ms |
 | Report, analytics in Python | 309.3 ms | 309.1 ms |
-| Report, analytics compiled by PArty | 22.5 ms | 21.0 ms |
+| Report, analytics compiled by Party | 22.5 ms | 21.0 ms |
 | Report with 8 clients at once, Python analytics | 3.2 per second | 3.2 per second |
 | Report with 8 clients at once, compiled analytics | 37.7 per second | 38.3 per second |
 | Memory in use at the end | 68 MB | 64 MB |
@@ -94,11 +94,11 @@ Every kind of statement and expression in Python's grammar is compiled (28 of
 `bool`, `str`, `list`, `dict`, `set`, `tuple`, `None`; all operators; every
 control statement including `match`; functions with defaults, keyword
 arguments, `*args`, decorators, closures and `nonlocal`; generators and
-coroutines (`async` / `await` on PArty's own event loop); comprehensions;
+coroutines (`async` / `await` on Party's own event loop); comprehensions;
 f-strings with Python's format specs; classes with single inheritance,
 `super()`, special methods, class constants, properties, static and class
 methods; exceptions, `except*`, `with`; text files; type aliases and type
-parameters; `import` of the user's own files and of PArty's library modules.
+parameters; `import` of the user's own files and of Party's library modules.
 
 That every kind is compiled does not mean every program is: the rows below
 are what still sends a program to the hybrid path.
@@ -107,7 +107,7 @@ Not converted, roughly in the order they block library code:
 
 | Missing | What it blocks |
 |---|---|
-| Library modules PArty has no version of (`codecs`, `collections`, `re`, `io`, `builtins` ...) | most library files stop at an import |
+| Library modules Party has no version of (`codecs`, `collections`, `re`, `io`, `builtins` ...) | most library files stop at an import |
 | Base classes from other modules, multiple inheritance, relative imports | about 90 library files stop here first |
 | A variable or container holding more than one type, or different functions | `json.loads`, callback tables, most dynamic code |
 | Big integers | results beyond 64 bits raise `OverflowError` today |
@@ -116,7 +116,7 @@ Not converted, roughly in the order they block library code:
 
 ## Standard library
 
-Modules live in `party/lib/`, written in the Python that PArty compiles.
+Modules live in `party/lib/`, written in the Python that Party compiles.
 Everything listed is tested against CPython in `tests/programs/`.
 
 | Module | Converted | Missing |
@@ -169,20 +169,20 @@ Accelerator limits, measured or known:
 
 ## Log
 
-- **2026-12-14** PArty started: ints, strings, control flow and functions, compiled straight from the syntax tree.
-- **2026-12-14** Rebuilt on an IR with register allocation, a heap with reference counting, and a runtime written in PArty's own Python. Strings and lists.
+- **2026-12-14** Party started: ints, strings, control flow and functions, compiled straight from the syntax tree.
+- **2026-12-14** Rebuilt on an IR with register allocation, a heap with reference counting, and a runtime written in Party's own Python. Strings and lists.
 - **2026-12-14** Dicts, tuples, `None`, comprehensions, classes with inheritance, exceptions, 27 string and list methods. Benchmark suite: 7.8x geometric mean over CPython 3.15.
 - **2026-12-14** Installable as `party`. `import`, and the first library modules: `math`, `os`, `os.path`, `random`, `string`, `sys`, `time`.
-- **2026-12-14** `--hybrid`: Django and FastAPI apps run from PArty-built binaries, on CPython. Accelerator work started.
+- **2026-12-14** `--hybrid`: Django and FastAPI apps run from Party-built binaries, on CPython. Accelerator work started.
 - **2026-12-14** `bisect`, `heapq`, `keyword`. Library at 10 of 192 modules.
 - **2026-12-14** Accelerator merged: `party --shared` and `party.accel.load()`. Compiled functions run inside Django and FastAPI at about 22x for a compute-heavy view.
 - **2026-12-14** Floats: arithmetic, comparison, conversion, printing and `.Nf` formatting with CPython's exact digits (through the system C library); float functions in `math`, `time` and `random`. Float n-body benchmark: 11.4x.
 - **2026-12-14** Files and `with`: `open()` for text files, context managers, `print(file=)`, and the file functions of `os` and `os.path`.
 - **2026-12-14** Functions as values: `lambda`, nested defs that use outer variables, functions passed and returned, `sorted` / `min` / `max` with `key=`, `map`, `filter`, built-ins such as `len` and `str.lower` passed around.
-- **2026-12-14** `examples/service/`: a FastAPI service with a SQLite database, built as a hybrid binary, with its analytics compiled by PArty (report endpoint 307 ms in Python, 23 ms compiled).
+- **2026-12-14** `examples/service/`: a FastAPI service with a SQLite database, built as a hybrid binary, with its analytics compiled by Party (report endpoint 307 ms in Python, 23 ms compiled).
 - **2026-12-14** Too deep a recursion raises a catchable `RecursionError` instead of crashing, in programs and in compiled functions called from Python, at no measurable cost. `split()` and `strip()` know all of Unicode's whitespace.
 - **2026-12-14** Hybrid binaries compile the computing functions of the main file automatically, guarded by argument types, with the Python function as fallback (374 ms to 26 ms on a test script). Floats cross the accelerator boundary. The shop service measured over HTTP: database endpoints 0.3 to 0.5 ms in both forms, report endpoint 309 ms in Python and 21 ms compiled.
-- **2026-12-14** Renamed from PAss to PArty: the command is `party`, the package `party`, the repository `partylang/party`.
+- **2026-12-14** Renamed from PAss to Party: the command is `party`, the package `party`, the repository `partylang/party`.
 - **2026-12-14** New landing README with pictures drawn from the benchmark results (`docs/assets/build.py`), and the reference text moved into a documentation set under `docs/`.
 - **2026-12-14** `osx.sh` builds a signed macOS installer package (`dist/party-0.1.0.pkg`): the `party` command in `/usr/local/bin`, the compiler in `/usr/local/lib/party`. Signed with a Developer ID and notarized by Apple; its package identifier is `org.partylang.party`.
 - **2026-12-14** `demos/`: six runnable demos with `demos/run.sh` (compiled command-line tool, accelerator, Flask, Django, FastAPI, the shop). The Flask demo's computing functions are compiled automatically. `examples/web` and `examples/service` moved there.
@@ -199,7 +199,7 @@ Accelerator limits, measured or known:
 - **2026-12-14** Format specs in f-strings: sign, `#`, `,` and `_` separators, `=` alignment, and the presentations `e E g G % F x X o b`, with CPython's exact digits. `round(x, places)` for floats and ints. `strip`/`lstrip`/`rstrip` with characters. The walrus operator `:=`. Tests: 50 of 50; expression kinds 21 of 29.
 - **2026-12-14** `*args` (a tuple, compiled per combination of argument types), `f(*a_tuple)` in calls, and decorators: plain, stacked, with arguments, on nested defs. `functools` with `cache`, `lru_cache`, `wraps`, `reduce`. Tuples whose items have one type can be iterated. Fixed: two nested defs with the same name in different functions got the same symbol. Tests: 51 of 51.
 - **2026-12-14** `nonlocal`: a variable that an inner function changes is moved into a one-item list both functions hold (a rewrite of the syntax tree in `party/vals.py`). Tests: 52 of 52.
-- **2026-12-14** `tests/cpython/suite.py`: CPython's own test suite as a yardstick. A PArty binary runs 75 of its language test modules with the same results as python, and every statement and expression in CPython's library is counted by kind to give the share PArty compiles. It is the `cpython` evaluation in `evals/run.py`.
+- **2026-12-14** `tests/cpython/suite.py`: CPython's own test suite as a yardstick. A Party binary runs 75 of its language test modules with the same results as python, and every statement and expression in CPython's library is counted by kind to give the share Party compiles. It is the `cpython` evaluation in `evals/run.py`.
 - **2026-12-14** `match` statements (all pattern kinds; guards), starred assignment and unpacking in list, tuple, set and dict displays, `type` aliases and type parameters. Statement kinds 24 of 28, expression kinds 24 of 29; what is left is async/await, `except*`, generators (in progress) and template strings. Tests: 55 of 55.
 - **2026-12-14** `except*` with `ExceptionGroup`, and template strings (`t"..."`), both as rewrites of the syntax tree onto small classes in `party/lib`. Statement kinds 25 of 28, expression kinds 26 of 29: what is left is async/await and generators. Tests: 57 of 57.
 - **2026-12-14** `party app.py` now builds every Python program: to assembly when the whole program compiles, otherwise as a hybrid binary (what `--hybrid` asked for before). `--strict` refuses a program that is not compiled whole. Tests, benchmarks and the compiled demos use `--strict`.
@@ -207,4 +207,4 @@ Accelerator limits, measured or known:
 - **2026-12-14** Classes: constants in the class body, `@staticmethod`, `@classmethod` (lifted to module level by a rewrite of the syntax tree) and `@property`. Tests: 59 of 59.
 - **2026-12-14** Generators: `yield`, `yield from` with return values, generator expressions as values, `send` / `throw` / `close`; compiled as resumable functions whose live values sit in the generator object (1.5 ns per value, 16x CPython on a 50M-item loop); abandoned generators run their `finally` blocks and free what they hold.
 - **2026-12-14** `async def`, `await`, `async with`, `async for`: a coroutine is rewritten into a generator before lowering, and `party/lib/asyncio.py` is an event loop on generators with `run`, `sleep`, `gather` and `create_task` that runs tasks in asyncio's order. With this, every kind of statement (28 of 28) and expression (29 of 29) in Python's grammar is compiled, and syntax by usage over CPython's library is 100%. Tests: 69 of 69.
-- **2026-12-14** `demos/playground/`: a local web page that runs any Python program under CPython and as a PArty binary side by side (14 examples; 2.4x to 27x on them, same output). `demos/artem-paper/demo.html`: the paper's experiment as an interactive page.
+- **2026-12-14** `demos/playground/`: a local web page that runs any Python program under CPython and as a Party binary side by side (14 examples; 2.4x to 27x on them, same output). `demos/artem-paper/demo.html`: the paper's experiment as an interactive page.

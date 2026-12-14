@@ -1,6 +1,6 @@
 """The compute-heavy part of the shop service.
 
-This file is ordinary Python and also inside what PArty compiles. The service
+This file is ordinary Python and also inside what Party compiles. The service
 loads it twice: as a normal module, and compiled to native code through
 party.accel, so every report can be computed either way and compared.
 Amounts are in cents.

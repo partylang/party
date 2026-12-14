@@ -1,11 +1,11 @@
-"""A Flask app whose computing functions PArty compiles, without the app
-knowing about PArty.
+"""A Flask app whose computing functions Party compiles, without the app
+knowing about Party.
 
     party --hybrid app.py -o flask-demo     # from a virtual environment with flask and party
     ./flask-demo                            # call every route once and print the answers
     ./flask-demo serve                      # serve on http://127.0.0.1:8771
 
-`python app.py` does the same on plain CPython. Nothing below imports PArty:
+`python app.py` does the same on plain CPython. Nothing below imports Party:
 `party --hybrid` finds the functions that only compute (the first four) and
 compiles them into the binary. Add ?engine=python to a route to run the
 original Python function instead and compare.
@@ -73,7 +73,7 @@ COMPUTING = {"count_primes": count_primes, "fib": fib, "mandelbrot": mandelbrot,
 
 
 def engine_of(fn):
-    return "compiled by PArty" if hasattr(fn, "__party_compiled__") else "python"
+    return "compiled by Party" if hasattr(fn, "__party_compiled__") else "python"
 
 
 def timed(fn, *args):
@@ -88,7 +88,7 @@ def timed(fn, *args):
 @app.get("/")
 def index():
     return jsonify(
-        app="PArty Flask demo",
+        app="Party Flask demo",
         python=sys.version.split()[0],
         functions={name: engine_of(fn) for name, fn in COMPUTING.items()},
         routes=["/primes/<limit>", "/fib/<n>", "/mandelbrot?width=72&height=24", "/distance?a=kitten&b=sitting"])

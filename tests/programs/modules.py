@@ -1,4 +1,4 @@
-"""Imports: PArty's own standard library modules, and a module of the user's."""
+"""Imports: Party's own standard library modules, and a module of the user's."""
 import math
 import os
 import os.path

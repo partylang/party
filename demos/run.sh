@@ -4,7 +4,7 @@
 #   ./run.sh flask shop      only these (cli, accelerator, flask, django, fastapi, shop, paper)
 #
 # The first run makes a virtual environment in demos/.venv with the web
-# frameworks and PArty (from this repository) in it. Binaries go to demos/build.
+# frameworks and Party (from this repository) in it. Binaries go to demos/build.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"

@@ -29,7 +29,7 @@ THEMES = {
 
 # Median milliseconds of the shop service's report endpoint over HTTP, from
 # demos/shop/measure.py (binary built with `party --hybrid`).
-SERVICE = [("analytics in Python", 309.1), ("analytics compiled by PArty", 21.0)]
+SERVICE = [("analytics in Python", 309.1), ("analytics compiled by Party", 21.0)]
 
 
 # What each benchmark stresses, in a few words (the files' docstrings say more).
@@ -65,7 +65,7 @@ def speed_chart(theme, data):
     width, height = 880, head + row_h * len(rows) + 46
     scale = (right - left) / top
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-           f'role="img" aria-label="Speed of PArty binaries against CPython {data["python"]}">',
+           f'role="img" aria-label="Speed of Party binaries against CPython {data["python"]}">',
            f'<rect width="{width}" height="{height}" rx="14" fill="{t["surface"]}"/>',
            f'<text x="28" y="38" font-family="{SANS}" font-size="19" font-weight="700" fill="{t["text"]}">'
            f'How many times faster than CPython {escape(data["python"])}</text>',
@@ -124,7 +124,7 @@ def pipeline(theme):
     width, height, box_w, box_h, gap = 880, 190, 122, 64, 22
     x0 = (width - (len(steps) * box_w + (len(steps) - 1) * gap)) / 2
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-           f'role="img" aria-label="How PArty turns a Python file into a binary">',
+           f'role="img" aria-label="How Party turns a Python file into a binary">',
            f'<rect width="{width}" height="{height}" rx="14" fill="{t["surface"]}"/>',
            '<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
            f'<path d="M0,0 L8,4 L0,8 z" fill="{t["line"]}"/></marker></defs>']
@@ -170,7 +170,7 @@ def hero(data, org=False):
     ]
     sub = "Python, compiled straight to ARM64 assembly." if not org else "We compile Python straight to ARM64 assembly."
     out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" '
-           'aria-label="PArty: Python compiled straight to ARM64 assembly">',
+           'aria-label="Party: Python compiled straight to ARM64 assembly">',
            '<defs>',
            '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16090b"/>'
            '<stop offset="0.55" stop-color="#0e0c12"/><stop offset="1" stop-color="#1a0d06"/></linearGradient>',

@@ -1,1 +1,1 @@
-print("Hello from PArty!")
+print("Hello from Party!")

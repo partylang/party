@@ -1,6 +1,6 @@
 # Demos
 
-Seven programs that show the three ways to use PArty, each run with one
+Seven programs that show the three ways to use Party, each run with one
 command, and a playground for trying your own code:
 
 ```
@@ -8,7 +8,7 @@ python3 demos/playground/server.py      # then open http://127.0.0.1:8777
 ```
 
 The [playground](playground/README.md) runs any Python program under CPython
-and as a PArty binary side by side and shows both times.
+and as a Party binary side by side and shows both times.
 
 ```
 cd demos
@@ -18,7 +18,7 @@ cd demos
 ```
 
 The first run makes a virtual environment in `demos/.venv` with Flask, Django,
-FastAPI and PArty (from this repository) in it. Binaries go to `demos/build`.
+FastAPI and Party (from this repository) in it. Binaries go to `demos/build`.
 You need `python3` (3.9 or newer) and `cc`; Apple's command line tools provide
 both.
 
@@ -26,7 +26,7 @@ both.
 | --- | --- | --- |
 | [`cli/`](cli/wordfreq.py) | compiled | A word-frequency tool compiled entirely to assembly. The binary links only the system library: no Python is needed to run it. |
 | [`accelerator/`](accelerator/use_it.py) | accelerator | An ordinary Python program that loads compiled functions with `party.accel.load` and calls them like Python functions. |
-| [`flask/`](flask/app.py) | hybrid | A Flask app as one binary. Its four computing functions are compiled without the app mentioning PArty. |
+| [`flask/`](flask/app.py) | hybrid | A Flask app as one binary. Its four computing functions are compiled without the app mentioning Party. |
 | [`django/`](django/app.py) | hybrid | A Django app (views, URL routing, JSON) as one binary. |
 | [`fastapi/`](fastapi/app.py) | hybrid | A FastAPI app (validation, error handling) as one binary. |
 | [`shop/`](shop/service.py) | hybrid + accelerator | A FastAPI service on SQLite whose analytics are compiled. |
@@ -35,7 +35,7 @@ both.
 ## Running one by hand
 
 Every demo is a plain Python file, so `python app.py` always works and gives
-the same answers. To build it with PArty, use the `party` command from the
+the same answers. To build it with Party, use the `party` command from the
 environment that has the frameworks:
 
 ```
@@ -66,8 +66,8 @@ curl "http://127.0.0.1:8771/distance?a=kitten&b=sitting"
 
 ## The Flask demo
 
-`flask/app.py` imports nothing from PArty. When `party --hybrid` builds it,
-PArty finds the top-level functions that only compute (`count_primes`, `fib`,
+`flask/app.py` imports nothing from Party. When `party --hybrid` builds it,
+Party finds the top-level functions that only compute (`count_primes`, `fib`,
 `mandelbrot`, `edit_distance`), compiles them to assembly and puts them in the
 binary. Flask itself, the routes and the JSON handling run on the Python that
 is inside the binary. A compiled function is used when its arguments have the
@@ -76,7 +76,7 @@ types it was compiled for; otherwise the Python original runs.
 Every route reports how long its function took and which engine ran it.
 Measured on an Apple M-series laptop with CPython 3.15:
 
-| Route | Python | Compiled by PArty |
+| Route | Python | Compiled by Party |
 | --- | --- | --- |
 | `/primes/300000` | 246 ms | 13 ms |
 | `/fib/30` | 47 ms | 2.6 ms |
@@ -89,5 +89,5 @@ The answers are the same in both columns; `./run.sh flask` prints them.
 
 `shop/service.py` is the largest demo: a FastAPI service that stores orders in
 SQLite and answers a report endpoint. `shop/measure.py` starts it as plain
-Python and as a PArty binary and compares the endpoints under load; see
+Python and as a Party binary and compares the endpoints under load; see
 [docs/performance.md](../docs/performance.md) for the numbers.

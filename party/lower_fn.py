@@ -91,7 +91,7 @@ class FnMixin:
             for name in tmpl.captures:
                 if name in changing:
                     raise CompileError(
-                        f"this {what} uses '{name}', which changes later; PArty copies such values when the "
+                        f"this {what} uses '{name}', which changes later; Party copies such values when the "
                         f"{what} is made, and Python would see the change", node)
 
     def closure(self, tmpl, node):

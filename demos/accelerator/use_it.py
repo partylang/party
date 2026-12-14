@@ -1,4 +1,4 @@
-"""An ordinary Python program that hands its heavy functions to PArty.
+"""An ordinary Python program that hands its heavy functions to Party.
 
     python use_it.py        # with party installed in the same environment
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PArty playground</title>
+<title>Party playground</title>
 <style>
 /* Layout idea: the code on the left, the race and its results on the right; outputs underneath. */
 :root {
@@ -67,8 +67,8 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
 <body>
 <main>
 <header>
-  <h1>PArty playground</h1>
-  <p>Write Python. Run it under CPython and as a PArty binary, side by side.</p>
+  <h1>Party playground</h1>
+  <p>Write Python. Run it under CPython and as a Party binary, side by side.</p>
 </header>
 
 <div class="grid">
@@ -86,7 +86,7 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
   </section>
 
   <section class="panel" aria-label="The race">
-    <div class="lane"><span class="name">PArty</span><div class="track"><div class="bar" id="bar-party" style="background:var(--party)"></div></div><span class="num time" id="time-party">–</span></div>
+    <div class="lane"><span class="name">Party</span><div class="track"><div class="bar" id="bar-party" style="background:var(--party)"></div></div><span class="num time" id="time-party">–</span></div>
     <div class="lane"><span class="name">CPython</span><div class="track"><div class="bar" id="bar-python" style="background:var(--python)"></div></div><span class="num time" id="time-python">–</span></div>
     <div class="headline">
       <span class="big" id="speedup">–</span>
@@ -94,16 +94,16 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
       <span class="pill" id="same" hidden></span>
     </div>
     <div class="facts">
-      <div class="fact"><span>How PArty built it</span><span id="mode">–</span></div>
+      <div class="fact"><span>How Party built it</span><span id="mode">–</span></div>
       <div class="fact"><span>Build time · binary size</span><span id="build">–</span></div>
-      <div class="fact"><span>Peak memory: PArty · CPython</span><span id="memory">–</span></div>
+      <div class="fact"><span>Peak memory: Party · CPython</span><span id="memory">–</span></div>
     </div>
     <div class="note" id="notes"></div>
   </section>
 </div>
 
 <div class="outs">
-  <section class="panel"><h2>What the PArty binary printed</h2><pre id="out-party"></pre></section>
+  <section class="panel"><h2>What the Party binary printed</h2><pre id="out-party"></pre></section>
   <section class="panel"><h2>What CPython printed</h2><pre id="out-python"></pre></section>
 </div>
 </main>
@@ -128,7 +128,7 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
     $("bar-python").style.width = c / longest * 100 + "%";
     $("time-party").textContent = seconds(p) + (done.party ? " ✓" : "");
     $("time-python").textContent = seconds(c) + (done.python ? " ✓" : "");
-    if (done.party && !done.python) { $("speedup-words").textContent = "PArty is done. CPython is still running."; }
+    if (done.party && !done.python) { $("speedup-words").textContent = "Party is done. CPython is still running."; }
     if (done.party && done.python) { clearInterval(timer); timer = null; finish(); }
   }
 
@@ -137,12 +137,12 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
     $("run").disabled = false;
     if (!p.ok || !c.ok) {
       $("speedup").textContent = "–";
-      $("speedup-words").textContent = (p.error ? "PArty: " + p.error + ". " : "") + (c.error ? "CPython: " + c.error + "." : "");
+      $("speedup-words").textContent = (p.error ? "Party: " + p.error + ". " : "") + (c.error ? "CPython: " + c.error + "." : "");
       return;
     }
     var ratio = c.seconds / p.seconds;
     $("speedup").textContent = ratio >= 10 ? ratio.toFixed(0) + "×" : ratio.toFixed(1) + "×";
-    $("speedup-words").textContent = ratio >= 1 ? "faster as a PArty binary" : "slower as a PArty binary";
+    $("speedup-words").textContent = ratio >= 1 ? "faster as a Party binary" : "slower as a Party binary";
     var same = p.digest === c.digest && p.exit === c.exit;
     $("same").hidden = false;
     $("same").className = "pill " + (same ? "good" : "bad");
@@ -163,11 +163,11 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
     done = {};
     ["party", "python"].forEach(function (e) { $("out-" + e).textContent = ""; $("bar-" + e).style.width = "0"; $("time-" + e).textContent = "–"; });
     $("speedup").textContent = "..."; $("same").hidden = true; $("memory").textContent = "–";
-    $("speedup-words").textContent = "Building with PArty…"; $("mode").textContent = "..."; $("build").textContent = "..."; $("notes").textContent = "";
+    $("speedup-words").textContent = "Building with Party…"; $("mode").textContent = "..."; $("build").textContent = "..."; $("notes").textContent = "";
     post("/api/build", { code: code }).then(function (built) {
       if (!built.ok) {
         $("run").disabled = false; $("speedup").textContent = "–";
-        $("speedup-words").textContent = "PArty could not build this program.";
+        $("speedup-words").textContent = "Party could not build this program.";
         $("mode").textContent = "not built"; $("build").textContent = "–";
         $("notes").textContent = built.notes || built.error || "";
         return;

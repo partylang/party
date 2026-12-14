@@ -17,7 +17,7 @@ def primes_below(limit):
     return count
 
 
-record = json.loads('{"name": "PArty", "tags": ["python", "arm64"], "stars": null}')
+record = json.loads('{"name": "Party", "tags": ["python", "arm64"], "stars": null}')
 mixed = [1, "two", 3.0, None]
 print(record["name"], record["tags"], mixed, 2 ** 100)
 print(primes_below(300000), "primes below 300000")

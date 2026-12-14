@@ -9,19 +9,19 @@ your own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" alt="Bar chart: PArty binaries are 2.1 to 28.8 times faster than CPython on 13 benchmarks" width="100%">
+  <img src="assets/speed-light.svg" alt="Bar chart: Party binaries are 2.1 to 28.8 times faster than CPython on 13 benchmarks" width="100%">
 </picture>
 
 ```
 python3 bench/run.py
 ```
 
-Each program in `bench/` runs under CPython and as a PArty binary. The runner
+Each program in `bench/` runs under CPython and as a Party binary. The runner
 takes the best of 3 runs, measures peak memory, and checks that both
 printed the same. Measured with CPython 3.15.2 on Apple silicon
 (Darwin 25.6.0).
 
-| Benchmark | What it stresses | CPython | PArty | Speedup | CPython memory | PArty memory |
+| Benchmark | What it stresses | CPython | Party | Speedup | CPython memory | Party memory |
 |---|---|---|---|---|---|---|
 | `collatz` | Integer arithmetic in a tight loop | 2.385 s | 0.083 s | **28.8×** | 13.7 MB | 1.5 MB |
 | `shapes` | Method calls that are decided by the object: inheritance | 0.691 s | 0.027 s | **25.7×** | 13.9 MB | 1.6 MB |
@@ -47,7 +47,7 @@ with. Homebrew's Python 3.14 is the other version in common use, so the same
 benchmarks were run against it too (`/opt/homebrew/bin/python3.14 bench/run.py`;
 results in `bench/results-python3.14.json`).
 
-| Benchmark | Python 3.15.2 | PArty | Speedup | Python 3.14.7 | PArty | Speedup |
+| Benchmark | Python 3.15.2 | Party | Speedup | Python 3.14.7 | Party | Speedup |
 |---|---|---|---|---|---|---|
 | `collatz` | 2.385 s | 0.083 s | **28.8×** | 2.083 s | 0.079 s | **26.3×** |
 | `shapes` | 0.691 s | 0.027 s | **25.7×** | 0.603 s | 0.028 s | **21.2×** |
@@ -69,14 +69,14 @@ speedups.
 
 Reading the table:
 
-- **Loops, calls, objects and floats are where PArty is strongest**: 8× to
+- **Loops, calls, objects and floats are where Party is strongest**: 8× to
   29×.
 - **Sorting, dicts and strings gain least** (2.1× to 2.6×). Their time goes
-  into PArty's runtime library, which is still simple; CPython's versions of
+  into Party's runtime library, which is still simple; CPython's versions of
   the same things are tuned C.
 - **Memory is far lower for small programs** (1.5 MB against about 14 MB)
   because there is no interpreter to load. `strings` is the one benchmark
-  where PArty uses more, since it stores four bytes per character.
+  where Party uses more, since it stores four bytes per character.
 
 ## A real service
 
@@ -102,7 +102,7 @@ connection, medians):
 | `GET /customers/ada/orders` | 0.35 ms | 0.34 ms |
 | `GET /stats` (group by over 1200 orders) | 0.43 ms | 0.43 ms |
 | Report, analytics in Python | 309.3 ms | 309.1 ms |
-| Report, analytics compiled by PArty | 22.5 ms | 21.0 ms |
+| Report, analytics compiled by Party | 22.5 ms | 21.0 ms |
 | Report with 8 clients at once, Python analytics | 3.2 per second | 3.2 per second |
 | Report with 8 clients at once, compiled analytics | 37.7 per second | 38.3 per second |
 | Memory in use at the end | 68 MB | 64 MB |

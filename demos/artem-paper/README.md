@@ -1,4 +1,4 @@
-# Guidance as Variance Matching, compiled by PArty
+# Guidance as Variance Matching, compiled by Party
 
 This folder reproduces the two-dimensional experiments of
 
@@ -7,18 +7,18 @@ This folder reproduces the two-dimensional experiments of
 > [Project page](https://ottogin.github.io/vmg/) · [the authors' code](https://github.com/ottogin/guidance-as-variance-matching)
 
 in one plain Python file, [`vmg.py`](vmg.py), with no dependencies. The same
-file runs under CPython and compiles to ARM64 assembly with PArty. Both print
-the same 77 lines of numbers, character for character; the PArty
+file runs under CPython and compiles to ARM64 assembly with Party. Both print
+the same 77 lines of numbers, character for character; the Party
 binary does it **8.0× faster** (31.1 s against 3.9 s).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/speed-dark.svg">
-  <img src="figures/speed-light.svg" alt="Bar chart: each of the six experiments runs 5.1 to 9.7 times faster as a PArty binary than under CPython" width="100%">
+  <img src="figures/speed-light.svg" alt="Bar chart: each of the six experiments runs 5.1 to 9.7 times faster as a Party binary than under CPython" width="100%">
 </picture>
 
 **[`demo.html`](demo.html) is the interactive version**: open it in a browser,
 move the guidance scale and watch the guided predictions fill the posterior.
-Every point in it was computed by the PArty binary.
+Every point in it was computed by the Party binary.
 
 ```
 cd demos/artem-paper
@@ -72,7 +72,7 @@ on an ellipse with semi-axes 2 and 1. For this data the posterior
 samples are all available.
 
 **One substitution.** The paper trains 7,168 small neural networks (four
-layers, 40,000 steps each) to get its "models trained on N points". PArty has
+layers, 40,000 steps each) to get its "models trained on N points". Party has
 no automatic differentiation, and no need of it here: the function such a
 network converges to is the exact posterior mean of its N training points,
 which is one line of arithmetic. The paper draws this as the grey reference
@@ -214,7 +214,7 @@ samples per point; 2,000 puts the floor at about 3 × 10⁻⁴ instead of 10⁻�
 
 ## Performance
 
-| Experiment | What runs | CPython 3.15.2 | PArty | Speedup |
+| Experiment | What runs | CPython 3.15.2 | Party | Speedup |
 |---|---|---|---|---|
 | `deficit` | Exact posterior at 120,000 noisy points | 0.36 s | 0.04 s | **8.4×** |
 | `retrain` | 7,168 retrained models, up to 4,096 points each | 3.77 s | 0.74 s | **5.1×** |
@@ -230,7 +230,7 @@ Whole-process wall-clock times on Apple silicon, best of the runs, from
 
 What makes this possible:
 
-- **The output is identical.** PArty's floats are the machine's doubles, its
+- **The output is identical.** Party's floats are the machine's doubles, its
   `math` calls the same C library, and its `random` is the same Mersenne
   Twister seeded the same way, so every one of the 77 lines matches
   CPython's to the last digit. `measure.py` fails if one differs.
@@ -242,7 +242,7 @@ What makes this possible:
   iteration over a list costs 1 to 2 ns; CPython spends 30 to 40 ns on the
   same line.
 
-Writing this demo improved PArty itself. Its profile showed that reading an
+Writing this demo improved Party itself. Its profile showed that reading an
 item of a global list took and returned a reference each time; the compiler
 now drops such pairs when nothing in between can free the list, which made
 these experiments about a third faster and helps every program. It also

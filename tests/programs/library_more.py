@@ -1,4 +1,4 @@
-"""More of PArty's own standard library modules: bisect, heapq, keyword."""
+"""More of Party's own standard library modules: bisect, heapq, keyword."""
 import bisect
 import heapq
 import keyword

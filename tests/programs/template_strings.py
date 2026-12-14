@@ -1,6 +1,6 @@
 # template strings: t"..." (Python 3.14)
 name = "World"
-place = "PArty"
+place = "Party"
 greeting = t"Hello {name}, welcome to {place!r:>8}!"
 print(list(greeting.strings), len(greeting.interpolations), list(greeting.values))
 for part in greeting.interpolations:

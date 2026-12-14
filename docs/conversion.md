@@ -17,8 +17,8 @@ compiler or the library changes.
 | Value types | `int float bool str list dict set tuple None` and class instances | adds `bytes complex frozenset` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
 | Tests passing (`python3 tests/run.py`) | 57 of 57 | all |
-| CPython's own language tests, run by a PArty binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,500 tests, same results as python | all |
-| Syntax by usage: statements and expressions in CPython's library that are of kinds PArty compiles | 99.72% before today's additions; re-measured by `evals/run.py cpython` | 100% |
+| CPython's own language tests, run by a PArty binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,528 tests, same results as python | all |
+| Syntax by usage: statements and expressions in CPython's library that are of kinds PArty compiles | 99.82% (what is left: async/await and generators) | 100% |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
@@ -200,3 +200,4 @@ Accelerator limits, measured or known:
 - **2026-12-14** `tests/cpython/suite.py`: CPython's own test suite as a yardstick. A PArty binary runs 75 of its language test modules with the same results as python, and every statement and expression in CPython's library is counted by kind to give the share PArty compiles. It is the `cpython` evaluation in `evals/run.py`.
 - **2026-12-14** `match` statements (all pattern kinds; guards), starred assignment and unpacking in list, tuple, set and dict displays, `type` aliases and type parameters. Statement kinds 24 of 28, expression kinds 24 of 29; what is left is async/await, `except*`, generators (in progress) and template strings. Tests: 55 of 55.
 - **2026-12-14** `except*` with `ExceptionGroup`, and template strings (`t"..."`), both as rewrites of the syntax tree onto small classes in `party/lib`. Statement kinds 25 of 28, expression kinds 26 of 29: what is left is async/await and generators. Tests: 57 of 57.
+- **2026-12-14** `party app.py` now builds every Python program: to assembly when the whole program compiles, otherwise as a hybrid binary (what `--hybrid` asked for before). `--strict` refuses a program that is not compiled whole. Tests, benchmarks and the compiled demos use `--strict`.

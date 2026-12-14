@@ -60,7 +60,7 @@ def main():
         for name in names:
             src = os.path.join(HERE, name + ".py")
             exe = os.path.join(tmp, name)
-            build = subprocess.run([sys.executable, "-m", "party", src, "-o", exe], capture_output=True,
+            build = subprocess.run([sys.executable, "-m", "party", "--strict", src, "-o", exe], capture_output=True,
                                    text=True, env=dict(os.environ, PYTHONPATH=ROOT))
             if build.returncode:
                 print(f"{name:15} does not compile: {build.stderr.strip()}")

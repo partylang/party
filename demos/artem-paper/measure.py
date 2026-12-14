@@ -44,7 +44,7 @@ def main():
     binary = os.path.join(HERE, "build", "vmg")
     env = dict(os.environ, PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
     start = time.perf_counter()
-    built = subprocess.run([sys.executable, "-m", "party", "vmg.py", "-o", binary], cwd=HERE, env=env,
+    built = subprocess.run([sys.executable, "-m", "party", "--strict", "vmg.py", "-o", binary], cwd=HERE, env=env,
                            capture_output=True, text=True)
     if built.returncode != 0:
         sys.exit("party could not compile vmg.py:\n" + built.stderr)

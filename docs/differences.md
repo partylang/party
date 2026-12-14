@@ -20,11 +20,39 @@ cannot:
 - An uncaught exception prints one line (`ValueError: message (file, line N)`)
   instead of a traceback. Errors raised inside the runtime have no line number.
 - When an exception leaves a function, what that function's variables held is
-  not freed. Objects that refer to each other in a cycle are never freed.
+  not freed. Objects that refer to each other in a cycle are never freed
+  (a generator stored in a field of the object whose method made it, say).
 - `print(obj)` for a class without `__str__` prints `<Name object>`.
-- `d.items()`, `zip(...)`, `reversed(...)`, `map(...)`, `filter(...)` and
-  generator expressions build lists right away. A file is read in full at the first read. `__iter__` may
-  return a list, and `iter(x)` returns `x`.
+- `d.items()`, `zip(...)`, `reversed(...)`, `map(...)` and `filter(...)`
+  build lists right away, and so does a generator expression written directly
+  as the argument of `sum`, `list`, `sorted`, `min`, `max`, `any`, `all` or
+  `join` (so `any(f(x) for x in xs)` calls `f` for every `x`). Given a
+  generator, `map` and `filter` use it up; `zip` stops at the shorter side
+  first. A file is read in full at the first read. `__iter__` may return a
+  list, and `iter(x)` returns `x`.
+- Generators are real: they run on demand and can be endless. Where they
+  differ from Python:
+  - `close()`, and dropping the last reference to a generator, end it as if
+    `return` stood at the `yield` where it waits: `finally` blocks and `with`
+    exits run, but there is no `GeneratorExit` to catch, `__exit__` is told
+    of no exception, and a `yield` reached on that way out is not carried
+    out: the generator returns from there too (Python raises `RuntimeError`).
+  - A generator that an exception has left is finished, as in Python, but
+    what its variables held is not freed (the same limit as for functions,
+    below). For the same reason a generator held only by a function that an
+    exception leaves is never closed: its `finally` blocks do not run.
+  - A generator that reads the value of its `yield` (`x = yield`) and is woken
+    with `next()` gets `None` only if the values sent to it are strings,
+    lists or other objects; if they are numbers, `next()` at that point
+    raises `TypeError`, since an int variable cannot hold `None`.
+  - The value a generator returns is there for `x = yield from g` only: the
+    `StopIteration` that `next()` raises has no `value`.
+  - Asking a generator for a value while it is running reports it as
+    finished (`StopIteration`) where Python raises `ValueError`. A
+    `StopIteration` that escapes from a generator's body stays one; Python
+    turns it into `RuntimeError`.
+  - A generator cannot be printed, compared or copied; `reversed()` of one
+    makes a list first.
 - A context manager's `__exit__` gets the exception itself as its first
   argument too, where Python passes the exception's class.
 - `upper()` and `lower()` know ASCII, Latin-1, Greek and Cyrillic only.

@@ -23,10 +23,12 @@ from . import ir
 from .lower_class import ClassMixin
 from .lower_data import DataMixin
 from .lower_fn import WRAPPED, FnMixin
+from .lower_gen import EAGER, GenMixin, is_generator, lazy_genexp_names
 from .lower_mod import ModuleMixin
-from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, TupleT, Var, accept,
-                      detach, fits, free_vars, fresh, is_ref, mangle, maybe_ref, resolve, show, unify)
-from .vals import FIELDS, ITEMS, LEN, FuncInfo, Module, Scope, Template, Val, local_names, stored_names, walk_scope
+from .typesys import (BOOL, FLOAT, FnT, GenT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, TupleT, Var,
+                      accept, detach, fits, free_vars, fresh, is_ref, mangle, maybe_ref, resolve, show, unify)
+from .vals import (FIELDS, G_FRAME, ITEMS, LEN, FuncInfo, Module, Scope, Template, Val, local_names, stored_names,
+                   walk_scope)
 
 ARITH = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "floordiv", ast.Mod: "mod",
          ast.BitAnd: "and", ast.BitOr: "orr", ast.BitXor: "eor", ast.LShift: "lsl", ast.RShift: "asr"}
@@ -112,7 +114,7 @@ def bound_names(node):
     return names
 
 
-class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
+class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
     def __init__(self, source, path, rt_tree, leak_check=False, shared=False):
         self.rt_tree = rt_tree
         self.leak_check = leak_check
@@ -153,6 +155,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         self.lower_module(self.main)
         if self.shared:
             self.lower_exports()
+        self.settle_generators()
         done = 0
         while True:
             while done < len(self.functions):
@@ -201,9 +204,11 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         for d in defaults.values():
             if not (isinstance(d, ast.Constant) or (isinstance(d, ast.UnaryOp) and isinstance(d.operand, ast.Constant))):
                 raise CompileError("default values must be literals", d)
-        ret = self.annotation(node.returns) if node.returns is not None else None
+        gen = is_generator(node)    # what it returns is a generator then, whatever the annotation says
+        ret = self.annotation(node.returns) if node.returns is not None and not gen else None
         tmpl = Template(node, params, ret, defaults, cls)
         tmpl.module = self.cur
+        tmpl.gen = gen
         return tmpl
 
     def annotation(self, node):
@@ -247,10 +252,14 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             owner = mangle(tmpl.cls.name) + "." if tmpl.cls else ""
             suffix = f"__{len(tmpl.instances) + 1}" if tmpl.instances else ""
             params = [(pname, t) for (pname, _), t in zip(tmpl.params, final)]
-            symbol = "_py_" + tmpl.module.prefix + owner + mangle(name) + suffix
-            info = FuncInfo(tmpl.node, params, tmpl.ret or Var(), symbol, cls=tmpl.cls)
+            # two functions can each hold a nested def of the same name: the line tells them apart
+            where = f"_{tmpl.node.lineno}" if tmpl.nested_name else ""
+            symbol = "_py_" + tmpl.module.prefix + owner + mangle(name) + where + suffix
+            ret = GenT(Var(), Var(), Var()) if tmpl.gen else tmpl.ret or Var()
+            info = FuncInfo(tmpl.node, params, ret, symbol, cls=tmpl.cls)
             info.module = tmpl.module
             info.tmpl = tmpl
+            info.gen = tmpl.gen
             tmpl.instances.append(info)
         for (_, ptype), t in zip(info.params, final):
             accept(ptype, t)
@@ -269,19 +278,29 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         # (x = None ... x = "text", in a loop). So the body is lowered twice:
         # a dry pass that only collects variable types, then the real one.
         for dry in ([False] if info.rt else [True, False]):
-            fn = ir.Function(info.symbol, info.name)
+            # A generator function is lowered as the body of its generators
+            # (see lower_gen.py): no parameters, the arguments are in the object.
+            fn = ir.Function(info.symbol + ("$body" if info.gen else ""), info.name)
             fn.info = info
             if not info.rt:     # too deep a recursion raises RecursionError
                 fn.stack_check = True
                 self.stubs.add("stack_overflow")
             s = self.s = Scope(info, fn, local_names(info.node))
             s.dry, s.seeds = dry, seeds
-            for name, typ in info.params:
+            if info.gen:
+                fn.gen = len(info.params)
+                s.ret = fn.new(INT)
+            for i, (name, typ) in enumerate(info.params):
                 reg = fn.new(typ, name)
-                fn.params.append(reg)
+                if info.gen:
+                    self.emit("load", reg, [self.gen_self()], (G_FRAME + 8 * i, 8))
+                else:
+                    fn.params.append(reg)
                 s.locals[name] = reg
                 s.all_locals.append(reg)
             s.exit = self.label()
+            if info.gen:
+                self.gen_start()
             try:
                 self.block(info.node.body)
             except CompileError as e:
@@ -300,8 +319,11 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             self.emit("decref", srcs=[reg])
         self.emit("ret", srcs=[s.ret])
         # Heap-typed locals start out null, so releasing them is always safe.
-        fn.code[0:0] = [ir.Ins("const", r, extra=0) for r in held if r not in fn.params]
+        given = s.all_locals[:len(info.params)]
+        fn.code[0:0] = [ir.Ins("const", r, extra=0) for r in held if r not in given]
         self.functions.append(fn)
+        if info.gen:
+            self.gen_maker(info)
         info.state = "done"
         self.s, self.cur = outer, outer_cur
 
@@ -332,6 +354,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             for lam in ast.walk(st):    # a module-level lambda reads module variables from memory
                 if isinstance(lam, ast.Lambda):
                     shared.update(n.id for n in ast.walk(lam) if isinstance(n, ast.Name))
+            if not isinstance(st, (ast.FunctionDef, ast.ClassDef)):
+                shared.update(lazy_genexp_names(st))    # ... and so does a generator made by (x for x in ...)
             if isinstance(st, (ast.FunctionDef, ast.ClassDef)):
                 for n in ast.walk(st):
                     if isinstance(n, ast.Name):
@@ -550,6 +574,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             owner = fn.info.cls.name + "." if fn.info.cls else ""
             args = ", ".join(show(t) for _, t in fn.info.params)
             fn.name = f"{owner}{fn.info.name}({args}) -> {show(fn.info.ret)}"
+            if fn.gen is not None:
+                fn.name += ": the body, run once for every value"
 
     def desc_label(self, t):
         """Label of the descriptor table that tells the runtime how to print,
@@ -569,6 +595,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             entry[1] = [7]
         elif isinstance(t, FnT):
             raise CompileError(f"a function ({t.tmpl.name}) cannot be printed, compared or used as a key")
+        elif isinstance(t, GenT):
+            raise CompileError("a generator cannot be printed, compared or used as a key")
         elif t is FLOAT:
             entry[1] = [8]
         elif t is INT or (isinstance(t, Var) and not t.nullable):
@@ -864,6 +892,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
     def stmt_Expr(self, n):
         if isinstance(n.value, ast.Constant) and isinstance(n.value.value, str):
             return  # docstring
+        self.yield_at = (n.value, False)    # `yield x` may stand here
         self.release(self.expr(n.value))
 
     def stmt_Pass(self, n):
@@ -890,6 +919,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             for t, v in zip(target.elts, vals):
                 self.assign(t, v)
             return
+        self.yield_at = (n.value, True)     # x = yield ...
         val = self.expr(n.value)
         for target in n.targets[:-1]:   # a = b = value
             self.assign(target, Val(val.reg, val.type))
@@ -899,6 +929,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         target, op = n.target, type(n.op)
         if isinstance(target, ast.Name):
             current = self.expr(ast.copy_location(ast.Name(target.id, ast.Load()), target))
+            self.yield_at = (n.value, True)     # total += yield total
             self.assign_name(target, self.binop(n, op, current, self.expr(n.value)))
         elif isinstance(target, ast.Subscript):
             self.aug_subscript(n)
@@ -913,6 +944,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         typ = self.annotation(n.annotation)
         self.declare_var(n.target, typ)
         if n.value is not None:
+            self.yield_at = (n.value, True)     # x: str = yield ...
             val = self.expr(n.value)
             if not accept(typ, val.type):
                 raise CompileError(f"'{n.target.id}' is annotated {show(typ)} but assigned {show(val.type)}", n)
@@ -1020,6 +1052,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             self.release(v)
             v = Val(keys, keys.type, owned=True)
             t = keys.type
+        if isinstance(t, GenT):
+            return self.loop_gen(target, v, t, body, count_target, count_start)
         if t is not STR and not isinstance(t, ListT):
             raise CompileError(f"cannot iterate over {show(t)}", it)
         self.not_none(v)
@@ -1076,6 +1110,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         s = self.s
         if s.info is None:
             raise CompileError("'return' outside function", n)
+        if s.info.gen:
+            return self.gen_return(n)
         val = self.expr(n.value) if n.value is not None else Val(self.const(0), Var(nullable=True))
         if not accept(s.info.ret, val.type):
             raise CompileError(
@@ -1112,7 +1148,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         if t is FLOAT:                  # true unless zero (a NaN is true)
             self.emit("fcset", reg, [v.reg, self.float_val(0.0).reg], "ne")
             return reg
-        if isinstance(t, ObjT):         # an instance is true unless it is None
+        if isinstance(t, (ObjT, GenT)):     # an instance or a generator is true unless it is None
             self.emit("mov", reg, [v.reg])
         else:                           # a string or container is true if it is not empty
             skip = self.label()
@@ -1512,6 +1548,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         builtin = getattr(self, "builtin_" + name, None)
         if builtin is None:
             raise CompileError(f"name '{name}' is not defined", n)
+        if name in EAGER:   # sum(x * x for x in xs): no generator is made, the values go into a list
+            self.keep_lists(n)
         return builtin(n)
 
     def bind_args(self, tmpl, n, skip=0):
@@ -1545,7 +1583,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         (it returned `[]`, say) are open again at every call, unless they
         are tied to a parameter or a global."""
         open_vars = free_vars(info.ret, set())
-        if info.state != "done" or not open_vars:
+        if info.state != "done" or not open_vars or info.gen:   # a generator's types belong to its body
             return info.ret
         for typ in [t for _, t in info.params] + [t for m in self.modules.values() for t in m.globals.values()]:
             open_vars -= free_vars(typ, set())

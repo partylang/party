@@ -22,8 +22,7 @@ PArty compiles a subset of Python. No annotations are needed.
   keys are ints, bools, strings or tuples of those; insertion order is kept
 - **Tuples:** literals, constant indexing, unpacking, comparison, as dict keys,
   as return values
-- **Comprehensions:** list and dict comprehensions, generator expressions as
-  arguments
+- **Comprehensions:** list and dict comprehensions, generator expressions
 - **Statements:** assignment in all its forms, `if`, `while`, `for` (over
   `range`, `enumerate`, lists, strings, dicts, files), `break`, `continue`,
   `del`, `assert`, `global`, `with`
@@ -34,6 +33,14 @@ PArty compiles a subset of Python. No annotations are needed.
   arguments, recursion; `lambda`, defs inside functions, and functions passed
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with
   `key=`, `map`, `filter`
+- **Generators:** functions with `yield` and `yield from`, generator
+  expressions kept in variables, passed around and returned; `for`, `next()`
+  with or without a default, `in`, unpacking, and `list sum min max sorted any
+  all enumerate zip join` over them; `send()`, `throw()`, `close()`;
+  `return value` and `x = yield from g`, which also hands `send()` and
+  `throw()` on to `g`; `try` / `finally` and `with` around a `yield`;
+  generators that never end, that call themselves, and that are nested
+  functions or methods (`__iter__` included)
 - **Classes:** fields, methods, `__init__`, single inheritance, `super()`,
   overriding, `isinstance`, and `__str__ __repr__ __eq__ __lt__ __add__ __len__
   __getitem__ __contains__` and friends
@@ -43,7 +50,7 @@ PArty compiles a subset of Python. No annotations are needed.
   names, for your own `.py` files next to the program and for the library
   modules below
 - **Built-ins:** `print len str repr int float bool round ord chr abs min max
-  sum sorted reversed list dict zip any all isinstance input open iter`
+  sum sorted reversed list dict zip any all isinstance input open iter next`
 
 No annotations are needed. Types are inferred, and a function is compiled once
 for each combination of argument types it is called with, so `def first(xs):
@@ -67,8 +74,21 @@ variables it uses when it is made; using one that changes afterwards is a
 compile error, except in `sorted`, `min`, `max`, `map` and `filter`, which use
 the function at once.
 
+A generator gives values of one type, and what `send()` passes into it and
+what it returns have one type each. Generators made by different functions can
+share a variable or a list if those types agree. A `yield` or `yield from` has
+to be a statement of its own (`yield x`, `x = yield y`, `x += yield y`,
+`x = yield from g`), not part of a larger expression. If the compiler cannot
+tell what will be sent at the place where the generator uses it, say so:
+`line: str = yield`. A generator expression is like a lambda: the
+first sequence it walks is evaluated where it is written, and the other
+variables of the surrounding function that it uses are copied then, so using
+one that changes afterwards is a compile error. (Written directly as the
+argument of `sum`, `list`, `sorted`, `min`, `max`, `any`, `all` or `join` it
+has no such limit: there it is run at once.)
+
 Not there yet: big integers, values whose type changes at run time,
-generators, decorators, `nonlocal`, binary files, sets, slices with a step, class
+decorators, `nonlocal`, binary files, sets, slices with a step, class
 attributes, properties, multiple inheritance, packages with relative imports. Anything outside the
 subset is a compile error, never a silently different result.
 

@@ -78,9 +78,9 @@ class FnMixin:
         tmpl.captures, tmpl.nested_name = captures, nested
         return tmpl
 
-    def closure(self, tmpl, node):
-        """The value of a lambda or nested def here: the function plus the
-        current values of the outer variables it uses."""
+    def check_captures(self, tmpl, node, what="function"):
+        """The outer variables a function uses are copied when it is made:
+        refuse the ones for which Python could see a later change."""
         s = self.s
         if tmpl.captures and not getattr(self, "immediate", False):
             scope_node = s.info.node if s.info is not None else None
@@ -89,8 +89,13 @@ class FnMixin:
             for name in tmpl.captures:
                 if name in changing:
                     raise CompileError(
-                        f"this function uses '{name}', which changes later; PArty copies such values when the "
-                        "function is made, and Python would see the change", node)
+                        f"this {what} uses '{name}', which changes later; PArty copies such values when the "
+                        f"{what} is made, and Python would see the change", node)
+
+    def closure(self, tmpl, node):
+        """The value of a lambda or nested def here: the function plus the
+        current values of the outer variables it uses."""
+        self.check_captures(tmpl, node)
         if not tmpl.captures:
             return self.fn_ref(tmpl)
         vals = [self.expr(ast.copy_location(ast.Name(c, ast.Load()), node)) for c in tmpl.captures]

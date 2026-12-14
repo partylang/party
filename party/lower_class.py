@@ -135,7 +135,7 @@ class ClassMixin:
 
     def is_self(self, v):
         info = self.s.info
-        return info is not None and info.cls is not None and v.reg is self.s.fn.params[0]
+        return info is not None and info.cls is not None and v.reg is self.s.all_locals[0]
 
     def null_check(self, v, name, node):
         if self.is_self(v):
@@ -194,7 +194,7 @@ class ClassMixin:
         info, name = self.s.info, n.func.attr
         if info is None or info.cls is None or n.func.value.args:
             raise CompileError("super() is only supported without arguments, inside a method", n)
-        reg = self.s.fn.params[0]
+        reg = self.s.all_locals[0]     # self: the first parameter (a generator's body has none of its own)
         me = Val(reg, reg.type)
         base = info.cls.base
         found = base.find(name) if base else None
@@ -306,15 +306,12 @@ class ClassMixin:
         end = self.label()
         if n.finalbody:
             on_error = self.label()
-            self.emit("tryenter", srcs=[self.rt("try_push")], extra=on_error)
-            s.tries.append(n.finalbody)
+            self.try_enter(on_error, n.finalbody)
         if n.handlers:
             handler, after = self.label(), self.label()
-            self.emit("tryenter", srcs=[self.rt("try_push")], extra=handler)
-            s.tries.append(None)
+            self.try_enter(handler, None)
             self.block(n.body)
-            s.tries.pop()
-            self.rt("try_pop", typ=NONE)
+            self.try_leave()
             self.block(n.orelse)
             self.emit("jmp", extra=after)
             self.place(handler)
@@ -350,8 +347,7 @@ class ClassMixin:
         else:
             self.block(n.body)
         if n.finalbody:
-            s.tries.pop()
-            self.rt("try_pop", typ=NONE)
+            self.try_leave()
             self.block(n.finalbody)
             self.emit("jmp", extra=end)
             self.place(on_error)
@@ -379,19 +375,32 @@ class ClassMixin:
             raise CompileError(f"only exceptions can be raised, not {show(t)}", n)
         self.rt("throw", self.own(v), where, typ=NONE)
 
+    def try_enter(self, handler, leaving):
+        """Start a try block: exceptions go to the label `handler` from here
+        on. `leaving` is what has to run when the block is left early."""
+        rec = self.rt("try_push")
+        self.emit("tryenter", srcs=[rec], extra=handler)
+        self.s.tries.append(leaving)
+        self.s.try_recs.append((rec, handler))
+
+    def try_leave(self):
+        self.s.tries.pop()
+        self.s.try_recs.pop()
+        self.rt("try_pop", typ=NONE)
+
     def leave_tries(self, depth):
         """Code for leaving try blocks early (return, break, continue): drop
         their handlers and run their `finally` bodies."""
         s = self.s
-        saved = s.tries
+        saved, saved_recs = s.tries, s.try_recs
         for i in range(len(saved) - 1, depth - 1, -1):
             self.rt("try_pop", typ=NONE)
-            s.tries = saved[:i]
+            s.tries, s.try_recs = saved[:i], saved_recs[:i]
             if callable(saved[i]):      # a `with` block: leave its context manager
                 saved[i]()
             elif saved[i] is not None:
                 self.block(saved[i])
-        s.tries = saved
+        s.tries, s.try_recs = saved, saved_recs
 
     def stmt_With(self, n):
         self.with_item(n, 0)
@@ -426,11 +435,9 @@ class ClassMixin:
             self.release(self.invoke(Val(manager, manager.type), "__exit__", [nothing(), nothing(), nothing()], n))
 
         on_error, end = self.label(), self.label()
-        self.emit("tryenter", srcs=[self.rt("try_push")], extra=on_error)
-        s.tries.append(leave)
+        self.try_enter(on_error, leave)
         self.with_item(n, index + 1)
-        s.tries.pop()
-        self.rt("try_pop", typ=NONE)
+        self.try_leave()
         leave()
         self.emit("jmp", extra=end)
         self.place(on_error)

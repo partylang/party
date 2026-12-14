@@ -1,6 +1,13 @@
-# error: Yield expressions are not supported
-def numbers():
-    yield 1
+# error: Nonlocal statements are not supported
+def counter():
+    count = 0
+
+    def step():
+        nonlocal count
+        count += 1
+        return count
+
+    return step()
 
 
-numbers()
+print(counter())

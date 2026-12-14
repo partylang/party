@@ -34,6 +34,24 @@ same output.
 `python3 docs/assets/build.py` redraws the charts in the README and these
 docs from that file.
 
+## The macOS installer
+
+```
+./osx.sh              # build and sign dist/PArty-<version>.pkg
+./osx.sh notarize     # the same, then have Apple notarize it and staple the ticket
+```
+
+The package installs the `party` command in `/usr/local/bin` and the compiler
+in `/usr/local/lib/party`; `sudo /usr/local/lib/party/uninstall.sh` removes
+both. The command runs the compiler with the `python3` that is first on
+`PATH` (so a virtual environment is respected), or with `PARTY_PYTHON` if that
+is set.
+
+The script signs with a Developer ID Installer identity and notarizes through
+a `notarytool` keychain profile. Both have defaults at the top of the script
+and can be overridden with `INSTALLER_IDENTITY` and
+`NOTARY_TOOL_KEYCHAIN_PROFILE`.
+
 ## Conformance
 
 `python3 tests/conformance.py` reports how far PArty is from all of Python:
@@ -55,4 +73,5 @@ the plan are kept in [conversion.md](conversion.md).
 | `party/hybrid.py`, `auto.py`, `autorun.py` | Hybrid binaries and their automatic compilation |
 | `party/accel.py` | Loading compiled functions into a Python program |
 | `party/cli.py` | The `party` command |
+| `osx.sh` | Builds, signs and notarizes the macOS installer package |
 | `assets/` | The logo set and banners: the [partylang/assets](https://github.com/partylang/assets) repository as a git submodule (`git clone --recurse-submodules`, or `git submodule update --init` afterwards) |

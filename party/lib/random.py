@@ -5,6 +5,8 @@ CPython, so a seeded program draws the same numbers under both.
 """
 _state: list[int] = []
 _index = 624
+_gauss_next = 0.0       # gauss() makes two numbers at a time and keeps one
+_gauss_kept = False
 
 
 def _init_genrand(s):
@@ -46,18 +48,25 @@ def _init_by_array(key: list[int]):
     _state[0] = 0x80000000
 
 
+def _twist(y, other):
+    v = other ^ (y >> 1)
+    if y & 1:
+        v ^= 0x9908B0DF
+    return v
+
+
 def _next():
     """The next 32 random bits."""
     global _index
-    if len(_state) == 0:
-        seed(_rt_time_ns())
     if _index >= 624:
-        for k in range(624):
-            y = (_state[k] & 0x80000000) | (_state[(k + 1) % 624] & 0x7FFFFFFF)
-            v = _state[(k + 397) % 624] ^ (y >> 1)
-            if y % 2 == 1:
-                v ^= 0x9908B0DF
-            _state[k] = v
+        if len(_state) == 0:
+            seed(_rt_time_ns())
+        s = _state      # the next 624 numbers, in three runs so that no index needs a remainder
+        for k in range(227):
+            s[k] = _twist((s[k] & 0x80000000) | (s[k + 1] & 0x7FFFFFFF), s[k + 397])
+        for k in range(227, 623):
+            s[k] = _twist((s[k] & 0x80000000) | (s[k + 1] & 0x7FFFFFFF), s[k - 227])
+        s[623] = _twist((s[623] & 0x80000000) | (s[0] & 0x7FFFFFFF), s[396])
         _index = 0
     y = _state[_index]
     _index += 1
@@ -69,6 +78,8 @@ def _next():
 
 
 def seed(a):
+    global _gauss_kept
+    _gauss_kept = False
     a = abs(a)
     key = [a & 0xFFFFFFFF]
     if a >> 32:
@@ -97,6 +108,19 @@ def random() -> float:
 
 def uniform(a, b) -> float:
     return a + (b - a) * random()
+
+
+def gauss(mu=0.0, sigma=1.0) -> float:
+    """A normally distributed number, drawn the way CPython draws it."""
+    global _gauss_next, _gauss_kept
+    if _gauss_kept:
+        _gauss_kept = False
+        return mu + _gauss_next * sigma
+    x2pi = random() * 6.283185307179586
+    g2rad = _libm_sqrt(-2.0 * _libm_log(1.0 - random()))
+    _gauss_next = _libm_sin(x2pi) * g2rad
+    _gauss_kept = True
+    return mu + _libm_cos(x2pi) * g2rad * sigma
 
 
 def _randbelow(n):

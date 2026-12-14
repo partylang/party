@@ -16,7 +16,7 @@ compiler or the library changes.
 | Standard library modules with a PArty version | 10 of 192, most partial | 192 |
 | Value types | `int float bool str list dict tuple None` and class instances | adds `bytes set complex` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
-| Tests passing (`python3 tests/run.py`) | 43 of 43 | all |
+| Tests passing (`python3 tests/run.py`) | 45 of 45 | all |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 185 of 185 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (float n-body: 11.4x) | |
 
@@ -179,3 +179,6 @@ Accelerator limits, measured or known:
 - **2026-12-14** `demos/`: six runnable demos with `demos/run.sh` (compiled command-line tool, accelerator, Flask, Django, FastAPI, the shop). The Flask demo's computing functions are compiled automatically. `examples/web` and `examples/service` moved there.
 - **2026-12-14** `str.isalpha`, `isdigit`, `isalnum` and `repr()` of strings now agree with CPython for all of Unicode (tables taken from the Python that runs the compiler); found by the word-count demo.
 - **2026-12-14** Benchmarks also measured against Homebrew's Python 3.14.7: geometric mean 7.7x (8.0x against Homebrew's 3.15.2). Table in `docs/performance.md`.
+- **2026-12-14** `demos/artem-paper/`: the two-dimensional experiments of "Guidance as Variance Matching" (arXiv:2611.34801) in one plain Python file, compiled entirely to assembly. Output identical to CPython's, 31.1 s to 3.9 s (8.0x).
+- **2026-12-14** Optimizer: a reference taken and given back around a short read (an item of a global list, a field) is dropped when nothing in between can free the object; values no longer have to survive calls that only raise; float constants are folded; `>>` by a constant is one instruction. `random.gauss` added, identical to CPython's.
+- **2026-12-14** Two bugs fixed, both with tests: register liveness ignored the jump of a float comparison, so a value needed after a call could be lost (`tests/programs/float_branch.py`); the clock system call could write eight bytes through a stale register (`tests/programs/time_calls.py`).

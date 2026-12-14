@@ -1,0 +1,77 @@
+1. Posterior-mean predictions have less variance than the data (section 5.1)
+   sigma   Var[E[x0|xt]] / Var[x0]   = 1 - E[tr Cov(x0|xt)] / Var[x0]
+    0.10          0.987                   0.994
+    0.20          0.972                   0.982
+    0.40          0.930                   0.926
+    0.80          0.731                   0.735
+    1.60          0.401                   0.401
+    3.20          0.142                   0.142
+
+2. One noisy input, many retrained models (figure 2)
+   x_t = (1.218, 1.019), sigma = 0.4
+   exact posterior: mean (1.152, 0.786), tr Cov = 0.2694, long axis at 158.7 degrees
+
+   Each model is trained on its own N points. Over 1024 retrainings (eq. 11, 12):
+       N    mean of the predictions   tr Cov / tr Sigma   times N   long axis   m = effective samples
+      64    ( 1.150,  0.782)            0.0763           4.88     158.9          13.1
+     128    ( 1.154,  0.784)            0.0382           4.89     161.1          26.2
+     256    ( 1.152,  0.786)            0.0205           5.25     158.8          48.8
+     512    ( 1.154,  0.786)            0.0094           4.84     159.7         105.8
+    1024    ( 1.153,  0.786)            0.0046           4.67     160.7         219.1
+    2048    ( 1.153,  0.785)            0.0023           4.65     159.4         440.7
+    4096    ( 1.152,  0.786)            0.0012           5.03     160.6         815.0
+
+   Guidance on pairs of a weak and a strong model (eq. 13, 14). w* solves
+   w^2/m1 + (1-w)^2/m0 = 1; the guided predictions should then have the posterior's covariance:
+   weak/strong      w*     mean of D_w*          Cov of D_w* (xx, xy, yy)     tr Cov / tr Sigma   paper's w*
+   posterior               ( 1.152,  0.786)     (0.2174, -0.0762, 0.0520)      1.000
+     64/512       4.29    ( 1.166,  0.798)     (0.2122, -0.0677, 0.0528)      0.984          3.86
+     64/512       1.00    ( 1.154,  0.786)     (0.0021, -0.0007, 0.0005)      0.009          (no guidance)
+     64/512      -2.51    ( 1.141,  0.772)     (0.2129, -0.0694, 0.0538)      0.990          (the other root)
+    256/2048      7.52    ( 1.161,  0.781)     (0.2156, -0.0754, 0.0512)      0.990          7.05
+    256/2048      1.00    ( 1.153,  0.785)     (0.0005, -0.0002, 0.0001)      0.002          (no guidance)
+    256/2048     -5.72    ( 1.145,  0.789)     (0.2162, -0.0758, 0.0512)      0.992          (the other root)
+
+3. Guiding with a checkpoint needs a larger scale than with an independent model (eq. 22)
+   The strong model saw 512 points. The weak one saw a fraction r of them (checkpoint)
+   or as many points of its own (independent). w is the scale that matches the posterior's variance.
+      r     tr Cov(D1-D0)/tr Sigma    w            ratio of the two w
+            indep.   checkpoint       indep.  checkpoint   measured   theory
+   0.125     0.084    0.070            4.32     4.77        1.10      1.14
+   0.250     0.048    0.032            5.37     6.58        1.22      1.26
+   0.500     0.030    0.010            6.46    11.05        1.71      1.66
+   0.750     0.023    0.003            7.21    18.94        2.63      2.53
+
+4. Variance-matched guidance (eq. 17 to 21): one weak model (64 points), one strong (512 points)
+   From 1024 noised calibration examples per noise level, with no sampling:
+   sigma    Var[D1]/Var[x0]      a        b        c      w_VM(sigma)   w_MSE (eq. 8)   denoising error at w_VM / at w=1
+    0.10        0.995        0.0124  -0.0032  -0.0314        1.35          0.95             1.13
+    0.20        0.980        0.0105  -0.0120  -0.0865        1.95          0.90             1.30
+    0.40        0.926        0.0100  -0.0124  -0.2224        3.64          0.83             1.59
+    0.80        0.704        0.0163  -0.0231  -0.8215        5.81          1.05             2.06
+    1.60        0.393        0.0164  -0.0180  -1.5777        8.76          1.09             4.28
+    3.20        0.135        0.0050  -0.0143  -2.1792       18.19          1.03            19.27
+   one constant for all levels (eq. 21): w_VM = 7.25
+
+5. Sampling with the exact posterior: mean, mean + covariance, full posterior (figure 5a)
+   Squared MMD to the data (2000 samples, kernel bandwidth 0.3); the three share their starting noise.
+   Exact data samples score at most 0.00033 (the noise floor, 8 draws).
+   steps      mean (eq. 7)   mean + covariance (eq. 10)   full posterior (eq. 9)
+       1        1.07426          0.05537                    0.00018
+       2        0.32814          0.05020                   -0.00003
+       4        0.08205          0.02934                   -0.00013
+       8        0.01335          0.00798                   -0.00003
+      16        0.00183          0.00055                    0.00015
+      32        0.00045          0.00011                    0.00004
+      64        0.00012         -0.00005                    0.00008
+     128        0.00004          0.00000                   -0.00007
+     256        0.00003          0.00005                    0.00003
+
+6. Sampling with the pair of section 4 (beyond the paper's 2D figures: its rule, applied to sampling)
+   32 Euler steps, 2000 samples. Fitted constant w_VM = 13.73; schedule from 1.28 to 40.00.
+   guidance                    Var[samples]/Var[x0]   squared MMD to the data
+   weak model alone (w=0)             0.918                0.01754
+   strong model alone (w=1)           0.971                0.00161
+   constant w_VM                     23.055                0.41353
+   schedule w_VM(t)                   0.860                0.27855
+

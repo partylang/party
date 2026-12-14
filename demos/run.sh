@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build and run the demos.
 #   ./run.sh                 all of them
-#   ./run.sh flask shop      only these (cli, accelerator, flask, django, fastapi, shop)
+#   ./run.sh flask shop      only these (cli, accelerator, flask, django, fastapi, shop, paper)
 #
 # The first run makes a virtual environment in demos/.venv with the web
 # frameworks and PArty (from this repository) in it. Binaries go to demos/build.
@@ -18,7 +18,7 @@ if [ ! -x "$VENV/bin/party" ]; then
 fi
 mkdir -p "$OUT"
 party="$VENV/bin/party"
-demos="${*:-cli accelerator flask django fastapi shop}"
+demos="${*:-cli accelerator flask django fastapi shop paper}"
 
 for demo in $demos; do
     echo
@@ -36,8 +36,11 @@ for demo in $demos; do
         "$party" --hybrid "$HERE/shop/service.py" -o "$OUT/shop"
         rm -f "$OUT/shop.db"
         SHOP_DB="$OUT/shop.db" "$OUT/shop" 2>&1 | grep -v -i "deprecat\|noqa" ;;
+    paper)          # a research paper's experiment, compiled entirely to assembly
+        "$party" "$HERE/artem-paper/vmg.py" -o "$OUT/vmg"
+        "$OUT/vmg" retrain rule ;;
     *)
-        echo "unknown demo: $demo (cli, accelerator, flask, django, fastapi, shop)" >&2
+        echo "unknown demo: $demo (cli, accelerator, flask, django, fastapi, shop, paper)" >&2
         exit 2 ;;
     esac
 done

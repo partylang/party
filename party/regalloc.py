@@ -4,7 +4,7 @@ Values that must survive a call get a callee-saved register; everything else
 prefers a caller-saved one. When registers run out, the value whose lifetime
 ends last is kept on the stack instead.
 """
-from .ir import CALLS, VReg
+from .ir import CALLS, NO_RETURN, VReg
 
 CALLER_SAVED = ["x11", "x12", "x13", "x14", "x15"]
 CALLEE_SAVED = ["x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28"]
@@ -46,8 +46,10 @@ def allocate(fn):
             define[i] = bit(ins.dst)
         if ins.op == "jmp":
             succ[i] = (labels[ins.extra],)
-        elif ins.op in ("br", "bri"):
+        elif ins.op in ("br", "bri", "fbr"):
             succ[i] = (labels[ins.extra[-1]], i + 1)
+        elif ins.op == "call" and ins.extra in NO_RETURN:
+            pass        # it raises: nothing has to survive it
         elif ins.op != "ret" and i + 1 < n:
             succ[i] = (i + 1,)
 

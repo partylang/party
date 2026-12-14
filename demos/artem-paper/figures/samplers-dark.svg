@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" role="img">
+<rect width="760" height="400" rx="10" fill="#191919"/>
+<text x="24.0" y="34.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#efefef" text-anchor="start">Samplers that know the posterior's covariance need fewer steps</text>
+<text x="24.0" y="56.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#9c9c9c" text-anchor="start">Squared MMD between 2,000 samples and the data, against the number of sampling steps. Lower is better.</text>
+<line x1="78" y1="293.8" x2="718" y2="293.8" stroke="#303030"/>
+<text x="68.0" y="297.8" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="end">10<tspan dy="-5" font-size="9">-3</tspan></text>
+<line x1="78" y1="230.3" x2="718" y2="230.3" stroke="#303030"/>
+<text x="68.0" y="234.3" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="end">10<tspan dy="-5" font-size="9">-2</tspan></text>
+<line x1="78" y1="166.7" x2="718" y2="166.7" stroke="#303030"/>
+<text x="68.0" y="170.7" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="end">10<tspan dy="-5" font-size="9">-1</tspan></text>
+<line x1="78" y1="103.1" x2="718" y2="103.1" stroke="#303030"/>
+<text x="68.0" y="107.1" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="end">1</text>
+<rect x="78" y="324.5" width="640" height="9.5" fill="#2a2a2a"/>
+<text x="718.0" y="312.5" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#9c9c9c" text-anchor="end">noise floor: what exact data samples score</text>
+<text x="78.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">1</text>
+<text x="158.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">2</text>
+<text x="238.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">4</text>
+<text x="318.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">8</text>
+<text x="398.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">16</text>
+<text x="478.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">32</text>
+<text x="558.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">64</text>
+<text x="638.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">128</text>
+<text x="718.0" y="354.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">256</text>
+<text x="398.0" y="376.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="middle">sampling steps</text>
+<polyline points="78.0,101.1 158.0,133.9 238.0,172.1 318.0,222.3 398.0,277.2 478.0,315.9 558.0,324.5 638.0,324.5 718.0,324.5" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="78.0" cy="101.1" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="158.0" cy="133.9" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="238.0" cy="172.1" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="318.0" cy="222.3" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="398.0" cy="277.2" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="478.0" cy="315.9" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="558.0" cy="324.5" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="638.0" cy="324.5" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<circle cx="718.0" cy="324.5" r="4" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="90.0" y="91.1" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#efefef" text-anchor="start">posterior mean only (DDIM)</text>
+<polyline points="78.0,183.0 158.0,185.7 238.0,200.5 318.0,236.5 398.0,310.4 478.0,324.5 558.0,324.5 638.0,324.5 718.0,324.5" fill="none" stroke="#e76624" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="78.0" cy="183.0" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="158.0" cy="185.7" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="238.0" cy="200.5" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="318.0" cy="236.5" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="398.0" cy="310.4" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="478.0" cy="324.5" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="558.0" cy="324.5" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="638.0" cy="324.5" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<circle cx="718.0" cy="324.5" r="4" fill="#e76624" stroke="#191919" stroke-width="2"/>
+<text x="90.0" y="173.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#efefef" text-anchor="start">mean + covariance</text>
+<polyline points="78.0,324.5 158.0,324.5 238.0,324.5 318.0,324.5 398.0,324.5 478.0,324.5 558.0,324.5 638.0,324.5 718.0,324.5" fill="none" stroke="#00a888" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="78.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="158.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="238.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="318.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="398.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="478.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="558.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="638.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<circle cx="718.0" cy="324.5" r="4" fill="#00a888" stroke="#191919" stroke-width="2"/>
+<text x="90.0" y="314.5" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#efefef" text-anchor="start">full posterior</text>
+</svg>

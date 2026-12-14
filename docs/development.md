@@ -2,6 +2,16 @@
 
 [Docs](README.md) · [Getting started](getting-started.md) · [Language](language.md) · [Library](standard-library.md) · [Hybrid](hybrid.md) · [Accelerator](accelerator.md) · [Performance](performance.md) · [How it works](how-it-works.md)
 
+## Everything at once
+
+```
+python3 evals/run.py            # every check and measurement, about four minutes
+python3 evals/run.py --quick    # only the correctness ones
+```
+
+[`evals/`](../evals/README.md) runs the scripts described below, plus the
+demos' own measurements, and prints one summary.
+
 ## Tests
 
 ```

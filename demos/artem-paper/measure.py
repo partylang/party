@@ -4,6 +4,7 @@ that both print the same, and time them.
 
     python3 measure.py            # writes results.json, output.txt and build/points/
     python3 measure.py --runs 5
+    python3 measure.py --out DIR  # write results.json and output.txt to DIR instead
 
 Times are whole-process wall-clock times; the best of the runs counts.
 """
@@ -37,6 +38,7 @@ def best(cmd, runs):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--runs", type=int, default=3, help="runs of the binary per experiment (CPython gets one fewer)")
+    ap.add_argument("--out", default=HERE, help="where results.json and output.txt go (default: this folder)")
     args = ap.parse_args()
     os.makedirs(os.path.join(HERE, "build", "points"), exist_ok=True)
     binary = os.path.join(HERE, "build", "vmg")
@@ -67,9 +69,9 @@ def main():
 
     subprocess.run([binary, "retrain", "samplers", "--points", os.path.join("build", "points")], cwd=HERE,
                    capture_output=True, check=True)
-    with open(os.path.join(HERE, "output.txt"), "w") as f:
+    with open(os.path.join(args.out, "output.txt"), "w") as f:
         f.write("".join(outputs))
-    with open(os.path.join(HERE, "results.json"), "w") as f:
+    with open(os.path.join(args.out, "results.json"), "w") as f:
         json.dump({"python": platform.python_version(), "machine": platform.machine(),
                    "compile_seconds": round(compile_seconds, 2), "binary_kb": os.path.getsize(binary) // 1024,
                    "total": {"cpython_seconds": round(py_total, 2), "party_seconds": round(pa_total, 2),

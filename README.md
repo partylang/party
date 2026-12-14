@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="docs/assets/hero-banner.svg" alt="PArty: Python compiled straight to ARM64 assembly. 28 times faster than CPython on its best benchmark, 8.0 times on average." width="100%">
+  <img src="docs/assets/hero-banner.svg" alt="PArty: Python compiled straight to ARM64 assembly. 29 times faster than CPython on its best benchmark, 8.3 times on average." width="100%">
 </div>
 
 <p align="center">
-  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.0%C3%97%20CPython-e76624?style=for-the-badge" alt="8.0 times the speed of CPython"></a>
+  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.3%C3%97%20CPython-e76624?style=for-the-badge" alt="8.3 times the speed of CPython"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-45%20of%2045-2ea44f?style=for-the-badge" alt="45 of 45 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
@@ -57,22 +57,22 @@ $ ./fib
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
-  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: PArty binaries run 1.9 to 27.6 times faster than CPython 3.15.2" width="100%">
+  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: PArty binaries run 2.1 to 28.8 times faster than CPython 3.15.2" width="100%">
 </picture>
 
 | Benchmark | What it stresses | CPython 3.15.2 | PArty | Speedup |
 |---|---|---:|---:|---:|
-| `collatz` | Integer arithmetic in a tight loop | 2.089 s | 0.076 s | **27.6×** |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.608 s | 0.026 s | **23.6×** |
-| `fib` | Recursive calls | 0.752 s | 0.044 s | **17.0×** |
-| `matrix` | Nested lists: matrix multiplication | 0.443 s | 0.031 s | **14.5×** |
-| `nbody` | Float arithmetic: planets moving under gravity | 0.653 s | 0.056 s | **11.7×** |
-| `exceptions` | Raising and catching exceptions | 0.443 s | 0.047 s | **9.4×** |
+| `collatz` | Integer arithmetic in a tight loop | 2.385 s | 0.083 s | **28.8×** |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.691 s | 0.027 s | **25.7×** |
+| `fib` | Recursive calls | 0.859 s | 0.050 s | **17.3×** |
+| `matrix` | Nested lists: matrix multiplication | 0.497 s | 0.031 s | **16.0×** |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.745 s | 0.062 s | **12.0×** |
+| `queens` | Backtracking search: recursion with lists | 1.976 s | 0.197 s | **10.0×** |
 
-- **8.0× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
+- **8.3× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
 - **Same output, byte for byte**, checked on every run.
 - **1.5 MB of memory** where CPython needs about 14 MB, for the programs that do not hold much data.
-- **Where it gains least:** sorting, dicts and strings (1.9× to 2.6×). Their time goes into PArty's runtime library, which is still simple.
+- **Where it gains least:** sorting, dicts and strings (2.1× to 2.6×). Their time goes into PArty's runtime library, which is still simple.
 
 ```
 python3 bench/run.py        # measure it yourself
@@ -176,6 +176,7 @@ More in [How it works](docs/how-it-works.md).
 | [Differences from Python](docs/differences.md) | Where a compiled program behaves differently |
 | [How it works](docs/how-it-works.md) · [Development](docs/development.md) | The compiler, the tests |
 | [Conversion status](docs/conversion.md) | How much of Python is converted, and what is next |
+| [Evaluations](evals/README.md) | Every check and measurement, with one command: `python3 evals/run.py` |
 
 ## Status
 

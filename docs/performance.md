@@ -9,7 +9,7 @@ your own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" alt="Bar chart: PArty binaries are 1.9 to 27.6 times faster than CPython on 13 benchmarks" width="100%">
+  <img src="assets/speed-light.svg" alt="Bar chart: PArty binaries are 2.1 to 28.8 times faster than CPython on 13 benchmarks" width="100%">
 </picture>
 
 ```
@@ -23,21 +23,21 @@ printed the same. Measured with CPython 3.15.2 on Apple silicon
 
 | Benchmark | What it stresses | CPython | PArty | Speedup | CPython memory | PArty memory |
 |---|---|---|---|---|---|---|
-| `collatz` | Integer arithmetic in a tight loop | 2.089 s | 0.076 s | **27.6×** | 13.7 MB | 1.5 MB |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.608 s | 0.026 s | **23.6×** | 13.9 MB | 1.6 MB |
-| `fib` | Recursive calls | 0.752 s | 0.044 s | **17.0×** | 13.6 MB | 1.5 MB |
-| `matrix` | Nested lists: matrix multiplication | 0.443 s | 0.031 s | **14.5×** | 18.3 MB | 14.6 MB |
-| `nbody` | Float arithmetic: planets moving under gravity | 0.653 s | 0.056 s | **11.7×** | 14.2 MB | 1.5 MB |
-| `exceptions` | Raising and catching exceptions | 0.443 s | 0.047 s | **9.4×** | 13.6 MB | 1.5 MB |
-| `queens` | Backtracking search: recursion with lists | 1.872 s | 0.208 s | **9.0×** | 13.8 MB | 1.5 MB |
-| `objects` | Creating objects, reading fields, calling methods | 0.943 s | 0.110 s | **8.6×** | 213.5 MB | 115.9 MB |
-| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.536 s | 0.092 s | **5.8×** | 36.6 MB | 9.6 MB |
-| `sieve` | Indexing and updating one large list | 1.089 s | 0.195 s | **5.6×** | 166.2 MB | 154.0 MB |
-| `strings` | Building, splitting, joining and searching strings | 0.203 s | 0.079 s | **2.6×** | 70.1 MB | 116.4 MB |
-| `dicts` | Dicts with string keys and with integer keys | 0.409 s | 0.166 s | **2.5×** | 267.0 MB | 71.2 MB |
-| `sorting` | Sorting numbers, strings and tuples | 0.482 s | 0.255 s | **1.9×** | 114.9 MB | 80.2 MB |
+| `collatz` | Integer arithmetic in a tight loop | 2.385 s | 0.083 s | **28.8×** | 13.7 MB | 1.5 MB |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.691 s | 0.027 s | **25.7×** | 13.9 MB | 1.6 MB |
+| `fib` | Recursive calls | 0.859 s | 0.050 s | **17.3×** | 13.6 MB | 1.5 MB |
+| `matrix` | Nested lists: matrix multiplication | 0.497 s | 0.031 s | **16.0×** | 18.4 MB | 14.6 MB |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.745 s | 0.062 s | **12.0×** | 14.2 MB | 1.5 MB |
+| `queens` | Backtracking search: recursion with lists | 1.976 s | 0.197 s | **10.0×** | 13.7 MB | 1.5 MB |
+| `exceptions` | Raising and catching exceptions | 0.500 s | 0.051 s | **9.8×** | 13.7 MB | 1.5 MB |
+| `objects` | Creating objects, reading fields, calling methods | 1.049 s | 0.124 s | **8.4×** | 213.4 MB | 115.9 MB |
+| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.625 s | 0.104 s | **6.0×** | 31.9 MB | 9.6 MB |
+| `sieve` | Indexing and updating one large list | 1.132 s | 0.205 s | **5.5×** | 166.2 MB | 154.0 MB |
+| `strings` | Building, splitting, joining and searching strings | 0.215 s | 0.084 s | **2.6×** | 70.1 MB | 116.4 MB |
+| `dicts` | Dicts with string keys and with integer keys | 0.480 s | 0.189 s | **2.5×** | 267.0 MB | 71.3 MB |
+| `sorting` | Sorting numbers, strings and tuples | 0.539 s | 0.259 s | **2.1×** | 114.9 MB | 80.2 MB |
 
-Geometric mean over the 13 benchmarks: **8.0×**.
+Geometric mean over the 13 benchmarks: **8.3×**.
 
 ### Against the Python that Homebrew installs
 
@@ -49,29 +49,29 @@ results in `bench/results-python3.14.json`).
 
 | Benchmark | Python 3.15.2 | PArty | Speedup | Python 3.14.7 | PArty | Speedup |
 |---|---|---|---|---|---|---|
-| `collatz` | 2.089 s | 0.076 s | **27.6×** | 2.067 s | 0.079 s | **26.1×** |
-| `shapes` | 0.608 s | 0.026 s | **23.6×** | 0.561 s | 0.026 s | **21.8×** |
-| `fib` | 0.752 s | 0.044 s | **17.0×** | 0.858 s | 0.048 s | **18.0×** |
-| `matrix` | 0.443 s | 0.031 s | **14.5×** | 0.452 s | 0.032 s | **14.1×** |
-| `nbody` | 0.653 s | 0.056 s | **11.7×** | 0.716 s | 0.060 s | **11.9×** |
-| `exceptions` | 0.443 s | 0.047 s | **9.4×** | 0.469 s | 0.051 s | **9.1×** |
-| `queens` | 1.872 s | 0.208 s | **9.0×** | 1.817 s | 0.218 s | **8.3×** |
-| `objects` | 0.943 s | 0.110 s | **8.6×** | 0.971 s | 0.118 s | **8.2×** |
-| `comprehensions` | 0.536 s | 0.092 s | **5.8×** | 0.531 s | 0.099 s | **5.3×** |
-| `sieve` | 1.089 s | 0.195 s | **5.6×** | 1.094 s | 0.203 s | **5.4×** |
-| `strings` | 0.203 s | 0.079 s | **2.6×** | 0.207 s | 0.085 s | **2.4×** |
-| `dicts` | 0.409 s | 0.166 s | **2.5×** | 0.421 s | 0.181 s | **2.3×** |
-| `sorting` | 0.482 s | 0.255 s | **1.9×** | 0.537 s | 0.272 s | **2.0×** |
-| Geometric mean | | | **8.0×** | | | **7.7×** |
+| `collatz` | 2.385 s | 0.083 s | **28.8×** | 2.083 s | 0.079 s | **26.3×** |
+| `shapes` | 0.691 s | 0.027 s | **25.7×** | 0.603 s | 0.028 s | **21.2×** |
+| `fib` | 0.859 s | 0.050 s | **17.3×** | 0.901 s | 0.050 s | **17.9×** |
+| `matrix` | 0.497 s | 0.031 s | **16.0×** | 0.486 s | 0.031 s | **15.6×** |
+| `nbody` | 0.745 s | 0.062 s | **12.0×** | 0.783 s | 0.064 s | **12.2×** |
+| `queens` | 1.976 s | 0.197 s | **10.0×** | 1.971 s | 0.229 s | **8.6×** |
+| `exceptions` | 0.500 s | 0.051 s | **9.8×** | 0.497 s | 0.051 s | **9.8×** |
+| `objects` | 1.049 s | 0.124 s | **8.4×** | 1.056 s | 0.128 s | **8.3×** |
+| `comprehensions` | 0.625 s | 0.104 s | **6.0×** | 0.518 s | 0.098 s | **5.3×** |
+| `sieve` | 1.132 s | 0.205 s | **5.5×** | 1.142 s | 0.217 s | **5.3×** |
+| `strings` | 0.215 s | 0.084 s | **2.6×** | 0.226 s | 0.088 s | **2.6×** |
+| `dicts` | 0.480 s | 0.189 s | **2.5×** | 0.406 s | 0.185 s | **2.2×** |
+| `sorting` | 0.539 s | 0.259 s | **2.1×** | 0.575 s | 0.289 s | **2.0×** |
+| Geometric mean | | | **8.3×** | | | **7.8×** |
 
 The two interpreters are within a few percent of each other, and so are the
 speedups.
 
 Reading the table:
 
-- **Loops, calls, objects and floats are where PArty is strongest**: 9× to
-  28×.
-- **Sorting, dicts and strings gain least** (1.9× to 2.6×). Their time goes
+- **Loops, calls, objects and floats are where PArty is strongest**: 8× to
+  29×.
+- **Sorting, dicts and strings gain least** (2.1× to 2.6×). Their time goes
   into PArty's runtime library, which is still simple; CPython's versions of
   the same things are tuned C.
 - **Memory is far lower for small programs** (1.5 MB against about 14 MB)

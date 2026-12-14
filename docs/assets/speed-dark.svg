@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 572" width="880" height="572" role="img" aria-label="Speed of PArty binaries against CPython 3.15.2">
 <rect width="880" height="572" rx="14" fill="#191919"/>
 <text x="28" y="38" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#efefef">How many times faster than CPython 3.15.2</text>
-<text x="28" y="60" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9c9c9c">Same program, same output. Best of 3 runs each, Apple silicon. Geometric mean: 8.0×</text>
+<text x="28" y="60" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9c9c9c">Same program, same output. Best of 3 runs each, Apple silicon. Geometric mean: 8.3×</text>
 <line x1="330.0" y1="76" x2="330.0" y2="532" stroke="#303030" stroke-width="1"/>
 <text x="330.0" y="552" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">0×</text>
 <line x1="408.3" y1="76" x2="408.3" y2="532" stroke="#303030" stroke-width="1"/>
@@ -20,54 +20,54 @@
 <text x="350.7" y="72" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#9c9c9c">CPython = 1×</text>
 <text x="28" y="99" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">collatz</text>
 <text x="162" y="99" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">integer loop</text>
-<path d="M330,87 h428.5566666666666 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-428.5566666666666 z" fill="#e76624"/>
-<text x="770.6" y="100" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">27.6×</text>
+<path d="M330,87 h447.5133333333333 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-447.5133333333333 z" fill="#e76624"/>
+<text x="789.5" y="100" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">28.8×</text>
 <text x="28" y="133" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">shapes</text>
 <text x="162" y="133" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">overridden methods</text>
-<path d="M330,121 h365.89 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-365.89 z" fill="#e76624"/>
-<text x="707.9" y="134" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">23.6×</text>
+<path d="M330,121 h398.6333333333333 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-398.6333333333333 z" fill="#e76624"/>
+<text x="740.6" y="134" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">25.7×</text>
 <text x="28" y="167" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">fib</text>
 <text x="162" y="167" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">recursion</text>
-<path d="M330,155 h262.64666666666665 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-262.64666666666665 z" fill="#e76624"/>
-<text x="604.6" y="168" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">17.0×</text>
+<path d="M330,155 h267.19 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-267.19 z" fill="#e76624"/>
+<text x="609.2" y="168" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">17.3×</text>
 <text x="28" y="201" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">matrix</text>
 <text x="162" y="201" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">nested lists</text>
-<path d="M330,189 h222.54 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-222.54 z" fill="#e76624"/>
-<text x="564.5" y="202" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">14.5×</text>
+<path d="M330,189 h246.51 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-246.51 z" fill="#e76624"/>
+<text x="588.5" y="202" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">16.0×</text>
 <text x="28" y="235" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">nbody</text>
 <text x="162" y="235" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">float arithmetic</text>
-<path d="M330,223 h179.29999999999998 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-179.29999999999998 z" fill="#e76624"/>
-<text x="521.3" y="236" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">11.7×</text>
-<text x="28" y="269" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">exceptions</text>
-<text x="162" y="269" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">raise and catch</text>
-<path d="M330,257 h143.73666666666665 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-143.73666666666665 z" fill="#e76624"/>
-<text x="485.7" y="270" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">9.4×</text>
-<text x="28" y="303" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">queens</text>
-<text x="162" y="303" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">backtracking</text>
-<path d="M330,291 h137.31333333333333 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-137.31333333333333 z" fill="#e76624"/>
-<text x="479.3" y="304" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">9.0×</text>
+<path d="M330,223 h184.31333333333333 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-184.31333333333333 z" fill="#e76624"/>
+<text x="526.3" y="236" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">12.0×</text>
+<text x="28" y="269" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">queens</text>
+<text x="162" y="269" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">backtracking</text>
+<path d="M330,257 h153.29333333333332 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-153.29333333333332 z" fill="#e76624"/>
+<text x="495.3" y="270" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">10.0×</text>
+<text x="28" y="303" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">exceptions</text>
+<text x="162" y="303" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">raise and catch</text>
+<path d="M330,291 h149.37666666666664 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-149.37666666666664 z" fill="#e76624"/>
+<text x="491.4" y="304" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">9.8×</text>
 <text x="28" y="337" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">objects</text>
 <text x="162" y="337" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">objects and fields</text>
-<path d="M330,325 h129.95000000000002 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-129.95000000000002 z" fill="#e76624"/>
-<text x="472.0" y="338" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">8.6×</text>
+<path d="M330,325 h128.38333333333333 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-128.38333333333333 z" fill="#e76624"/>
+<text x="470.4" y="338" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">8.4×</text>
 <text x="28" y="371" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">comprehensions</text>
 <text x="162" y="371" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">comprehensions</text>
-<path d="M330,359 h87.18 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-87.18 z" fill="#e76624"/>
-<text x="429.2" y="372" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">5.8×</text>
+<path d="M330,359 h90.0 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-90.0 z" fill="#e76624"/>
+<text x="432.0" y="372" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">6.0×</text>
 <text x="28" y="405" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">sieve</text>
 <text x="162" y="405" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">one big list</text>
-<path d="M330,393 h83.73333333333332 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-83.73333333333332 z" fill="#e76624"/>
-<text x="425.7" y="406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">5.6×</text>
+<path d="M330,393 h82.32333333333332 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-82.32333333333332 z" fill="#e76624"/>
+<text x="424.3" y="406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">5.5×</text>
 <text x="28" y="439" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">strings</text>
 <text x="162" y="439" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">string building</text>
 <path d="M330,427 h36.10666666666667 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-36.10666666666667 z" fill="#e76624"/>
 <text x="378.1" y="440" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">2.6×</text>
 <text x="28" y="473" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">dicts</text>
 <text x="162" y="473" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">dict lookups</text>
-<path d="M330,461 h34.54 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-34.54 z" fill="#e76624"/>
-<text x="376.5" y="474" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">2.5×</text>
+<path d="M330,461 h35.79333333333333 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-35.79333333333333 z" fill="#e76624"/>
+<text x="377.8" y="474" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">2.5×</text>
 <text x="28" y="507" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#efefef">sorting</text>
 <text x="162" y="507" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9c9c">sorting</text>
-<path d="M330,495 h25.609999999999996 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-25.609999999999996 z" fill="#e76624"/>
-<text x="367.6" y="508" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">1.9×</text>
+<path d="M330,495 h28.586666666666666 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-28.586666666666666 z" fill="#e76624"/>
+<text x="370.6" y="508" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">2.1×</text>
 </svg>

@@ -17,8 +17,8 @@ compiler or the library changes.
 | Value types | `int float bool str list dict tuple None` and class instances | adds `bytes set complex` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
 | Tests passing (`python3 tests/run.py`) | 45 of 45 | all |
-| Accelerator checks passing (`python3 tests/accel/run.py`) | 185 of 185 | all |
-| Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (float n-body: 11.4x) | |
+| Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
+| Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
 Syntax handled is not the whole story. PArty still fixes one type per variable
 (an int variable cannot later hold a float) and has no big integers, and most
@@ -30,7 +30,7 @@ real library code needs those.
 |---|---|---|
 | Compiled (`party app.py`) | The whole program becomes assembly. No interpreter, no C. | Works for the subset in the README |
 | Hybrid (`party --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`demos/django/` and `demos/fastapi/`, `demos/shop/`) |
-| Accelerator (`party --shared`, `party.accel`) | Functions compiled by PArty, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str` and lists of those. Exceptions arrive as Python exceptions |
+| Accelerator (`party --shared`, `party.accel`) | Functions compiled by PArty, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str`, and `list`, `dict` and `tuple` of those at any nesting. `accel.load(path, nogil=True)` lets other threads run during a call. Exceptions arrive as Python exceptions |
 
 The three are joined for the main file of a program: `party --hybrid` compiles
 its computing functions without the program being changed. Measured on a
@@ -139,14 +139,19 @@ Not started: the other 182 modules.
 
 Accelerator limits, measured or known:
 
-- A call into compiled code costs about 335 ns against about 33 ns for a Python
-  call, and strings and lists are copied at the boundary. A function that does
+- A call into compiled code costs about 480 ns against about 33 ns for a Python
+  call, and strings and containers are copied at the boundary (200,000 floats
+  in and out in 4 ms, 200,000 strings in 11 ms). A function that does
   little work per call, or per element, can be slower than Python: a
   word-length function on an 88,000-character string took 0.51 ms compiled
   against 0.32 ms in Python.
-- Objects, dicts, tuples and nested lists cannot cross the boundary yet.
-- When a compiled call ends in an exception, the strings and lists passed to it
-  are not freed.
+- Class instances cannot cross the boundary yet. Dict keys can be `int`,
+  `bool`, `str` or tuples of those.
+- When a compiled call ends in an exception, what the function itself had
+  built is not freed (its arguments are, unless the function reassigns the
+  parameter).
+- Every call holds a lock of its module, so calls into one compiled file run
+  one at a time, also with `nogil=True`.
 - Recursion in compiled code is stopped with a `RecursionError` after 1 MB of stack.
 
 ## Next
@@ -154,7 +159,7 @@ Accelerator limits, measured or known:
 1. Generators.
 2. Decorators, `*args` / `**kwargs`, and containers that hold different functions.
 3. Automatic compilation in hybrid binaries: also for imported modules and for methods.
-4. Accelerator: dicts, tuples and objects across the boundary; free arguments when a call raises; release the interpreter lock while compiled code runs.
+4. Accelerator: class instances across the boundary; containers in the functions that hybrid binaries compile automatically; free what a function built before it raised.
 5. Bytes and binary files.
 6. Floats, remaining: `round(x, n)`, the `e`, `g` and `%` format specs, exact comparison of huge ints with floats, `statistics`.
 
@@ -182,3 +187,7 @@ Accelerator limits, measured or known:
 - **2026-12-14** `demos/artem-paper/`: the two-dimensional experiments of "Guidance as Variance Matching" (arXiv:2611.34801) in one plain Python file, compiled entirely to assembly. Output identical to CPython's, 31.1 s to 3.9 s (8.0x).
 - **2026-12-14** Optimizer: a reference taken and given back around a short read (an item of a global list, a field) is dropped when nothing in between can free the object; values no longer have to survive calls that only raise; float constants are folded; `>>` by a constant is one instruction. `random.gauss` added, identical to CPython's.
 - **2026-12-14** Two bugs fixed, both with tests: register liveness ignored the jump of a float comparison, so a value needed after a call could be lost (`tests/programs/float_branch.py`); the clock system call could write eight bytes through a stale register (`tests/programs/time_calls.py`).
+- **2026-12-14** Accelerator: `list`, `dict` and `tuple` values of any nesting cross in both directions, converted in bulk (200,000 floats in and out in 4 ms, 200,000 strings in 11 ms; was 11 ms and 256 ms). `accel.load(path, nogil=True)` lets other Python threads run during a compiled call. Arguments are freed when a call raises, unless the function reassigns the parameter. `tests/accel/run.py`: 452 checks.
+- **2026-12-14** Bug fixed: when two threads called compiled functions that both raised, one could read the other's exception after it was cleared and crash the process. Every call now holds a lock of its module until its result or exception is read; a regression check runs in a subprocess.
+- **2026-12-14** `evals/run.py` runs every check and measurement with one command and writes `evals/results.json`: tests, accelerator, frameworks, conformance, the 13 benchmarks, the paper demo, the shop service.
+- **2026-12-14** Benchmarks re-measured after today's optimizer work: geometric mean 8.3x against Python 3.15.2 (was 8.0x), 7.8x against 3.14.7; `collatz` 28.8x.

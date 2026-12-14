@@ -1,0 +1,127 @@
+{
+ "python": "3.15.2",
+ "machine": "arm64",
+ "system": "Darwin 25.6.0",
+ "evaluations": {
+  "tests": {
+   "passed": 45,
+   "total": 45,
+   "headline": "45 of 45 programs",
+   "status": "pass",
+   "kind": "correctness",
+   "seconds": 15.4,
+   "what": "Programs compiled by PArty print what CPython prints, and free their memory"
+  },
+  "accelerator": {
+   "passed": 452,
+   "total": 452,
+   "headline": "452 of 452 checks",
+   "status": "pass",
+   "kind": "correctness",
+   "seconds": 4.7,
+   "what": "Compiled functions called from CPython agree with the Python functions"
+  },
+  "frameworks": {
+   "passed": 3,
+   "total": 3,
+   "apps": [
+    {
+     "name": "flask",
+     "same_output": true,
+     "functions_compiled": true
+    },
+    {
+     "name": "django",
+     "same_output": true,
+     "functions_compiled": false
+    },
+    {
+     "name": "fastapi",
+     "same_output": true,
+     "functions_compiled": false
+    }
+   ],
+   "headline": "3 of 3 apps identical; Flask's functions compiled",
+   "status": "pass",
+   "kind": "correctness",
+   "seconds": 3.0,
+   "what": "Flask, Django and FastAPI apps built as one binary print what python prints"
+  },
+  "conformance": {
+   "statements": [
+    21,
+    28
+   ],
+   "expressions": [
+    18,
+    29
+   ],
+   "library_modules": [
+    10,
+    192
+   ],
+   "stdlib_files": [
+    36,
+    635
+   ],
+   "headline": "statements 21/28, expressions 18/29, stdlib files 36/635",
+   "status": "pass",
+   "kind": "coverage",
+   "seconds": 5.2,
+   "what": "How much of Python's syntax and standard library compiles"
+  },
+  "bench": {
+   "geometric_mean": 8.17,
+   "slowest": 1.91,
+   "fastest": 29.65,
+   "benchmarks": {
+    "collatz": 29.65,
+    "comprehensions": 5.95,
+    "dicts": 2.58,
+    "exceptions": 10.1,
+    "fib": 17.13,
+    "matrix": 15.6,
+    "nbody": 11.67,
+    "objects": 8.62,
+    "queens": 9.24,
+    "shapes": 24.64,
+    "sieve": 5.31,
+    "sorting": 1.91,
+    "strings": 2.55
+   },
+   "headline": "8.2x mean (1.9x to 29.6x), same output",
+   "status": "pass",
+   "kind": "speed",
+   "seconds": 68.6,
+   "what": "13 benchmark programs: compiled binary against CPython"
+  },
+  "paper": {
+   "cpython_seconds": 32.19,
+   "party_seconds": 4.11,
+   "speedup": 7.84,
+   "experiments": {
+    "deficit": 8.19,
+    "retrain": 4.9,
+    "checkpoint": 5.05,
+    "rule": 8.11,
+    "samplers": 9.48,
+    "guided": 8.54
+   },
+   "headline": "7.8x (32.2 s to 4.1 s), same output",
+   "status": "pass",
+   "kind": "speed",
+   "seconds": 79.5,
+   "what": "A research paper's experiments (demos/artem-paper): compiled against CPython"
+  },
+  "shop": {
+   "python_ms": 339.1,
+   "compiled_ms": 22.9,
+   "speedup": 14.8,
+   "headline": "report endpoint 339.1 ms to 22.9 ms (14.8x)",
+   "status": "pass",
+   "kind": "speed",
+   "seconds": 61.9,
+   "what": "A FastAPI + SQLite service over HTTP (demos/shop): analytics in Python against compiled"
+  }
+ }
+}

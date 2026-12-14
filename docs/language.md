@@ -6,23 +6,32 @@ PArty compiles a subset of Python. No annotations are needed.
 
 ## What compiles
 
-- **Values:** `int`, `float`, `bool`, `str`, `list`, `dict`, `tuple`, `None`,
-  instances of classes
+- **Values:** `int`, `float`, `bool`, `str`, `list`, `dict`, `set`, `tuple`,
+  `None`, instances of classes
 - **Floats:** `+ - * / // % **`, comparisons, `float() int() round() abs() min()
-  max() sum()`, printing with the same digits as CPython, `f"{x:.2f}"`
+  max() sum()`, `round(x, places)`, printing with the same digits as CPython
 - **Operators:** arithmetic and bit operators, comparisons (chained too),
-  `and` / `or` / `not`, `in`, `is`, conditional expressions
-- **Strings:** `+`, `*`, indexing, slicing, comparison, iteration, f-strings with
-  width / alignment / fill, and the methods `upper lower strip lstrip rstrip
-  split join startswith endswith find count replace isdigit isalpha isalnum
+  `and` / `or` / `not`, `in`, `is`, conditional expressions, `:=`
+- **Strings:** `+`, `*`, indexing, slicing, comparison, iteration, f-strings, and
+  the methods `upper lower strip lstrip rstrip` (with or without characters to
+  strip) `split join startswith endswith find count replace isdigit isalpha isalnum
   isspace`
 - **Lists:** literals, indexing, slicing, `+`, `*`, `==`, `<`, and `append pop
   insert remove index count reverse sort extend clear copy`
 - **Dicts:** literals, `d[k]`, `in`, `del`, `get pop keys values items clear`;
   keys are ints, bools, strings or tuples of those; insertion order is kept
+- **Sets:** literals, `set()`, `set(iterable)`, set comprehensions, `in`, `len`,
+  `| & - ^` and their `|= &= -= ^=` forms, `== <= < >= >`, and `add remove
+  discard pop clear copy update union intersection difference
+  symmetric_difference issubset issuperset isdisjoint`; items are ints, bools,
+  strings or tuples of those
+- **Format specs:** in f-strings, everything Python accepts for numbers and
+  strings except a spec computed at run time: fill, alignment (`< > ^ =`),
+  sign (`+`, space), `#`, zero padding, width, `,` and `_` separators,
+  precision, and the presentations `d f F e E g G % x X o b s`
 - **Tuples:** literals, constant indexing, unpacking, comparison, as dict keys,
   as return values
-- **Comprehensions:** list and dict comprehensions, generator expressions as
+- **Comprehensions:** list, dict and set comprehensions, generator expressions as
   arguments
 - **Statements:** assignment in all its forms, `if`, `while`, `for` (over
   `range`, `enumerate`, lists, strings, dicts, files), `break`, `continue`,
@@ -43,7 +52,7 @@ PArty compiles a subset of Python. No annotations are needed.
   names, for your own `.py` files next to the program and for the library
   modules below
 - **Built-ins:** `print len str repr int float bool round ord chr abs min max
-  sum sorted reversed list dict zip any all isinstance input open iter`
+  sum sorted reversed list dict set zip any all isinstance input open iter`
 
 No annotations are needed. Types are inferred, and a function is compiled once
 for each combination of argument types it is called with, so `def first(xs):

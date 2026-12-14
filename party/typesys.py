@@ -27,6 +27,13 @@ class ListT(Type):
         self.elem = elem
 
 
+class SetT(Type):
+    """A set. At run time it is a dict that only has keys."""
+
+    def __init__(self, elem):
+        self.elem = elem
+
+
 class DictT(Type):
     def __init__(self, key, val):
         self.key, self.val = key, val
@@ -124,7 +131,7 @@ def resolve(t):
 
 
 def children(t):
-    if isinstance(t, ListT):
+    if isinstance(t, (ListT, SetT)):
         return [t.elem]
     if isinstance(t, DictT):
         return [t.key, t.val]
@@ -138,6 +145,8 @@ def children(t):
 def rebuild(t, kids):
     if isinstance(t, ListT):
         return ListT(kids[0])
+    if isinstance(t, SetT):
+        return SetT(kids[0])
     if isinstance(t, DictT):
         return DictT(kids[0], kids[1])
     if isinstance(t, FnT):
@@ -151,7 +160,7 @@ def occurs(var, t):
 
 
 def is_heap(t):
-    return t is STR or isinstance(t, (ListT, DictT, TupleT, ObjT)) or (isinstance(t, FnT) and bool(t.captures))
+    return t is STR or isinstance(t, (ListT, DictT, SetT, TupleT, ObjT)) or (isinstance(t, FnT) and bool(t.captures))
 
 
 def is_subclass(a, b):
@@ -287,6 +296,8 @@ def show(t):
     t = resolve(t)
     if isinstance(t, ListT):
         return f"list[{show(t.elem)}]"
+    if isinstance(t, SetT):
+        return f"set[{show(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{show(t.key)}, {show(t.val)}]"
     if isinstance(t, TupleT):

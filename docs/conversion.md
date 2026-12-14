@@ -12,11 +12,11 @@ compiler or the library changes.
 | Measure | Today | Goal |
 |---|---|---|
 | Statement kinds compiled | 21 of 28 | 28 |
-| Expression kinds compiled | 18 of 29 | 29 |
+| Expression kinds compiled | 21 of 29 | 29 |
 | Standard library modules with a PArty version | 10 of 192, most partial | 192 |
-| Value types | `int float bool str list dict tuple None` and class instances | adds `bytes set complex` and big integers |
+| Value types | `int float bool str list dict set tuple None` and class instances | adds `bytes complex frozenset` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
-| Tests passing (`python3 tests/run.py`) | 45 of 45 | all |
+| Tests passing (`python3 tests/run.py`) | 50 of 50 | all |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
@@ -161,7 +161,7 @@ Accelerator limits, measured or known:
 3. Automatic compilation in hybrid binaries: also for imported modules and for methods.
 4. Accelerator: class instances across the boundary; containers in the functions that hybrid binaries compile automatically; free what a function built before it raised.
 5. Bytes and binary files.
-6. Floats, remaining: `round(x, n)`, the `e`, `g` and `%` format specs, exact comparison of huge ints with floats, `statistics`.
+6. Floats, remaining: exact comparison of huge ints with floats, `statistics`. Format specs computed at run time (`f"{x:{width}}"`).
 
 ## Log
 
@@ -191,3 +191,5 @@ Accelerator limits, measured or known:
 - **2026-12-14** Bug fixed: when two threads called compiled functions that both raised, one could read the other's exception after it was cleared and crash the process. Every call now holds a lock of its module until its result or exception is read; a regression check runs in a subprocess.
 - **2026-12-14** `evals/run.py` runs every check and measurement with one command and writes `evals/results.json`: tests, accelerator, frameworks, conformance, the 13 benchmarks, the paper demo, the shop service.
 - **2026-12-14** Benchmarks re-measured after today's optimizer work: geometric mean 8.3x against Python 3.15.2 (was 8.0x), 7.8x against 3.14.7; `collatz` 28.8x.
+- **2026-12-14** Sets: literals, `set()`, comprehensions, `in`, the four operators and their in-place forms, comparisons and 17 methods. A set is a dict without values at run time, so it keeps insertion order (CPython's order differs; see `docs/differences.md`).
+- **2026-12-14** Format specs in f-strings: sign, `#`, `,` and `_` separators, `=` alignment, and the presentations `e E g G % F x X o b`, with CPython's exact digits. `round(x, places)` for floats and ints. `strip`/`lstrip`/`rstrip` with characters. The walrus operator `:=`. Tests: 50 of 50; expression kinds 21 of 29.

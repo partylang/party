@@ -3,7 +3,7 @@ subscripts, methods of built-in types and built-in functions."""
 import ast
 import re
 
-from .typesys import (BOOL, FLOAT, INT, NONE, STR, CompileError, DictT, ListT, ObjT, TupleT, Var, accept, is_ref,
+from .typesys import (BOOL, FLOAT, INT, NONE, STR, CompileError, DictT, ListT, ObjT, SetT, TupleT, Var, accept, is_ref,
                       maybe_ref, resolve, show, unify)
 from .vals import FIELDS, ITEMS, LEN, Val, target_names
 
@@ -19,7 +19,7 @@ STR_METHODS = {
     "isdigit": ("str_isdigit", 0, [], BOOL), "isalpha": ("str_isalpha", 0, [], BOOL),
     "isspace": ("str_isspace", 0, [], BOOL), "isalnum": ("str_isalnum", 0, [], BOOL),
 }
-SPEC = re.compile(r"(?:(.)?([<>^]))?(0)?(\d+)?(?:\.(\d+))?([dsf])?")
+SPEC = re.compile(r"(?:(.)?([<>^=]))?([-+ ])?(#)?(0)?(\d+)?([,_])?(?:\.(\d+))?([a-zA-Z%])?")
 
 
 class DataMixin:
@@ -29,14 +29,14 @@ class DataMixin:
         v.owned = False
         return reg
 
-    def check_keys(self, t, node):
+    def check_keys(self, t, node, what="be a dict key"):
         t = resolve(t)
         ok = t in (INT, BOOL, STR) or isinstance(t, Var)
         if isinstance(t, TupleT):
             for e in t.elems:
-                self.check_keys(e, node)
+                self.check_keys(e, node, what)
         elif not ok:
-            raise CompileError(f"{show(t)} cannot be a dict key (use int, bool, str or tuples of those)", node)
+            raise CompileError(f"{show(t)} cannot {what} (use int, bool, str or tuples of those)", node)
 
     def check_sortable(self, t, node):
         t = resolve(t)
@@ -79,6 +79,44 @@ class DataMixin:
                 self.emit("storeidx", srcs=[self.own(v), items, self.const(i)])
             self.emit("store", srcs=[self.const(count), lst], extra=(LEN, 8))
         return Val(lst, typ, owned=True)
+
+    def expr_Set(self, n):
+        typ = SetT(Var())
+        s = self.rt("dict_new", typ=typ)
+        for e in n.elts:
+            if isinstance(e, ast.Starred):
+                raise CompileError("* inside a set is not supported", e)
+            self.set_store(s, typ, self.expr(e), e)
+        return Val(s, typ, owned=True)
+
+    def set_store(self, s, typ, item, node):
+        """s.add(item). Takes over item."""
+        if resolve(item.type) is NONE or not accept(typ.elem, item.type):
+            raise CompileError(f"cannot put {show(item.type)} into {show(typ)}", node)
+        self.check_keys(typ.elem, node, "be in a set")
+        self.rt("dict_set", s, self.own(item), self.const(0), self.desc(typ.elem), self.isref(typ.elem), typ=NONE)
+
+    def isref(self, t):
+        return self.lazy(lambda: 1 if is_ref(t) else 0)
+
+    def as_set(self, v, node):
+        """v as a set register and whether it is a new one: a set as it is, any other iterable turned into one."""
+        t = self.known(v, node)
+        if isinstance(t, SetT):
+            self.not_none(v)
+            return v
+        if isinstance(t, ListT):
+            self.not_none(v)
+            items, made = v, False
+        else:       # a str, a dict: through a list of its items (the caller still releases v itself)
+            items, made = self.listed(Val(v.reg, v.type), node), True
+        elem = resolve(items.type).elem
+        self.check_keys(elem, node, "be in a set")
+        typ = SetT(elem)
+        reg = self.rt("set_from", items.reg, self.desc(elem), self.isref(elem), typ=typ)
+        if made:
+            self.release(items)
+        return Val(reg, typ, owned=True)
 
     def expr_Dict(self, n):
         typ = DictT(Var(), Var())
@@ -132,6 +170,12 @@ class DataMixin:
         return Val(lst, typ, owned=True)
 
     expr_GeneratorExp = expr_ListComp   # generators are built in full, as lists
+
+    def expr_SetComp(self, n):
+        typ = SetT(Var())
+        s = self.rt("dict_new", typ=typ)
+        self.comprehension(n, lambda: self.set_store(s, typ, self.expr(n.elt), n))
+        return Val(s, typ, owned=True)
 
     def expr_DictComp(self, n):
         typ = DictT(Var(), Var())
@@ -346,6 +390,8 @@ class DataMixin:
             self.emit("cseti", result, [found], ("ge", 0))
         elif isinstance(t, DictT) and accept(t.key, item.type):
             self.emit("mov", result, [self.rt("dict_lookup", box.reg, item.reg, self.desc(t.key))])
+        elif isinstance(t, SetT) and accept(t.elem, item.type):
+            self.emit("mov", result, [self.rt("dict_lookup", box.reg, item.reg, self.desc(t.elem))])
         else:
             raise CompileError(f"'in' is not supported between {show(item.type)} and {show(t)}", n)
         self.release(item)
@@ -380,30 +426,91 @@ class DataMixin:
         if part.conversion not in (-1, 114, 115):
             raise CompileError("this f-string conversion is not supported", part)
         v = self.expr(part.value)
-        t = resolve(v.type)
-        number = t in (INT, BOOL, FLOAT)
         if part.format_spec is None:
             return self.to_str(v, part, quoted=part.conversion == 114)
         pieces = part.format_spec.values
         spec = pieces[0].value if len(pieces) == 1 and isinstance(pieces[0], ast.Constant) else None
         m = SPEC.fullmatch(spec) if spec is not None else None
-        fill, align, zero, width, places, kind = m.groups() if m else [None] * 6
-        fixed = kind == "f"     # f"{x:.2f}"; without a precision Python uses 6 places
-        if m is None or (kind == "d" and t not in (INT, BOOL)) or (fixed and not number) \
-                or (places is not None and not fixed) or (t is FLOAT and kind == "d"):
-            raise CompileError("this format spec is not supported (width, alignment, fill and .Nf are)", part)
-        if fixed:
-            reg = self.rt("float_fixed", self.as_float(v, part), self.const(int(places or 6)), typ=STR)
-            s = Val(reg, STR, owned=True)
+        if m is None:
+            raise CompileError("this format spec is not supported (one that is computed while the program runs, "
+                               "or one Python would not accept either)", part)
+        fill, align, sign, alt, zero, width, sep, places, kind = m.groups()
+
+        def bad(why):
+            return CompileError(f"format spec '{spec}': {why}", part)
+
+        def helper(name, *args):
+            vals = [a if isinstance(a, Val) else Val(self.str_lit(a), STR) if isinstance(a, str)
+                    else Val(self.const(int(a), BOOL), BOOL) if isinstance(a, bool) else self.int_val(a) for a in args]
+            return self.call_template(self.prelude_module(part).funcs[name], vals, part)
+
+        if part.conversion != -1:       # !r and !s make a str first
+            v = self.to_str(v, part, quoted=part.conversion == 114)
+        t = resolve(v.type)
+        number = t in (INT, BOOL, FLOAT)
+        if not number:
+            if sign or alt or sep or align == "=" or kind not in (None, "s"):
+                raise bad(f"that only works on numbers, and this is {show(t)}")
+            s = self.to_str(v, part)
+            if places is not None:
+                s = helper("clip", s, int(places))
+        elif t is not FLOAT and kind in (None, "d", "x", "X", "o", "b"):
+            if places is not None:
+                raise bad("a precision is not allowed for an integer")
+            if kind in (None, "d"):
+                s = Val(self.rt("str_from_int", v.reg, typ=STR), STR, owned=True)
+            else:
+                if sep == ",":
+                    raise bad("',' cannot be used with this presentation; '_' can")
+                s = helper("int_base", Val(v.reg, INT), {"x": 16, "X": 16, "o": 8, "b": 2}[kind], kind == "X", bool(alt))
+        elif kind in (None, "f", "F", "e", "E", "g", "G", "%"):
+            x = Val(self.as_float(v, part), FLOAT)
+            digits = int(places) if places is not None else 6
+            if kind is None:
+                if places is None:
+                    s = Val(self.rt("float_str", x.reg, typ=STR), STR, owned=True)
+                else:
+                    s = helper("general", x, digits, bool(alt), True)
+            elif kind in "fF%":
+                if alt and digits == 0:
+                    raise bad("'#' with no decimals is not supported")
+                if kind == "%":
+                    hundred = self.new(FLOAT)
+                    self.emit("fmul", hundred, [x.reg, self.float_val(100.0).reg])
+                    x = Val(hundred, FLOAT)
+                s = Val(self.rt("float_fixed", x.reg, self.const(digits), typ=STR), STR, owned=True)
+            elif kind in "eE":
+                s = helper("sci", x, digits, bool(alt))
+            else:
+                s = helper("general", x, digits, bool(alt), False)
+            if kind in ("F", "E", "G"):
+                s = helper("upper", s)
         else:
-            s = self.to_str(v, part, quoted=part.conversion == 114)
+            raise bad(f"'{kind}' is not a presentation PArty has for {show(t)}")
+        if number:
+            if sep:
+                if width and (zero or align == "="):
+                    raise bad("padding inside the number together with a separator is not supported")
+                s = helper("group", s, sep, 4 if kind in ("x", "X", "o", "b") else 3)
+            if kind == "%":
+                s = self.concat(s, Val(self.str_lit("%"), STR))
+            if sign in ("+", " "):
+                s = helper("with_sign", s, sign)
         if not width:
             return s
+        if number and (align == "=" or (zero and align is None)):
+            return helper("pad_number", s, int(width), fill or ("0" if zero else " "))
         fill = fill or ("0" if zero else " ")
-        align = align or (">" if number or zero else "<")
+        align = align or (">" if number else "<")
         reg = self.rt("str_pad", s.reg, self.const(int(width)), self.const(ord(align)), self.const(ord(fill)),
                       typ=STR)
         self.release(s)
+        return Val(reg, STR, owned=True)
+
+    def concat(self, a, b):
+        reg = self.rt("str_concat", a.reg, b.reg, typ=STR)
+        self.release(a)
+        self.release(b)
         return Val(reg, STR, owned=True)
 
     def expr_JoinedStr(self, n):
@@ -430,7 +537,8 @@ class DataMixin:
         t = self.known(recv, n.func.value)
         if isinstance(t, ObjT):
             return self.object_method(recv, name, n)
-        family = "str" if t is STR else "list" if isinstance(t, ListT) else "dict" if isinstance(t, DictT) else ""
+        family = "str" if t is STR else "list" if isinstance(t, ListT) else "dict" if isinstance(t, DictT) \
+            else "set" if isinstance(t, SetT) else ""
         handler = getattr(self, f"m_{family}_{name}", None)
         if handler is None and not (family == "str" and name in STR_METHODS):
             raise CompileError(f"{show(t)} has no supported method '{name}'", n)
@@ -454,10 +562,15 @@ class DataMixin:
             if not unify(args[0].type, ListT(STR)):
                 raise CompileError("join() needs a list of str", n)
         else:
-            self.arity(n, args, count)
+            if fn == "str_strip":       # strip() or strip(chars)
+                self.arity(n, args, 0, 1)
+            else:
+                self.arity(n, args, count)
             if not all(unify(a.type, STR) for a in args):
                 raise CompileError(f"{name}() needs str arguments", n)
         regs = [recv.reg] + [a.reg for a in args] + [self.const(c) for c in extra]
+        if fn == "str_strip" and not args:
+            regs.insert(1, self.const(0))
         return Val(self.rt(fn, *regs, typ=ret), ret, owned=ret is STR)
 
     def m_str_split(self, recv, t, args, n):
@@ -627,11 +740,19 @@ class DataMixin:
         v = self.expr(node)
         if isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.List)):
             return v
+        return self.listed(v, node)
+
+    def listed(self, v, node):
+        """A new list holding the items of an iterable value. Releases the value."""
         t = self.known(v, node)
+        if not isinstance(t, ObjT):
+            self.not_none(v)
         if t is STR:
             typ, reg = ListT(STR), self.rt("list_chars", v.reg)
         elif isinstance(t, DictT):
             typ, reg = ListT(t.key), self.rt("dict_list", v.reg, self.const(0))
+        elif isinstance(t, SetT):
+            typ, reg = ListT(t.elem), self.rt("dict_list", v.reg, self.const(0))
         elif isinstance(t, ListT):
             typ, reg = t, self.rt("list_slice", v.reg, self.const(0), self.const(BIG))
         else:
@@ -748,9 +869,11 @@ class DataMixin:
 
     def builtin_round(self, n):
         v = self.args(n, 1, 2)
-        if len(v) == 2:
-            raise CompileError("round() to a number of decimals is not converted yet; "
-                               "f\"{x:.2f}\" gives the rounded text", n)
+        if len(v) == 2:     # round(x, places): a float stays a float, an int an int
+            places = self.numeric(v[1], n)
+            if self.known(v[0], n) is FLOAT:
+                return Val(self.rt("float_round", v[0].reg, places.reg, typ=FLOAT), FLOAT)
+            return self.call_template(self.prelude_module(n).funcs["round_int"], [self.numeric(v[0], n), places], n)
         if self.known(v[0], n) is not FLOAT:
             return Val(self.numeric(v[0], n).reg, INT)
         nearest = self.new(FLOAT)
@@ -816,6 +939,9 @@ class DataMixin:
         if len(n.args) == 1 and not n.keywords:     # min(list)
             v = self.new_list(n.args[0]) if isinstance(n.args[0], ast.GeneratorExp) else self.expr(n.args[0])
             t = self.known(v, n)
+            if isinstance(t, (SetT, DictT)):
+                v = self.listed(v, n)
+                t = resolve(v.type)
             if not isinstance(t, ListT):
                 raise CompileError(f"{n.func.id}() of {show(t)} is not supported", n)
             self.check_sortable(t.elem, n)
@@ -848,6 +974,9 @@ class DataMixin:
             raise CompileError(f"{n.func.id}() takes one argument", n)
         v = self.expr(n.args[0])
         t = self.known(v, n)
+        if isinstance(t, (SetT, DictT)):    # their items, as a list
+            v = self.listed(v, n)
+            t = resolve(v.type)
         if not isinstance(t, ListT) or (elem is not None and not unify(t.elem, elem)):
             want = f"a list of {show(elem)}" if elem is not None else "a list"
             raise CompileError(f"{n.func.id}() needs {want}, not {show(t)}", n)
@@ -887,6 +1016,123 @@ class DataMixin:
         if len(n.args) != 1 or n.keywords:
             raise CompileError("list() takes at most one argument", n)
         return self.new_list(n.args[0])
+
+    def builtin_set(self, n):
+        if n.keywords or len(n.args) > 1:
+            raise CompileError("set() takes at most one argument", n)
+        if not n.args:
+            typ = SetT(Var())
+            return Val(self.rt("dict_new", typ=typ), typ, owned=True)
+        arg = n.args[0]
+        if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "range":
+            v = self.new_list(arg)
+        else:
+            v = self.expr(arg)
+        if isinstance(self.known(v, n), SetT):      # set(s) is a copy
+            return self.m_set_copy(v, resolve(v.type), [], n, release=True)
+        made = self.as_set(v, n)
+        self.release(v)
+        return made
+
+    # ---- set methods ----------------------------------------------------
+
+    def set_arg(self, t, v, n):
+        if resolve(v.type) is NONE or not accept(t.elem, v.type):
+            raise CompileError(f"{show(v.type)} does not fit in {show(t)}", n)
+        self.check_keys(t.elem, n, "be in a set")
+        return v
+
+    def m_set_add(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        self.rt("dict_set", recv.reg, self.take(self.set_arg(t, args[0], n)), self.const(0), self.desc(t.elem),
+                self.isref(t.elem), typ=NONE)
+        return self.none_val()
+
+    def m_set_remove(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        self.rt("dict_remove", recv.reg, self.set_arg(t, args[0], n).reg, self.desc(t.elem), typ=NONE)
+        return self.none_val()
+
+    def m_set_discard(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        self.rt("set_discard", recv.reg, self.set_arg(t, args[0], n).reg, self.desc(t.elem), typ=NONE)
+        return self.none_val()
+
+    def m_set_pop(self, recv, t, args, n):
+        self.arity(n, args, 0)
+        return Val(self.rt("set_pop", recv.reg, typ=t.elem), t.elem, owned=True)
+
+    def m_set_clear(self, recv, t, args, n):
+        self.arity(n, args, 0)
+        self.rt("dict_clear", recv.reg, typ=NONE)
+        return self.none_val()
+
+    def m_set_copy(self, recv, t, args, n, release=False):
+        self.arity(n, args, 0) if not release else None
+        reg = self.rt("set_op", recv.reg, recv.reg, self.desc(t.elem), self.isref(t.elem), self.const(1), typ=t)
+        if release:
+            self.release(recv)
+        return Val(reg, t, owned=True)
+
+    def set_combine(self, recv, t, args, n, op):
+        """recv | arg and the like, as a new set; the argument may be any iterable."""
+        self.arity(n, args, 1)
+        other = self.as_set(args[0], n)
+        if not unify(t, other.type):
+            raise CompileError(f"{n.func.attr}() of {show(t)} and {show(other.type)}", n)
+        reg = self.rt("set_op", recv.reg, other.reg, self.desc(t.elem), self.isref(t.elem), self.const(op), typ=t)
+        if other is not args[0]:
+            self.release(other)
+        return Val(reg, t, owned=True)
+
+    def m_set_union(self, recv, t, args, n):
+        return self.set_combine(recv, t, args, n, 0)
+
+    def m_set_intersection(self, recv, t, args, n):
+        return self.set_combine(recv, t, args, n, 1)
+
+    def m_set_difference(self, recv, t, args, n):
+        return self.set_combine(recv, t, args, n, 2)
+
+    def m_set_symmetric_difference(self, recv, t, args, n):
+        return self.set_combine(recv, t, args, n, 3)
+
+    def set_change(self, recv, t, args, n, op):
+        result = self.set_combine(recv, t, args, n, op)
+        self.rt("set_assign", recv.reg, result.reg, self.desc(t.elem), self.isref(t.elem), typ=NONE)
+        return self.none_val()
+
+    def m_set_update(self, recv, t, args, n):
+        return self.set_change(recv, t, args, n, 0)
+
+    def m_set_intersection_update(self, recv, t, args, n):
+        return self.set_change(recv, t, args, n, 1)
+
+    def m_set_difference_update(self, recv, t, args, n):
+        return self.set_change(recv, t, args, n, 2)
+
+    def m_set_symmetric_difference_update(self, recv, t, args, n):
+        return self.set_change(recv, t, args, n, 3)
+
+    def set_relation(self, recv, t, args, n, op, swap=False):
+        self.arity(n, args, 1)
+        other = self.as_set(args[0], n)
+        if not unify(t, other.type):
+            raise CompileError(f"{n.func.attr}() of {show(t)} and {show(other.type)}", n)
+        a, b = (other, recv) if swap else (recv, other)
+        reg = self.rt("set_rel", a.reg, b.reg, self.desc(t.elem), self.const(op), typ=BOOL)
+        if other is not args[0]:
+            self.release(other)
+        return Val(reg, BOOL)
+
+    def m_set_issubset(self, recv, t, args, n):
+        return self.set_relation(recv, t, args, n, 0)
+
+    def m_set_issuperset(self, recv, t, args, n):
+        return self.set_relation(recv, t, args, n, 0, swap=True)
+
+    def m_set_isdisjoint(self, recv, t, args, n):
+        return self.set_relation(recv, t, args, n, 2)
 
     def builtin_dict(self, n):
         if n.args or n.keywords:

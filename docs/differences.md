@@ -21,6 +21,9 @@ cannot:
   instead of a traceback. Errors raised inside the runtime have no line number.
 - When an exception leaves a function, what that function's variables held is
   not freed. Objects that refer to each other in a cycle are never freed.
+- A set keeps its items in the order they were added, and `pop()` takes the
+  one added first. CPython orders a set by hash value, which for strings
+  changes from run to run. Use `sorted(s)` where the order shows.
 - `print(obj)` for a class without `__str__` prints `<Name object>`.
 - `d.items()`, `zip(...)`, `reversed(...)`, `map(...)`, `filter(...)` and
   generator expressions build lists right away. A file is read in full at the first read. `__iter__` may

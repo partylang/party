@@ -24,7 +24,7 @@ from .lower_class import ClassMixin
 from .lower_data import DataMixin
 from .lower_fn import WRAPPED, FnMixin
 from .lower_mod import ModuleMixin
-from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, TupleT, Var, accept,
+from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, SetT, TupleT, Var, accept,
                       detach, fits, free_vars, fresh, is_ref, mangle, maybe_ref, resolve, show, unify)
 from .vals import FIELDS, ITEMS, LEN, FuncInfo, Module, Scope, Template, Val, local_names, stored_names, walk_scope
 
@@ -33,6 +33,7 @@ ARITH = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "floordi
 DUNDER = {ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__", ast.FloorDiv: "__floordiv__",
           ast.Mod: "__mod__", ast.Lt: "__lt__", ast.LtE: "__le__", ast.Gt: "__gt__", ast.GtE: "__ge__"}
 CONDS = {ast.Eq: "eq", ast.NotEq: "ne", ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge"}
+SET_OPS = {ast.BitOr: 0, ast.BitAnd: 1, ast.Sub: 2, ast.BitXor: 3}
 INVERT = {"eq": "ne", "ne": "eq", "lt": "ge", "ge": "lt", "gt": "le", "le": "gt", "lo": "hs", "hs": "lo"}
 # Float comparisons: "f" + the ARM condition to test after fcmp. The opposite
 # of "less than" is not "greater or equal" here: both are false for a NaN.
@@ -220,6 +221,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
             if node.value.id == "list" and len(args) == 1:
                 return ListT(self.annotation(args[0]))
+            if node.value.id == "set" and len(args) == 1:
+                return SetT(self.annotation(args[0]))
             if node.value.id == "dict" and len(args) == 2:
                 return DictT(self.annotation(args[0]), self.annotation(args[1]))
             if node.value.id == "tuple":
@@ -561,6 +564,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         entry = self.descs[key] = [f"Ldesc{len(self.descs)}", None]
         if isinstance(t, ListT):
             entry[1] = [4, self.desc_label(t.elem)]
+        elif isinstance(t, SetT):
+            entry[1] = [9, self.desc_label(t.elem)]
         elif isinstance(t, DictT):
             entry[1] = [5, self.desc_label(t.key), self.desc_label(t.val)]
         elif isinstance(t, TupleT):
@@ -732,12 +737,15 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         self.emit("itof", reg, [v.reg])
         return reg
 
-    def prelude(self, name, vals, node):
-        """Call a helper written in Python, from party/lib/_float.py."""
+    def prelude_module(self, node):
         mod = self.find_module("_float", node)
         if mod.state == "new":
             self.lower_module(mod)
-        return self.call_template(mod.funcs[name], vals, node)
+        return mod
+
+    def prelude(self, name, vals, node):
+        """Call a helper written in Python, from party/lib/_float.py."""
+        return self.call_template(self.prelude_module(node).funcs[name], vals, node)
 
     def cset(self, dst, cond, a, b):
         if len(cond) == 3:
@@ -899,6 +907,14 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         target, op = n.target, type(n.op)
         if isinstance(target, ast.Name):
             current = self.expr(ast.copy_location(ast.Name(target.id, ast.Load()), target))
+            if isinstance(resolve(current.type), SetT) and op in SET_OPS:
+                # s |= t changes the set itself, so every other name for it sees the change
+                t = resolve(current.type)
+                result = self.binop(n, op, Val(current.reg, current.type), self.expr(n.value))
+                self.rt("set_assign", current.reg, self.own(result), self.desc(t.elem),
+                        self.lazy(lambda: 1 if is_ref(t.elem) else 0), typ=NONE)
+                self.release(current)
+                return
             self.assign_name(target, self.binop(n, op, current, self.expr(n.value)))
         elif isinstance(target, ast.Subscript):
             self.aug_subscript(n)
@@ -1015,8 +1031,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         if isinstance(t, ObjT) and t.cls.find("__iter__"):  # __iter__ gives the list to walk
             v = self.invoke(v, "__iter__", [], it)
             t = self.known(v, it)
-        if isinstance(t, DictT):    # a dict is walked through a snapshot of its keys
-            keys = self.rt("dict_list", v.reg, self.const(0), typ=ListT(t.key))
+        if isinstance(t, (DictT, SetT)):    # a dict or set is walked through a snapshot of its keys
+            keys = self.rt("dict_list", v.reg, self.const(0), typ=ListT(t.key if isinstance(t, DictT) else t.elem))
             self.release(v)
             v = Val(keys, keys.type, owned=True)
             t = keys.type
@@ -1200,11 +1216,17 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
                 self.release(b)
                 return cond, a.reg, b.reg
             raise CompileError(f"{ta.cls.name} has no {method}()", n)
-        if not unify(ta, tb) or not isinstance(ta, (ListT, TupleT, DictT)):
+        if not unify(ta, tb) or not isinstance(ta, (ListT, TupleT, DictT, SetT)):
             raise CompileError(f"cannot compare {show(ta)} and {show(tb)}", n)
         if cond in ("eq", "ne"):
             reg = self.rt("val_eq", a.reg, b.reg, self.desc(ta))
             cond = INVERT[cond]     # val_eq gives 1 for equal
+        elif isinstance(ta, SetT):  # <= and < ask whether one set is inside the other
+            self.not_none(a)
+            self.not_none(b)
+            small, big = (a, b) if cond in ("le", "lt") else (b, a)
+            reg = self.rt("set_rel", small.reg, big.reg, self.desc(ta.elem), self.const(1 if cond in ("lt", "gt") else 0))
+            cond = "ne"
         elif isinstance(ta, DictT):
             raise CompileError("dicts have no order", n)
         else:
@@ -1296,6 +1318,17 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
 
     def binop(self, n, op, a, b):
         ta, tb = resolve(a.type), resolve(b.type)
+        if isinstance(ta, SetT) or isinstance(tb, SetT):
+            if op not in SET_OPS or not unify(ta, tb):
+                raise CompileError(f"operator {op.__name__} does not work on {show(ta)} and {show(tb)}", n)
+            self.not_none(a)
+            self.not_none(b)
+            elem = resolve(a.type).elem
+            reg = self.rt("set_op", a.reg, b.reg, self.desc(elem), self.lazy(lambda: 1 if is_ref(elem) else 0),
+                          self.const(SET_OPS[op]), typ=resolve(a.type))
+            self.release(a)
+            self.release(b)
+            return Val(reg, reg.type, owned=True)
         for x, y in ((ta, tb), (tb, ta)):   # an unknown side next to a float is a float
             if isinstance(x, Var) and y is FLOAT:
                 unify(x, FLOAT)
@@ -1370,6 +1403,11 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         both_bool = ta is BOOL and tb is BOOL and op in (ast.BitAnd, ast.BitOr, ast.BitXor)
         dst.type = BOOL if both_bool else INT
         return Val(dst, dst.type)
+
+    def expr_NamedExpr(self, n):
+        """(name := value): assign, and the value is also the result."""
+        self.assign_name(n.target, self.expr(n.value))
+        return self.expr(ast.copy_location(ast.Name(n.target.id, ast.Load()), n))
 
     def expr_UnaryOp(self, n):
         if isinstance(n.op, ast.Not):

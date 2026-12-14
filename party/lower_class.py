@@ -14,12 +14,12 @@ what their locals held is leaked.
 import ast
 
 from .lower_fn import STR_FUNCS
-from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, TupleT, Var, accept,
+from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, SetT, TupleT, Var, accept,
                       common, detach, is_ref, is_subclass, mangle, maybe_ref, resolve, show, unify)
 from .vals import C_SLOTS, FIELDS, Slot, Val
 
 PRIMITIVE = {"int": (INT, BOOL), "bool": (BOOL,), "str": (STR,), "float": (FLOAT,)}
-CONTAINER = {"list": ListT, "dict": DictT, "tuple": TupleT}
+CONTAINER = {"list": ListT, "dict": DictT, "tuple": TupleT, "set": SetT}
 
 
 class ClassMixin:

@@ -55,3 +55,4 @@ the plan are kept in [conversion.md](conversion.md).
 | `party/hybrid.py`, `auto.py`, `autorun.py` | Hybrid binaries and their automatic compilation |
 | `party/accel.py` | Loading compiled functions into a Python program |
 | `party/cli.py` | The `party` command |
+| `assets/` | The logo set and banners: the [partylang/assets](https://github.com/partylang/assets) repository as a git submodule (`git clone --recurse-submodules`, or `git submodule update --init` afterwards) |

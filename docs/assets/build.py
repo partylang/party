@@ -210,24 +210,8 @@ def hero(data, org=False):
     return "\n".join(out) + "\n"
 
 
-def logo():
-    """The square mark: for the organisation's picture."""
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="PArty">
-<defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b0a0c"/><stop offset="1" stop-color="#0e0c12"/></linearGradient>
-<linearGradient id="fire" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff2d55"/><stop offset="0.6" stop-color="#ff8a00"/><stop offset="1" stop-color="#ffd60a"/></linearGradient>
-<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ff5a1f" stop-opacity="0.5"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="512" height="512" fill="url(#bg)"/>
-<ellipse cx="400" cy="90" rx="330" ry="260" fill="url(#glow)"/>
-<text x="256" y="338" text-anchor="middle" font-family="{SANS}" font-size="250" font-weight="900" letter-spacing="-10" fill="url(#fire)">PA</text>
-</svg>
-'''
-
-
 def main():
     data = results()
-    save("logo.svg", logo())
     save("hero-banner.svg", hero(data))
     save("org-banner.svg", hero(data, org=True))
     for theme in THEMES:

@@ -29,8 +29,9 @@ PArty compiles a subset of Python. No annotations are needed.
   strings except a spec computed at run time: fill, alignment (`< > ^ =`),
   sign (`+`, space), `#`, zero padding, width, `,` and `_` separators,
   precision, and the presentations `d f F e E g G % x X o b s`
-- **Tuples:** literals, constant indexing, unpacking, comparison, as dict keys,
-  as return values
+- **Tuples:** literals, indexing, unpacking, comparison, as dict keys, as
+  return values; a tuple whose items have one type can be walked through with
+  `for` and given to `sum`, `sorted`, `list` ...
 - **Comprehensions:** list, dict and set comprehensions, generator expressions as
   arguments
 - **Statements:** assignment in all its forms, `if`, `while`, `for` (over
@@ -40,7 +41,8 @@ PArty compiles a subset of Python. No annotations are needed.
   write writelines close`, iterating over lines, `with open(...) as f`,
   `print(..., file=f)`
 - **Functions:** functions with up to 8 parameters, default values, keyword
-  arguments, recursion; `lambda`, defs inside functions, and functions passed
+  arguments, `*args`, `f(*a_tuple)`, recursion, decorators (plain, stacked,
+  and with arguments: `@cache`, `@scaled(10)`); `lambda`, defs inside functions, and functions passed
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with
   `key=`, `map`, `filter`
 - **Classes:** fields, methods, `__init__`, single inheritance, `super()`,

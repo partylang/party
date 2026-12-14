@@ -24,6 +24,11 @@ cannot:
 - A set keeps its items in the order they were added, and `pop()` takes the
   one added first. CPython orders a set by hash value, which for strings
   changes from run to run. Use `sorted(s)` where the order shows.
+- `*args` is compiled once for every combination of argument types the
+  function is called with, so `f(*t)` needs a tuple: its length must be known
+  when compiling. `**kwargs` and decorators on methods are not supported.
+  `functools.wraps` changes nothing (compiled functions have no `__name__`),
+  and `functools.lru_cache` never drops an entry.
 - `print(obj)` for a class without `__str__` prints `<Name object>`.
 - `d.items()`, `zip(...)`, `reversed(...)`, `map(...)`, `filter(...)` and
   generator expressions build lists right away. A file is read in full at the first read. `__iter__` may

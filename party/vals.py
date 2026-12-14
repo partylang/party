@@ -42,7 +42,33 @@ class Template:
         self.module = None          # where it was defined: names are looked up there
         self.captures = []          # for a lambda or nested def: outer variables it uses, passed as leading parameters
         self.nested_name = None     # for a nested def: its own name, so it can call itself
+        self.vararg = False         # the last parameter is *args: it gets the extra arguments as a tuple
         self.instances = []
+
+
+class Undecorate(ast.NodeTransformer):
+    """A decorated def becomes what Python defines it to be: the plain
+    function, then `name = decorator(function)`. Defs in classes are left
+    alone (decorated methods are refused later)."""
+
+    def visit_ClassDef(self, node):
+        return node
+
+    def visit_FunctionDef(self, node):
+        self.generic_visit(node)
+        if not node.decorator_list:
+            return node
+        hidden = f"_{node.name}__undecorated"
+        value = ast.Name(hidden, ast.Load())
+        for decorator in reversed(node.decorator_list):
+            value = ast.Call(decorator, [value], [])
+        assign = ast.Assign([ast.Name(node.name, ast.Store())], value)
+        plain = ast.FunctionDef(name=hidden, args=node.args, body=node.body, decorator_list=[],
+                                returns=node.returns, type_params=[])
+        for made in (plain, assign):
+            ast.copy_location(made, node)
+            ast.fix_missing_locations(made)
+        return [plain, assign]
 
 
 class Module:
@@ -51,7 +77,7 @@ class Module:
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main
-        self.tree = ast.parse(source, path)
+        self.tree = Undecorate().visit(ast.parse(source, path))
         self.lines = source.splitlines()
         self.filename = os.path.basename(path)
         self.prefix = "" if main else mangle(name).replace(".", "$") + "$"
@@ -119,6 +145,8 @@ def stored_names(stmts):
 
 def local_names(node):
     args = {a.arg for a in node.args.posonlyargs + node.args.args}
+    if node.args.vararg:
+        args.add(node.args.vararg.arg)
     declared_global = {name for n in walk_scope(node.body) if isinstance(n, ast.Global) for name in n.names}
     return (args | stored_names(node.body)) - declared_global
 

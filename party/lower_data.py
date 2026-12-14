@@ -51,10 +51,15 @@ class DataMixin:
     def expr_Tuple(self, n):
         if any(isinstance(e, ast.Starred) for e in n.elts) or len(n.elts) > 60:
             raise CompileError("this tuple is not supported", n)
-        vals = [self.expr(e) for e in n.elts]
+        return self.make_tuple([self.expr(e) for e in n.elts], n)
+
+    def make_tuple(self, vals, n):
+        """A tuple of these values. Takes them over."""
         types = [v.type for v in vals]
         if any(resolve(t) is NONE for t in types):
             raise CompileError("a tuple item has no value", n)
+        if len(vals) > 60:
+            raise CompileError("tuples of more than 60 items are not supported", n)
         typ = TupleT(types)
         mask = self.lazy(lambda: sum(1 << i for i, t in enumerate(types) if is_ref(t)))
         rec = self.rt("record_new", self.const(len(vals)), mask, typ=typ)
@@ -753,6 +758,12 @@ class DataMixin:
             typ, reg = ListT(t.key), self.rt("dict_list", v.reg, self.const(0))
         elif isinstance(t, SetT):
             typ, reg = ListT(t.elem), self.rt("dict_list", v.reg, self.const(0))
+        elif isinstance(t, TupleT):
+            elem = Var()
+            if not all(unify(elem, e) for e in t.elems):
+                raise CompileError(f"the items of {show(t)} have different types, so it cannot be walked through "
+                                   "or turned into a list", node)
+            typ, reg = ListT(elem), self.rt("tuple_list", v.reg, self.kind(elem))
         elif isinstance(t, ListT):
             typ, reg = t, self.rt("list_slice", v.reg, self.const(0), self.const(BIG))
         else:
@@ -939,7 +950,7 @@ class DataMixin:
         if len(n.args) == 1 and not n.keywords:     # min(list)
             v = self.new_list(n.args[0]) if isinstance(n.args[0], ast.GeneratorExp) else self.expr(n.args[0])
             t = self.known(v, n)
-            if isinstance(t, (SetT, DictT)):
+            if isinstance(t, (SetT, DictT, TupleT)):
                 v = self.listed(v, n)
                 t = resolve(v.type)
             if not isinstance(t, ListT):
@@ -974,7 +985,7 @@ class DataMixin:
             raise CompileError(f"{n.func.id}() takes one argument", n)
         v = self.expr(n.args[0])
         t = self.known(v, n)
-        if isinstance(t, (SetT, DictT)):    # their items, as a list
+        if isinstance(t, (SetT, DictT, TupleT)):    # their items, as a list
             v = self.listed(v, n)
             t = resolve(v.type)
         if not isinstance(t, ListT) or (elem is not None and not unify(t.elem, elem)):

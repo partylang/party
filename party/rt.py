@@ -1809,6 +1809,20 @@ def dict_clear(d):
     dict_resize(d)
 
 
+def tuple_list(t, kind):
+    """The items of a tuple as a new list."""
+    n = __load64(t + LEN)
+    out = list_new(n, kind)
+    i = 0
+    while i < n:
+        item = __load64(t + FIELDS + i * 8)
+        if kind == 2:
+            incref(item)
+        list_append(out, item, kind)
+        i += 1
+    return out
+
+
 # ---- sets ---------------------------------------------------------------
 # A set is a dict that only has keys: every value is 0. It keeps the order in
 # which its items were added.

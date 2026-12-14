@@ -183,10 +183,10 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         a = node.args
         if node.decorator_list:
             raise CompileError("decorators are not supported", node)
-        if a.vararg or a.kwarg or a.kwonlyargs:
-            raise CompileError("*args, **kwargs and keyword-only parameters are not supported", node)
+        if a.kwarg or a.kwonlyargs:
+            raise CompileError("**kwargs and keyword-only parameters are not supported", node)
         args = a.posonlyargs + a.args
-        if len(args) > 8:
+        if len(args) + (1 if a.vararg else 0) > 8:
             raise CompileError("functions can take at most 8 parameters", node)
         params = []
         for p in args:
@@ -203,8 +203,11 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             if not (isinstance(d, ast.Constant) or (isinstance(d, ast.UnaryOp) and isinstance(d.operand, ast.Constant))):
                 raise CompileError("default values must be literals", d)
         ret = self.annotation(node.returns) if node.returns is not None else None
+        if a.vararg:    # *args: one more parameter, a tuple of whatever each call passes
+            params.append((a.vararg.arg, None))
         tmpl = Template(node, params, ret, defaults, cls)
         tmpl.module = self.cur
+        tmpl.vararg = bool(a.vararg)
         return tmpl
 
     def annotation(self, node):
@@ -251,6 +254,12 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             suffix = f"__{len(tmpl.instances) + 1}" if tmpl.instances else ""
             params = [(pname, t) for (pname, _), t in zip(tmpl.params, final)]
             symbol = "_py_" + tmpl.module.prefix + owner + mangle(name) + suffix
+            taken = self.__dict__.setdefault("symbols", set())
+            base, k = symbol, 1
+            while symbol in taken:      # two nested defs of one name, in different functions
+                k += 1
+                symbol = f"{base}$n{k}"
+            taken.add(symbol)
             info = FuncInfo(tmpl.node, params, tmpl.ret or Var(), symbol, cls=tmpl.cls)
             info.module = tmpl.module
             info.tmpl = tmpl
@@ -1031,6 +1040,9 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         if isinstance(t, ObjT) and t.cls.find("__iter__"):  # __iter__ gives the list to walk
             v = self.invoke(v, "__iter__", [], it)
             t = self.known(v, it)
+        if isinstance(t, TupleT):           # a tuple whose items have one type: as a list
+            v = self.listed(v, it)
+            t = resolve(v.type)
         if isinstance(t, (DictT, SetT)):    # a dict or set is walked through a snapshot of its keys
             keys = self.rt("dict_list", v.reg, self.const(0), typ=ListT(t.key if isinstance(t, DictT) else t.elem))
             self.release(v)
@@ -1493,8 +1505,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
     # ---- calls ----------------------------------------------------------
 
     def expr_Call(self, n):
-        if any(isinstance(a, ast.Starred) for a in n.args) or any(k.arg is None for k in n.keywords):
-            raise CompileError("* and ** in calls are not supported", n)
+        if any(k.arg is None for k in n.keywords):
+            raise CompileError("** in calls is not supported", n)
         func = n.func
         if isinstance(func, ast.Attribute):
             if isinstance(func.value, ast.Call) and isinstance(func.value.func, ast.Name) \
@@ -1555,9 +1567,24 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
     def bind_args(self, tmpl, n, skip=0):
         """Evaluate the arguments of a call, in parameter order."""
         names = [pname for pname, _ in tmpl.params[skip:]]
-        if len(n.args) > len(names):
-            raise CompileError(f"{tmpl.name}() takes {len(names)} arguments but {len(n.args)} were given", n)
-        vals = [self.expr(arg) for arg in n.args] + [None] * (len(names) - len(n.args))
+        if tmpl.vararg:
+            names.pop()
+        given = []
+        for arg in n.args:
+            if isinstance(arg, ast.Starred):    # f(*t): the items of a tuple, one argument each
+                packed = self.expr(arg.value)
+                t = self.known(packed, arg)
+                if not isinstance(t, TupleT):
+                    raise CompileError(f"only a tuple can be spread with * in a call, not {show(t)} "
+                                       "(the number of arguments must be known when compiling)", arg)
+                given += [self.field(packed.reg, i, typ) for i, typ in enumerate(t.elems)]
+                self.release(packed)
+            else:
+                given.append(self.expr(arg))
+        extra = given[len(names):]
+        if extra and not tmpl.vararg:
+            raise CompileError(f"{tmpl.name}() takes {len(names)} arguments but {len(given)} were given", n)
+        vals = given[:len(names)] + [None] * (len(names) - len(given))
         for kw in n.keywords:
             if kw.arg not in names or vals[names.index(kw.arg)] is not None:
                 raise CompileError(f"{tmpl.name}() got an unexpected or repeated argument '{kw.arg}'", n)
@@ -1567,6 +1594,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
                 if name not in tmpl.defaults:
                     raise CompileError(f"{tmpl.name}() is missing the argument '{name}'", n)
                 vals[i] = self.expr(tmpl.defaults[name])
+        if tmpl.vararg:
+            vals.append(self.make_tuple(extra, n))
         return vals
 
     def call_template(self, tmpl, vals, n):

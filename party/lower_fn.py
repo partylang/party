@@ -64,6 +64,8 @@ class FnMixin:
         if id(node) in cache:
             return cache[id(node)]
         own = {a.arg for a in args.posonlyargs + args.args} | stored_names(body)
+        if args.vararg:
+            own.add(args.vararg.arg)
         if nested:
             own.add(nested)
         used = sorted({n.id for st in body for n in ast.walk(st)
@@ -112,8 +114,6 @@ class FnMixin:
         if self.s.info is None and not self.s.rt:
             raise CompileError("a def inside if/for/while at module level is not supported; "
                                "define it at the top level", n)
-        if n.decorator_list:
-            raise CompileError("decorators are not supported", n)
         tmpl = self.closure_template(n, n.body, n.args, n.name, nested=n.name)
         self.assign_name(ast.copy_location(ast.Name(n.name, ast.Store()), n), self.closure(tmpl, n))
 

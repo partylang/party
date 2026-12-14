@@ -52,7 +52,18 @@ def lazy_genexp_names(stmt):
 
 class GenMixin:
     yield_at = (None, False)    # the yield expression that may be lowered now, and whether its value is used
-    closing = False             # lowering the `finally` blocks that a generator runs when it is closed
+
+    # Whether the code being lowered is a copy of the `finally` blocks that a
+    # generator runs when it is closed. This belongs to the function being
+    # lowered: a generator function that is called there for the first time
+    # is lowered in the middle of it, and its own yields are ordinary ones.
+    @property
+    def closing(self):
+        return getattr(self.s, "closing", False)
+
+    @closing.setter
+    def closing(self, value):
+        self.s.closing = value
     eager = frozenset()         # ids of generator expressions to build as lists
 
     # ---- inside a generator function ------------------------------------

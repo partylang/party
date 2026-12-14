@@ -1895,7 +1895,10 @@ def write_fd(fd, s):
 def time_ns():
     """Nanoseconds since 1970."""
     buf = alloc(16)
-    __syscall(116, buf, 0)                         # gettimeofday
+    # gettimeofday. On macOS the system call has a third argument, a place for
+    # the kernel to write another clock: it must be 0, or whatever is in that
+    # register gets written to.
+    __syscall(116, buf, 0, 0)
     ns = __load64(buf) * 1000000000 + __load32(buf + 8) * 1000
     free(buf)
     return ns

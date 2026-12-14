@@ -128,6 +128,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         self.flags = []             # "this module has run" globals
         self.used_classes = []      # classes that need a class record
         self.strings = {}           # literal -> label
+        self.fconsts = {}           # registers that hold a float constant -> its value
         self.descs = {}             # type descriptor tables: key -> [label, words]
         self.functions = []         # finished ir.Functions
         self.s = None
@@ -536,12 +537,14 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             elif ins.op in ("incref", "decref"):
                 if not is_ref(ins.srcs[0].type):
                     continue
-                if ins.op == "decref":
-                    self.demand(self.rt_funcs["decref"])
-                    ins = ir.Ins("call", None, ins.srcs, "_rt_decref")
             elif ins.op == "tryenter":
                 fn.has_try = True
             code.append(ins)
+        code = ir.borrow(code)
+        for k, ins in enumerate(code):
+            if ins.op == "decref":
+                self.demand(self.rt_funcs["decref"])
+                code[k] = ir.Ins("call", None, ins.srcs, "_rt_decref")
         fn.code = ir.optimize(code)
         if fn.info is not None and not fn.info.rt:
             owner = fn.info.cls.name + "." if fn.info.cls else ""
@@ -703,7 +706,18 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         return self.numeric(self.expr(node), node).reg
 
     def float_val(self, value):
-        return Val(self.const(struct.unpack("<q", struct.pack("<d", value))[0], FLOAT), FLOAT)
+        v = Val(self.const(struct.unpack("<q", struct.pack("<d", value))[0], FLOAT), FLOAT)
+        self.fconsts[v.reg] = value
+        return v
+
+    def float_const(self, v):
+        """The value of v if it is a number known at compile time, as a float."""
+        t = resolve(v.type)
+        if t is FLOAT:
+            return self.fconsts.get(v.reg)
+        if (t is INT or t is BOOL) and v.const is not None:
+            return float(v.const)
+        return None
 
     def as_float(self, v, node):
         """v as a float register; an int is converted."""
@@ -1265,8 +1279,13 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             return self.prelude(name, [Val(self.as_float(a, n), FLOAT), Val(self.as_float(b, n), FLOAT)], n)
         if op not in FLOAT_OPS:
             raise CompileError(f"operator {op.__name__} does not work on floats", n)
+        ca, cb = self.float_const(a), self.float_const(b)
+        if ca is not None and cb is not None and not (op is ast.Div and cb == 0.0):
+            # both known: computed now, with the same arithmetic the program would use
+            return self.float_val({ast.Add: ca + cb, ast.Sub: ca - cb, ast.Mult: ca * cb}[op]
+                                  if op is not ast.Div else ca / cb)
         x, y = self.as_float(a, n), self.as_float(b, n)
-        if op is ast.Div:
+        if op is ast.Div and (cb is None or cb == 0.0):
             ok = self.label()
             self.emit("fbr", srcs=[y, self.float_val(0.0).reg], extra=("ne", ok))
             self.throw_new("ZeroDivisionError", "division by zero", n)
@@ -1344,6 +1363,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
                     self.throw_new("ZeroDivisionError", "division by zero", n)
                     self.place(ok)
                 self.emit(ARITH[op], dst, [x, y], c is None or c == -1)
+        elif op is ast.RShift and c is not None and 0 <= c <= 63:
+            self.emit("asri", dst, [x], c)
         else:
             self.emit(ARITH[op], dst, [x, y])
         both_bool = ta is BOOL and tb is BOOL and op in (ast.BitAnd, ast.BitOr, ast.BitXor)

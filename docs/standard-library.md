@@ -11,7 +11,7 @@ modules, written in the Python that PArty compiles, in `party/lib/`. So far:
 | `heapq` | `heappush heappop heapify heapreplace heappushpop nsmallest nlargest` |
 | `keyword` | `kwlist softkwlist iskeyword issoftkeyword` |
 | `math` | `pi e tau inf nan sqrt exp log log2 log10 pow sin cos tan asin acos atan atan2 floor ceil trunc fabs fmod copysign degrees radians isnan isinf isfinite gcd lcm factorial isqrt comb perm` |
-| `random` | `seed random uniform randint randrange choice shuffle getrandbits`, the same generator as CPython: a seeded program draws the same numbers |
+| `random` | `seed random uniform gauss randint randrange choice shuffle getrandbits`, the same generator as CPython: a seeded program draws the same numbers |
 | `string` | the constants (`digits`, `ascii_letters`, `punctuation` ...) |
 | `sys` | `argv exit maxsize platform stdout.write stderr.write` |
 | `os` | `environ getenv getcwd getpid listdir mkdir rmdir remove unlink rename sep name linesep` |

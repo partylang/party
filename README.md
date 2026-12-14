@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.0%C3%97%20CPython-e76624?style=for-the-badge" alt="8.0 times the speed of CPython"></a>
-  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-43%20of%2043-2ea44f?style=for-the-badge" alt="43 of 43 tests pass"></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-45%20of%2045-2ea44f?style=for-the-badge" alt="45 of 45 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>
@@ -113,9 +113,11 @@ by [`measure.py`](demos/shop/measure.py); the full table is in
 
 ## Demos
 
-[`demos/`](demos) has six programs that run with one command each: a compiled
-command-line tool, the accelerator, and Flask, Django and FastAPI apps built
-as single binaries.
+[`demos/`](demos) has seven programs that run with one command each: a compiled
+command-line tool, the accelerator, Flask, Django and FastAPI apps built as
+single binaries, and [a research paper's experiments](demos/artem-paper/README.md)
+reproduced in plain Python and compiled: the same numbers as CPython, 8 times
+faster.
 
 ```
 cd demos

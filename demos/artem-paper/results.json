@@ -1,0 +1,55 @@
+{
+ "python": "3.15.2",
+ "machine": "arm64",
+ "compile_seconds": 0.42,
+ "binary_kb": 168,
+ "total": {
+  "cpython_seconds": 31.08,
+  "party_seconds": 3.9,
+  "speedup": 7.96
+ },
+ "experiments": [
+  {
+   "name": "deficit",
+   "cpython_seconds": 0.356,
+   "party_seconds": 0.043,
+   "speedup": 8.36,
+   "same_output": true
+  },
+  {
+   "name": "retrain",
+   "cpython_seconds": 3.771,
+   "party_seconds": 0.744,
+   "speedup": 5.07,
+   "same_output": true
+  },
+  {
+   "name": "checkpoint",
+   "cpython_seconds": 1.451,
+   "party_seconds": 0.278,
+   "speedup": 5.22,
+   "same_output": true
+  },
+  {
+   "name": "rule",
+   "cpython_seconds": 0.425,
+   "party_seconds": 0.051,
+   "speedup": 8.4,
+   "same_output": true
+  },
+  {
+   "name": "samplers",
+   "cpython_seconds": 10.814,
+   "party_seconds": 1.118,
+   "speedup": 9.67,
+   "same_output": true
+  },
+  {
+   "name": "guided",
+   "cpython_seconds": 14.267,
+   "party_seconds": 1.669,
+   "speedup": 8.55,
+   "same_output": true
+  }
+ ]
+}

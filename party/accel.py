@@ -12,12 +12,18 @@ else:
 fast.py` writes) and returns an object with one Python function per exported
 function. Every top-level function whose name does not start with `_` is
 exported if its parameters and result are of a type that can cross the
-boundary: int, bool, str, and lists of those. A parameter without an
+boundary: int, bool, float, str, and lists, dicts and tuples of those, nested
+to any depth (`dict[str, list[tuple[int, float]]]`). A parameter without an
 annotation is an int.
 
-What crosses the boundary is copied: a list passed in is not changed by the
-compiled code, and a list handed back is a new Python list. An exception that
-leaves the compiled code arrives as a Python exception of the same name.
+What crosses the boundary is copied: a list or dict passed in is not changed
+by the compiled code, and what is handed back is a new Python object. An
+exception that leaves the compiled code arrives as a Python exception of the
+same name.
+
+Only one thread at a time is inside a compiled module. `accel.load("fast.py",
+nogil=True)` lets the other threads of the program run Python code while a
+compiled function runs.
 """
 import array
 import ast
@@ -359,6 +365,8 @@ def writer(mod, spec):
             try:
                 for i, (field, item) in enumerate(zip(fields, value)):
                     words.append(field(item, f"item {i} of {name}"))
+                if len(words) != count:     # a tuple subclass that iterates as it pleases
+                    raise changed(name)
                 p = checked(mod._record_new(count, mask))
             except BaseException:
                 for w, h in zip(words, held):

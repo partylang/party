@@ -1,0 +1,175 @@
+# Converting Python to PAss: status
+
+Last updated: 2026-12-14
+
+This file tracks how much of Python runs as PAss-compiled assembly, what runs
+some other way, and what comes next. The numbers come from
+`python3 tests/conformance.py`; rerun it and update this file whenever the
+compiler or the library changes.
+
+## Where things stand
+
+| Measure | Today | Goal |
+|---|---|---|
+| Statement kinds compiled | 21 of 28 | 28 |
+| Expression kinds compiled | 18 of 29 | 29 |
+| Standard library modules with a PAss version | 10 of 192, most partial | 192 |
+| Value types | `int float bool str list dict tuple None` and class instances | adds `bytes set complex` and big integers |
+| CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
+| Tests passing (`python3 tests/run.py`) | 42 of 42 | all |
+| Accelerator checks passing (`python3 tests/accel/run.py`) | 185 of 185 | all |
+| Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (float n-body: 11.4x) | |
+
+Syntax handled is not the whole story. PAss still fixes one type per variable
+(an int variable cannot later hold a float) and has no big integers, and most
+real library code needs those.
+
+## Three ways a program runs
+
+| Way | What it is | State |
+|---|---|---|
+| Compiled (`passc app.py`) | The whole program becomes assembly. No interpreter, no C. | Works for the subset in the README |
+| Hybrid (`passc --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`examples/web/`, `examples/service/`) |
+| Accelerator (`passc --shared`, `passc.accel`) | Functions compiled by PAss, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str` and lists of those. Exceptions arrive as Python exceptions |
+
+The three are joined for the main file of a program: `passc --hybrid` compiles
+its computing functions without the program being changed. Measured on a
+script with a prime counter and a recursive Fibonacci: 374 ms under `python`,
+26 ms in the hybrid binary, same output. Still to do: the same for the modules
+a program imports, and for methods.
+
+## What you can build today
+
+| You want | Compiled to assembly | Hybrid binary (runs on CPython) | Compiled functions inside a Python app |
+|---|---|---|---|
+| A command-line tool: arguments, environment, exit codes | Yes | Yes | |
+| Reading and writing text files, directories | Yes | Yes | |
+| Number crunching with ints and floats, `math`, `random` | Yes, 8x faster on average | Yes; computing functions of the main file are compiled automatically | Yes |
+| Classes, exceptions, your own modules | Yes | Yes | Inside the compiled file |
+| A web service (FastAPI, Django, Flask ...) | No: needs sockets and the frameworks | Yes: `examples/service/`, `examples/web/` | Yes: the service's hot functions |
+| A database (SQLite, and any driver installed for CPython) | No: needs `sqlite3` or sockets | Yes: `examples/service/` uses SQLite | Pass query results in as lists of numbers or strings |
+| JSON, regular expressions, dates, HTTP clients | No | Yes | |
+| Anything with third-party packages | No | Yes, if installed where `passc` runs | |
+
+The full service in `examples/service/` shows the three working together: a
+FastAPI app with a SQLite database, built into one binary with `passc
+--hybrid`, whose analytics (`analytics.py`) are compiled by PAss and called
+through `passc.accel`. Measured on a report over 400 orders: 307 ms with the
+analytics in Python, 23 ms compiled, same result. The web framework and the
+database driver in that binary run on CPython; only `analytics.py` is
+compiled.
+
+### The shop service, measured
+
+`python examples/service/measure.py` starts the service as plain Python and as
+the hybrid binary, fills each with the same 1200 orders over HTTP, and times
+every endpoint (one client, one connection; median of 200 to 1200 requests):
+
+| Endpoint | `python service.py` | Binary from `passc --hybrid` |
+|---|---|---|
+| `POST /orders` (insert into SQLite) | 0.53 ms | 0.53 ms |
+| `GET /health` | 0.31 ms | 0.31 ms |
+| `GET /orders/{id}` (join) | 0.33 ms | 0.31 ms |
+| `GET /customers/ada/orders` | 0.35 ms | 0.34 ms |
+| `GET /stats` (group by over 1200 orders) | 0.43 ms | 0.43 ms |
+| Report, analytics in Python | 309.3 ms | 309.1 ms |
+| Report, analytics compiled by PAss | 22.5 ms | 21.0 ms |
+| Report with 8 clients at once, Python analytics | 3.2 per second | 3.2 per second |
+| Report with 8 clients at once, compiled analytics | 37.7 per second | 38.3 per second |
+| Memory in use at the end | 68 MB | 64 MB |
+
+What the numbers say: the binary is as fast as plain Python on everything the
+framework and the database do, because that code is the same CPython. The
+one endpoint that computes is 14.7 times faster with its analytics compiled.
+Several clients at once do not add up beyond one core, compiled or not: the
+compiled code runs with Python's interpreter lock held.
+
+## Language
+
+Converted: `int`, `float`, `bool`, `str`, `list`, `dict`, `tuple`, `None`; arithmetic,
+comparison and boolean operators; `if`, `while`, `for`, `break`, `continue`,
+`del`, `assert`, `global`; functions with defaults and keyword arguments;
+comprehensions; f-strings with width, alignment and fill; classes with single
+inheritance, `super()` and special methods; exceptions with `try` / `except` /
+`else` / `finally`; `with`; text files; `lambda`, nested defs and functions as
+values (one particular function per variable); `key=` functions, `map`,
+`filter`; `import` of the user's own files and
+of PAss's library modules.
+
+Not converted, roughly in the order they block library code:
+
+| Missing | What it blocks |
+|---|---|
+| A variable or container holding different functions; `nonlocal`; decorators | callback tables, `functools`, most decorator-based code |
+| Generators (`yield`) | `itertools`, lazy iteration |
+| `*args` / `**kwargs`, starred expressions | 79 library files stop here first |
+| Class attributes, properties, decorators, multiple inheritance | 69 + 54 library files stop here first |
+| A variable or container holding more than one type | `json.loads`, most dynamic code |
+| Big integers | results beyond 64 bits raise `OverflowError` today |
+| Sets, slices with a step, `nonlocal`, walrus, `match`, `async` / `await` | |
+| Bytes | `struct`, `base64`, `hashlib`, sockets |
+
+## Standard library
+
+Modules live in `passc/lib/`, written in the Python that PAss compiles.
+Everything listed is tested against CPython in `tests/programs/`.
+
+| Module | Converted | Missing |
+|---|---|---|
+| `bisect` | `bisect bisect_left bisect_right insort insort_left insort_right` | `key=`, `hi=None` |
+| `heapq` | `heappush heappop heapify heapreplace heappushpop nsmallest nlargest` (same heap order as CPython) | `merge`, `key=` |
+| `keyword` | `kwlist softkwlist iskeyword issoftkeyword` | |
+| `math` | constants, `sqrt exp log log2 log10 pow`, trigonometry, `floor ceil trunc fabs fmod copysign degrees radians isnan isinf isfinite`, `gcd lcm factorial isqrt comb perm` | `hypot dist fsum prod erf gamma` and the hyperbolic functions; `gcd` of more than two numbers |
+| `os` | `environ getenv getcwd getpid listdir mkdir rmdir remove unlink rename sep name linesep` | `walk makedirs stat chdir`, processes |
+| `os.path` | `join` (up to five parts) `split basename dirname splitext exists isfile isdir getsize isabs` | `abspath normpath relpath expanduser` ... |
+| `open()` (built in) | text files: modes `r w a x`, `read readline readlines write writelines close`, line iteration, `with` | binary mode, `+` modes, `seek tell`, encodings other than UTF-8 |
+| `random` | `seed random uniform randint randrange choice shuffle getrandbits` (same numbers as CPython for a seed) | `sample choices gauss`, unseeded entropy |
+| `string` | all constants | `Template`, `Formatter`, `capwords` |
+| `sys` | `argv exit maxsize platform stdout.write stderr.write` | `stdin`, `path`, `modules` ... |
+| `time` | `time perf_counter monotonic sleep time_ns perf_counter_ns monotonic_ns` | `localtime strftime` and everything else with structs |
+
+Not started: the other 182 modules.
+
+## Frameworks
+
+| Framework | Compiled | Hybrid | Accelerator |
+|---|---|---|---|
+| Django 6.1 | No. Needs most of the language table above, plus `sqlite3`, `socket`, `re` and other C modules | Runs: models, ORM, templates, routing, test client, `runserver --noreload` | A view calling a compiled prime counter: 221.8 ms in Python, 9.7 ms compiled (23x) |
+| FastAPI 0.168 | No. Its validation layer, pydantic, is a Rust extension built against CPython | Runs: routes, pydantic validation, test client, uvicorn | An endpoint calling the same function: 222.7 ms in Python, 10.2 ms compiled (22x) |
+
+Accelerator limits, measured or known:
+
+- A call into compiled code costs about 335 ns against about 33 ns for a Python
+  call, and strings and lists are copied at the boundary. A function that does
+  little work per call, or per element, can be slower than Python: a
+  word-length function on an 88,000-character string took 0.51 ms compiled
+  against 0.32 ms in Python.
+- Objects, dicts, tuples and nested lists cannot cross the boundary yet.
+- When a compiled call ends in an exception, the strings and lists passed to it
+  are not freed.
+- Recursion in compiled code is stopped with a `RecursionError` after 1 MB of stack.
+
+## Next
+
+1. Generators.
+2. Decorators, `*args` / `**kwargs`, and containers that hold different functions.
+3. Automatic compilation in hybrid binaries: also for imported modules and for methods.
+4. Accelerator: dicts, tuples and objects across the boundary; free arguments when a call raises; release the interpreter lock while compiled code runs.
+5. Bytes and binary files.
+6. Floats, remaining: `round(x, n)`, the `e`, `g` and `%` format specs, exact comparison of huge ints with floats, `statistics`.
+
+## Log
+
+- **2026-12-14** PAss started: ints, strings, control flow and functions, compiled straight from the syntax tree.
+- **2026-12-14** Rebuilt on an IR with register allocation, a heap with reference counting, and a runtime written in PAss's own Python. Strings and lists.
+- **2026-12-14** Dicts, tuples, `None`, comprehensions, classes with inheritance, exceptions, 27 string and list methods. Benchmark suite: 7.8x geometric mean over CPython 3.15.
+- **2026-12-14** Installable as `passc`. `import`, and the first library modules: `math`, `os`, `os.path`, `random`, `string`, `sys`, `time`.
+- **2026-12-14** `--hybrid`: Django and FastAPI apps run from PAss-built binaries, on CPython. Accelerator work started.
+- **2026-12-14** `bisect`, `heapq`, `keyword`. Library at 10 of 192 modules.
+- **2026-12-14** Accelerator merged: `passc --shared` and `passc.accel.load()`. Compiled functions run inside Django and FastAPI at about 22x for a compute-heavy view.
+- **2026-12-14** Floats: arithmetic, comparison, conversion, printing and `.Nf` formatting with CPython's exact digits (through the system C library); float functions in `math`, `time` and `random`. Float n-body benchmark: 11.4x.
+- **2026-12-14** Files and `with`: `open()` for text files, context managers, `print(file=)`, and the file functions of `os` and `os.path`.
+- **2026-12-14** Functions as values: `lambda`, nested defs that use outer variables, functions passed and returned, `sorted` / `min` / `max` with `key=`, `map`, `filter`, built-ins such as `len` and `str.lower` passed around.
+- **2026-12-14** `examples/service/`: a FastAPI service with a SQLite database, built as a hybrid binary, with its analytics compiled by PAss (report endpoint 307 ms in Python, 23 ms compiled).
+- **2026-12-14** Too deep a recursion raises a catchable `RecursionError` instead of crashing, in programs and in compiled functions called from Python, at no measurable cost. `split()` and `strip()` know all of Unicode's whitespace.
+- **2026-12-14** Hybrid binaries compile the computing functions of the main file automatically, guarded by argument types, with the Python function as fallback (374 ms to 26 ms on a test script). Floats cross the accelerator boundary. The shop service measured over HTTP: database endpoints 0.3 to 0.5 ms in both forms, report endpoint 309 ms in Python and 21 ms compiled.

@@ -1,0 +1,424 @@
+"""ARM64 (macOS) backend: turns allocated IR into assembly text.
+
+Register use:
+    x0-x7     arguments and results; never hold a value between instructions
+    x8-x10    temporaries inside one instruction
+    x11-x15   allocatable, lost across calls
+    x16, x17  reload registers for values that live on the stack
+    x19-x28   allocatable, preserved across calls
+"""
+
+from .ir import Imm
+
+SIMPLE = {"and": "and", "orr": "orr", "eor": "eor"}
+SIZES = {8: ("ldr", "str", "x"), 4: ("ldr", "str", "w"), 1: ("ldrb", "strb", "w")}
+
+
+def sized(reg, prefix):
+    return prefix + reg[1:]
+
+
+class FunctionEmitter:
+    def __init__(self, fn, alloc, uid):
+        self.fn, self.uid = fn, uid
+        self.loc, self.saved, self.nslots = alloc.loc, alloc.saved, alloc.nslots
+        self.lines = []
+        self.nlabels = 0
+        self.overflows = False
+        self.none_checks = set()
+
+    def o(self, text):
+        self.lines.append("    " + text)
+
+    def label(self):
+        self.nlabels += 1
+        return f"Lm{self.uid}_{self.nlabels}"
+
+    def overflow(self):
+        self.overflows = True
+        return f"Lovf{self.uid}"
+
+    def imm(self, reg, value):
+        if -0x10000 <= value <= 0xFFFF:
+            self.o(f"mov {reg}, #{value}")
+            return
+        op = "movz"
+        for shift in (0, 16, 32, 48):
+            chunk = (value >> shift) & 0xFFFF
+            if chunk:
+                self.o(f"{op} {reg}, #{chunk}, lsl #{shift}")
+                op = "movk"
+
+    def frame_mem(self, offset):
+        """Memory operand for the word `offset` bytes below the frame pointer."""
+        if offset <= 256:
+            return f"[x29, #-{offset}]"
+        self.o(f"sub x10, x29, #{offset & 0xFFF}")
+        if offset >> 12:
+            self.o(f"sub x10, x10, #{offset >> 12}, lsl #12")
+        return "[x10]"
+
+    def slot(self, where):
+        return self.frame_mem(8 * (len(self.saved) + where[1] + 1))
+
+    def src(self, v, scratch):
+        """Register holding v, reloading it from the stack if necessary."""
+        where = self.loc[v]
+        if isinstance(where, str):
+            return where
+        self.o(f"ldr {scratch}, {self.slot(where)}")
+        return scratch
+
+    def dst(self, v):
+        where = self.loc[v]
+        return where if isinstance(where, str) else "x16"
+
+    def done(self, v):
+        where = self.loc[v]
+        if not isinstance(where, str):
+            self.o(f"str x16, {self.slot(where)}")
+
+    def to_arg(self, v, reg):
+        if isinstance(v, Imm):
+            if v.op == "const":
+                self.imm(reg, v.value)
+            else:
+                self.o(f"adrp {reg}, {v.value}@PAGE")
+                self.o(f"add {reg}, {reg}, {v.value}@PAGEOFF")
+            return
+        where = self.loc[v]
+        if isinstance(where, str):
+            self.o(f"mov {reg}, {where}")
+        else:
+            self.o(f"ldr {reg}, {self.slot(where)}")
+
+    def from_result(self, v, reg):
+        where = self.loc.get(v)
+        if isinstance(where, str):
+            self.o(f"mov {where}, {reg}")
+        elif where is not None:
+            self.o(f"str {reg}, {self.slot(where)}")
+
+    def run(self):
+        fn = self.fn
+        self.lines += ["", "    .p2align 2"]
+        if fn.exported:
+            self.lines.append(f"    .globl {fn.symbol}")
+        self.lines.append(f"{fn.symbol}:" + ("" if fn.exported else f"    // {fn.name}"))
+        self.o("stp x29, x30, [sp, #-16]!")
+        self.o("mov x29, sp")
+        if fn.stack_mark:           # megabytes of stack that code called from here may use
+            self.o(f"sub x9, sp, #{fn.stack_mark >> 12}, lsl #12")
+            self.o("adrp x10, _rtg_stack_limit@PAGE")
+            self.o("str x9, [x10, _rtg_stack_limit@PAGEOFF]")
+        elif fn.stack_check:
+            self.o("adrp x9, _rtg_stack_limit@PAGE")
+            self.o("ldr x9, [x9, _rtg_stack_limit@PAGEOFF]")
+            self.o("cmp sp, x9")
+            self.o(f"b.lo Lstack{self.uid}")
+        frame = (8 * (len(self.saved) + self.nslots) + 15) & ~15
+        if 0 < frame <= 4095:
+            self.o(f"sub sp, sp, #{frame}")
+        elif frame:
+            self.imm("x9", frame)
+            self.o("sub sp, sp, x9")
+        for k, reg in enumerate(self.saved):
+            self.o(f"str {reg}, {self.frame_mem(8 * (k + 1))}")
+        for i, p in enumerate(fn.params):
+            self.from_result(p, f"x{i}")
+        for ins in fn.code:
+            self.ins(ins)
+        for k, reg in enumerate(self.saved):
+            self.o(f"ldr {reg}, {self.frame_mem(8 * (k + 1))}")
+        self.o("mov sp, x29")
+        self.o("ldp x29, x30, [sp], #16")
+        self.o("ret")
+        if self.overflows:
+            self.lines.append(f"Lovf{self.uid}:")
+            self.o("bl _rt_overflow")
+        if fn.stack_check and not fn.stack_mark:
+            self.lines.append(f"Lstack{self.uid}:")
+            self.o("bl _rt_stack_overflow")
+        for kind in sorted(self.none_checks):
+            self.lines.append(f"Lnone_{kind}{self.uid}:")
+            self.o(f"bl _rt_none_{kind}")
+        return self.lines
+
+    def ins(self, ins):
+        op, e, o = ins.op, ins.extra, self.o
+        s = ins.srcs
+        if op == "comment":
+            o("// " + e)
+        elif op == "label":
+            self.lines.append(e + ":")
+        elif op == "jmp":
+            o(f"b {e}")
+        elif op == "const":
+            self.imm(self.dst(ins.dst), e)
+            self.done(ins.dst)
+        elif op == "addr":
+            d = self.dst(ins.dst)
+            o(f"adrp {d}, {e}@PAGE")
+            o(f"add {d}, {d}, {e}@PAGEOFF")
+            self.done(ins.dst)
+        elif op == "mov":
+            to, frm = self.loc[ins.dst], self.loc[s[0]]
+            if to == frm:
+                pass
+            elif isinstance(to, str):
+                self.to_arg(s[0], to)
+            else:
+                o(f"str {self.src(s[0], 'x16')}, {self.slot(to)}")
+        elif op in ("add", "sub"):
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"{op}s {d}, {a}, {b}")
+            o(f"b.vs {self.overflow()}")
+            self.done(ins.dst)
+        elif op in ("addi", "subi"):
+            a, d = self.src(s[0], "x16"), self.dst(ins.dst)
+            o(f"{op[:3]}s {d}, {a}, #{e}")
+            o(f"b.vs {self.overflow()}")
+            self.done(ins.dst)
+        elif op == "mul":
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"smulh x9, {a}, {b}")
+            o(f"mul x10, {a}, {b}")
+            o("cmp x9, x10, asr #63")       # the high half must be the sign extension
+            o(f"b.ne {self.overflow()}")
+            o(f"mov {d}, x10")
+            self.done(ins.dst)
+        elif op == "lsl":
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"cmp {b}, #63")
+            o(f"b.hi {self.overflow()}")
+            o(f"lsl x9, {a}, {b}")
+            o(f"asr x10, x9, {b}")          # shifting back must give the input again
+            o(f"cmp x10, {a}")
+            o(f"b.ne {self.overflow()}")
+            o(f"mov {d}, x9")
+            self.done(ins.dst)
+        elif op == "asr":
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"cmp {b}, #0")
+            o(f"b.lt {self.overflow()}")    # negative shift count
+            o("mov x9, #63")
+            o(f"cmp {b}, x9")
+            o(f"csel x9, {b}, x9, ls")
+            o(f"asr {d}, {a}, x9")
+            self.done(ins.dst)
+        elif op in SIMPLE:
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"{SIMPLE[op]} {d}, {a}, {b}")
+            self.done(ins.dst)
+        elif op in ("andi", "asri"):
+            a, d = self.src(s[0], "x16"), self.dst(ins.dst)
+            o(f"{op[:3]} {d}, {a}, #{e}")
+            self.done(ins.dst)
+        elif op in ("floordiv", "mod"):
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            skip = self.label()
+            if e:   # the divisor may be -1, and -(smallest int) does not fit
+                usual = self.label()
+                o(f"cmn {b}, #1")
+                o(f"b.ne {usual}")
+                if op == "floordiv":
+                    o(f"negs x9, {a}")
+                    o(f"b.vs {self.overflow()}")
+                o("mov x10, #0")
+                o(f"b {skip}")
+                self.lines.append(usual + ":")
+            o(f"sdiv x9, {a}, {b}")
+            o(f"msub x10, x9, {b}, {a}")
+            o(f"cbz x10, {skip}")           # Python rounds towards -infinity: fix up
+            o(f"eor x8, x10, {b}")          # when the remainder and the divisor
+            o(f"tbz x8, #63, {skip}")       # have different signs
+            o("sub x9, x9, #1")
+            o(f"add x10, x10, {b}")
+            self.lines.append(skip + ":")
+            o(f"mov {d}, {'x9' if op == 'floordiv' else 'x10'}")
+            self.done(ins.dst)
+        elif op == "neg":
+            a, d = self.src(s[0], "x16"), self.dst(ins.dst)
+            o(f"negs {d}, {a}")
+            o(f"b.vs {self.overflow()}")
+            self.done(ins.dst)
+        elif op == "mvn":
+            a, d = self.src(s[0], "x16"), self.dst(ins.dst)
+            o(f"mvn {d}, {a}")
+            self.done(ins.dst)
+        elif op == "cset":
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"cmp {a}, {b}")
+            o(f"cset {d}, {e}")
+            self.done(ins.dst)
+        elif op == "cseti":
+            a, d = self.src(s[0], "x16"), self.dst(ins.dst)
+            o(f"cmp {a}, #{e[1]}")
+            o(f"cset {d}, {e[0]}")
+            self.done(ins.dst)
+        elif op == "br":
+            a, b = self.src(s[0], "x16"), self.src(s[1], "x17")
+            o(f"cmp {a}, {b}")
+            o(f"b.{e[0]} {e[1]}")
+        elif op == "bri":
+            a = self.src(s[0], "x16")
+            cond, value, target = e
+            if value == 0 and cond in ("eq", "ne"):
+                o(f"{'cbz' if cond == 'eq' else 'cbnz'} {a}, {target}")
+            else:
+                o(f"cmp {a}, #{value}")
+                o(f"b.{cond} {target}")
+        elif op == "call":
+            for i, v in enumerate(s):
+                self.to_arg(v, f"x{i}")
+            o(f"bl {e}")
+            if ins.dst is not None:
+                self.from_result(ins.dst, "x0")
+        elif op == "callr":
+            o(f"mov x9, {self.src(s[0], 'x9')}")
+            for i, v in enumerate(s[1:]):
+                self.to_arg(v, f"x{i}")
+            o("blr x9")
+            if ins.dst is not None:
+                self.from_result(ins.dst, "x0")
+        elif op in ("fadd", "fsub", "fmul", "fdiv"):
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"fmov d0, {a}")
+            o(f"fmov d1, {b}")
+            o(f"{op} d0, d0, d1")
+            o(f"fmov {d}, d0")
+            self.done(ins.dst)
+        elif op in ("fsqrt", "frint", "itof"):
+            a, d = self.src(s[0], "x16"), self.dst(ins.dst)
+            if op == "itof":
+                o(f"scvtf d0, {a}")
+            else:
+                o(f"fmov d0, {a}")
+                o(f"{'fsqrt' if op == 'fsqrt' else 'frint' + e} d0, d0")
+            o(f"fmov {d}, d0")
+            self.done(ins.dst)
+        elif op in ("fcset", "fbr"):
+            a, b = self.src(s[0], "x16"), self.src(s[1], "x17")
+            o(f"fmov d0, {a}")
+            o(f"fmov d1, {b}")
+            o("fcmp d0, d1")
+            if op == "fbr":
+                o(f"b.{e[0]} {e[1]}")
+            else:
+                o(f"cset {self.dst(ins.dst)}, {e}")
+                self.done(ins.dst)
+        elif op == "ccall":
+            symbol, nfloat, float_result = e
+            for i, v in enumerate(s[nfloat:]):
+                self.to_arg(v, f"x{i}")
+            for i, v in enumerate(s[:nfloat]):
+                o(f"fmov d{i}, {self.src(v, 'x16')}")
+            o(f"bl {symbol}")
+            if float_result:
+                o("fmov x0, d0")
+            if ins.dst is not None:
+                self.from_result(ins.dst, "x0")
+        elif op == "nonnull":
+            self.none_checks.add(e)
+            o(f"cbz {self.src(s[0], 'x16')}, Lnone_{e}{self.uid}")
+        elif op == "umul":
+            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"mul {d}, {a}, {b}")
+            self.done(ins.dst)
+        elif op == "tryenter":
+            rec = self.src(s[0], "x16")
+            o("mov x9, sp")
+            o(f"str x9, [{rec}]")
+            o(f"str x29, [{rec}, #8]")
+            o(f"adr x9, {e}")
+            o(f"str x9, [{rec}, #16]")
+        elif op == "unwind":
+            sp, fp, pc = self.src(s[0], "x9"), self.src(s[1], "x16"), self.src(s[2], "x17")
+            o(f"mov sp, {sp}")
+            o(f"mov x29, {fp}")
+            o(f"br {pc}")
+        elif op == "syscall":
+            for i, v in enumerate(s if e is not None else s[:-1]):
+                self.to_arg(v, f"x{i}")
+            if e is not None:
+                self.imm("x16", e)
+            else:
+                self.to_arg(s[-1], "x16")
+            o("svc #0x80")
+            o("csneg x0, x0, x0, cc")       # carry set means error: return -errno
+            self.from_result(ins.dst, "x0")
+        elif op == "ret":
+            self.to_arg(s[0], "x0")
+        elif op == "load":
+            base, d = self.src(s[0], "x16"), self.dst(ins.dst)
+            load, _, prefix = SIZES[e[1]]
+            o(f"{load} {sized(d, prefix)}, [{base}, #{e[0]}]")
+            self.done(ins.dst)
+        elif op == "store":
+            v, base = self.src(s[0], "x16"), self.src(s[1], "x17")
+            _, store, prefix = SIZES[e[1]]
+            o(f"{store} {sized(v, prefix)}, [{base}, #{e[0]}]")
+        elif op == "loadidx":
+            base, index, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
+            o(f"ldr {d}, [{base}, {index}, lsl #3]")
+            self.done(ins.dst)
+        elif op == "storeidx":
+            v, base, index = self.src(s[0], "x9"), self.src(s[1], "x16"), self.src(s[2], "x17")
+            o(f"str {v}, [{base}, {index}, lsl #3]")
+        elif op == "loadg":
+            d = self.dst(ins.dst)
+            o(f"adrp x9, {e}@PAGE")
+            o(f"ldr {d}, [x9, {e}@PAGEOFF]")
+            self.done(ins.dst)
+        elif op == "storeg":
+            v = self.src(s[0], "x16")
+            o(f"adrp x9, {e}@PAGE")
+            o(f"str {v}, [x9, {e}@PAGEOFF]")
+        elif op == "incref":
+            a, skip = self.src(s[0], "x16"), self.label()
+            o(f"cbz {a}, {skip}")           # None
+            o(f"ldr x9, [{a}]")
+            o(f"tbnz x9, #63, {skip}")      # negative count: immortal object
+            o("add x9, x9, #1")
+            o(f"str x9, [{a}]")
+            self.lines.append(skip + ":")
+        else:
+            raise AssertionError(f"no code generator for IR instruction '{op}'")
+
+
+def string_object(label, text):
+    """A string literal: an immortal heap-shaped object in read-only data."""
+    lines = ["    .p2align 3", f"{label}:    // {text!r}", f"    .quad -1, 0, {len(text)}"]
+    codes = [str(ord(c)) for c in text]
+    for i in range(0, len(codes), 16):
+        lines.append("    .long " + ", ".join(codes[i:i + 16]))
+    return lines
+
+
+def emit_program(filename, sections, strings, records, data, tail=()):
+    """sections: [(title, [(function, allocation)])], strings: {text: label},
+    records: [(label, comment, [words])] read-only tables (type descriptors,
+    class records), data: [(symbol, initial value)], tail: extra lines"""
+    lines = [f"// Generated by PAss from {filename}", "",
+             "    .section __TEXT,__text,regular,pure_instructions"]
+    uid = 0
+    for title, functions in sections:
+        if title and functions:
+            lines += ["", f"// ---- {title} ----"]
+        for fn, alloc in functions:
+            uid += 1
+            lines += FunctionEmitter(fn, alloc, uid).run()
+    if strings:
+        lines += ["", "    .section __TEXT,__const"]
+        for text, label in strings.items():
+            lines += string_object(label, text)
+    if records:
+        lines += ["", "    .section __DATA,__const", "    .p2align 3"]
+        for label, comment, words in records:
+            lines.append(f"{label}:    // {comment}")
+            lines.append("    .quad " + ", ".join(str(w) for w in words))
+    if data:
+        lines += ["", "    .section __DATA,__data", "    .p2align 3"]
+        lines += [f"{symbol}: .quad {value}" for symbol, value in data]
+    lines += tail
+    return "\n".join(lines) + "\n"

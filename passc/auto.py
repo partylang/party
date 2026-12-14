@@ -1,0 +1,166 @@
+"""Picking the functions of a program that a hybrid binary can compile.
+
+A hybrid binary runs its program on CPython. Some top-level functions can be
+swapped for PAss-compiled versions without the program noticing: those that
+only compute. This module finds them, by rules that err on the side of
+leaving a function to CPython:
+
+- no I/O, no global state: the function only uses its parameters, local
+  variables, a known set of built-ins, `math`, module constants, and other
+  functions that pass these rules
+- lists passed in are only read (the compiled function gets a copy)
+- no try/with (an error PAss raises where Python would not, such as integer
+  overflow, must leave the function so that the Python version can take over)
+- only ASCII string literals, and no `is` between values
+
+At run time a compiled function is used only when the arguments have exactly
+the types it was compiled for, and if it raises anything the Python function
+runs instead (see autorun.py).
+"""
+import ast
+
+ALLOWED = {"len", "range", "abs", "min", "max", "sum", "sorted", "reversed", "enumerate", "zip", "int", "str",
+           "float", "bool", "list", "dict", "any", "all", "map", "filter", "ord", "round", "repr"}
+READERS = {"len", "sum", "min", "max", "sorted", "enumerate", "zip", "any", "all", "reversed", "list", "map",
+           "filter"}
+READ_METHODS = {"index", "count", "copy"}
+SCALARS = ("int", "bool", "str", "float")
+FORBIDDEN = (ast.Try, ast.With, ast.Global, ast.Nonlocal, ast.Yield, ast.YieldFrom, ast.Await, ast.Import,
+             ast.ImportFrom, ast.ClassDef, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.Delete,
+             ast.NamedExpr, ast.Starred, ast.Set, ast.SetComp, ast.Match)
+
+
+def type_name(node):
+    """'int', 'list[str]' ... for an annotation, '' for none, None if PAss cannot pass it."""
+    if node is None:
+        return ""
+    if isinstance(node, ast.Name) and node.id in SCALARS:
+        return node.id
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "list" \
+            and isinstance(node.slice, ast.Name) and node.slice.id in SCALARS:
+        return f"list[{node.slice.id}]"
+    return None
+
+
+def problem(fn, functions, constants, has_math):
+    """Why this function must stay with CPython, or None. Also returns what it calls."""
+    a = fn.args
+    if fn.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or len(a.args) > 8:
+        return "its signature (decorators, *args, keyword-only or more than 8 parameters)", set()
+    if any(not isinstance(d, ast.Constant) for d in a.defaults):
+        return "a default value that is not a literal", set()
+    kinds = [type_name(p.annotation) for p in a.args]
+    if None in kinds or type_name(fn.returns) is None:
+        return "a parameter or result type that cannot cross into compiled code", set()
+    lists = {p.arg for p, kind in zip(a.args, kinds) if kind.startswith("list")}
+    local = {p.arg for p in a.args}
+    parent = {}
+    for node in ast.walk(fn):
+        for child in ast.iter_child_nodes(node):
+            parent[child] = node
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            local.add(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.Lambda)) and node is not fn:
+            local.update(p.arg for p in node.args.args)
+            if isinstance(node, ast.FunctionDef):
+                local.add(node.name)
+    calls = set()
+    for node in ast.walk(fn):
+        if isinstance(node, FORBIDDEN):
+            return f"a {type(node).__name__.lower()} statement or expression", set()
+        if isinstance(node, ast.Constant) and isinstance(node.value, (bytes, complex, type(...))):
+            return "a literal PAss does not have", set()
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and not node.value.isascii():
+            return "a string literal that is not ASCII", set()
+        if isinstance(node, ast.Compare) and any(isinstance(op, (ast.Is, ast.IsNot)) for op in node.ops):
+            sides = [node.left] + node.comparators
+            if not any(isinstance(x, ast.Constant) and x.value is None for x in sides):
+                return "`is` between two values", set()
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "math" \
+                and "math" not in local:
+            if not has_math:
+                return "the name 'math'", set()
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id not in local:
+            if node.id in functions:
+                calls.add(node.id)
+            elif node.id == "math" and has_math and isinstance(parent.get(node), ast.Attribute):
+                pass
+            elif node.id not in ALLOWED and node.id not in constants:
+                return f"the name '{node.id}'", set()
+        if isinstance(node, ast.Name) and node.id in lists:
+            if not isinstance(node.ctx, ast.Load):
+                return f"assigning to its list parameter '{node.id}'", set()
+            up = parent.get(node)
+            above = parent.get(up)
+            reading = (
+                (isinstance(up, ast.Subscript) and up.value is node and isinstance(up.ctx, ast.Load))
+                or (isinstance(up, ast.Call) and node in up.args and isinstance(up.func, ast.Name)
+                    and (up.func.id in READERS or up.func.id in functions))
+                or (isinstance(up, (ast.For, ast.comprehension)) and up.iter is node)
+                or isinstance(up, ast.Compare)
+                or (isinstance(up, ast.Attribute) and up.attr in READ_METHODS and isinstance(above, ast.Call)
+                    and above.func is up))
+            if not reading:
+                return f"a use of its list parameter '{node.id}' that could change or keep the list", set()
+    return None, calls
+
+
+def works(fn):
+    """Does a call do enough to be worth leaving the interpreter for?"""
+    return any(isinstance(n, (ast.For, ast.While, ast.ListComp, ast.DictComp, ast.GeneratorExp))
+               for n in ast.walk(fn))
+
+
+def plan(source):
+    """(source of a module holding the functions to compile, names worth calling
+    from Python, {name: why not} for the others), or None if there is nothing to do."""
+    tree = ast.parse(source)
+    functions = {st.name: st for st in tree.body if isinstance(st, ast.FunctionDef)}
+    has_math = any(isinstance(st, ast.Import) and [a.name for a in st.names] == ["math"] and not st.names[0].asname
+                   for st in tree.body)
+    stores = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            stores[node.id] = stores.get(node.id, 0) + 1
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            for name in node.names:
+                stores[name] = stores.get(name, 0) + 2
+    constants = {}
+    for st in tree.body:    # NAME = literal, assigned exactly once in the whole file
+        if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) \
+                and isinstance(st.value, ast.Constant) and type(st.value.value) in (int, float, str, bool):
+            name = st.targets[0].id
+            text = st.value.value
+            if stores.get(name) == 1 and name not in functions and not (isinstance(text, str) and not text.isascii()):
+                constants[name] = st
+    reasons, calls = {}, {}
+    for name, fn in functions.items():
+        why, called = problem(fn, functions, constants, has_math)
+        if why:
+            reasons[name] = why
+        else:
+            calls[name] = called
+    changed = True
+    while changed:      # a function that calls one left to CPython stays there too
+        changed = False
+        for name in list(calls):
+            blocked = [c for c in calls[name] if c not in calls]
+            if blocked:
+                reasons[name] = f"it calls {blocked[0]}(), which stays with CPython"
+                del calls[name]
+                changed = True
+    if not calls:
+        return None
+    busy = {name for name in calls if works(functions[name]) or name in calls[name]}
+    changed = True
+    while changed:      # ... and one that calls a busy function is worth compiling as well
+        changed = False
+        for name in calls:
+            if name not in busy and calls[name] & busy:
+                busy.add(name)
+                changed = True
+    parts = ["import math"] if has_math else []
+    parts += [ast.unparse(st) for st in constants.values()]
+    parts += [ast.unparse(functions[name]) for name in functions if name in calls]
+    return "\n\n".join(parts) + "\n", sorted(busy), reasons

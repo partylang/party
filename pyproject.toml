@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "passc"
+dynamic = ["version"]
+description = "PAss: compiles Python straight to ARM64 assembly"
+readme = "README.md"
+requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: MacOS",
+    "Topic :: Software Development :: Compilers",
+]
+
+[project.scripts]
+passc = "passc.cli:main"
+
+[tool.setuptools]
+packages = ["passc"]
+
+[tool.setuptools.package-data]
+passc = ["lib/*.py"]
+
+[tool.setuptools.dynamic]
+version = {attr = "passc.__version__"}

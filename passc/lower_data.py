@@ -1,0 +1,926 @@
+"""Lowering of strings and containers: tuples, lists, dicts, comprehensions,
+subscripts, methods of built-in types and built-in functions."""
+import ast
+import re
+
+from .typesys import (BOOL, FLOAT, INT, NONE, STR, CompileError, DictT, ListT, ObjT, TupleT, Var, accept, is_ref,
+                      maybe_ref, resolve, show, unify)
+from .vals import FIELDS, ITEMS, LEN, Val, target_names
+
+BIG = 2 ** 62
+# method -> (runtime function, number of str arguments, extra constant arguments, result type)
+STR_METHODS = {
+    "upper": ("str_case", 0, [1], STR), "lower": ("str_case", 0, [0], STR),
+    "strip": ("str_strip", 0, [1, 1], STR), "lstrip": ("str_strip", 0, [1, 0], STR),
+    "rstrip": ("str_strip", 0, [0, 1], STR),
+    "startswith": ("str_startswith", 1, [], BOOL), "endswith": ("str_endswith", 1, [], BOOL),
+    "find": ("str_find", 1, [0], INT), "count": ("str_count", 1, [], INT),
+    "replace": ("str_replace", 2, [], STR), "join": ("str_join", 0, [], STR),
+    "isdigit": ("str_is", 0, [0], BOOL), "isalpha": ("str_is", 0, [1], BOOL),
+    "isspace": ("str_is", 0, [2], BOOL), "isalnum": ("str_is", 0, [3], BOOL),
+}
+SPEC = re.compile(r"(?:(.)?([<>^]))?(0)?(\d+)?(?:\.(\d+))?([dsf])?")
+
+
+class DataMixin:
+    def take(self, v):
+        """Like own(), for a value whose caller will still release it."""
+        reg = self.own(v)
+        v.owned = False
+        return reg
+
+    def check_keys(self, t, node):
+        t = resolve(t)
+        ok = t in (INT, BOOL, STR) or isinstance(t, Var)
+        if isinstance(t, TupleT):
+            for e in t.elems:
+                self.check_keys(e, node)
+        elif not ok:
+            raise CompileError(f"{show(t)} cannot be a dict key (use int, bool, str or tuples of those)", node)
+
+    def check_sortable(self, t, node):
+        t = resolve(t)
+        if isinstance(t, (ListT, TupleT)):
+            for e in ([t.elem] if isinstance(t, ListT) else t.elems):
+                self.check_sortable(e, node)
+        elif t not in (INT, BOOL, STR, FLOAT):
+            raise CompileError(f"values of type {show(t)} cannot be ordered", node)
+
+    # ---- literals and comprehensions ------------------------------------
+
+    def expr_Tuple(self, n):
+        if any(isinstance(e, ast.Starred) for e in n.elts) or len(n.elts) > 60:
+            raise CompileError("this tuple is not supported", n)
+        vals = [self.expr(e) for e in n.elts]
+        types = [v.type for v in vals]
+        if any(resolve(t) is NONE for t in types):
+            raise CompileError("a tuple item has no value", n)
+        typ = TupleT(types)
+        mask = self.lazy(lambda: sum(1 << i for i, t in enumerate(types) if is_ref(t)))
+        rec = self.rt("record_new", self.const(len(vals)), mask, typ=typ)
+        for i, v in enumerate(vals):
+            self.emit("store", srcs=[self.own(v), rec], extra=(FIELDS + 8 * i, 8))
+        return Val(rec, typ, owned=True)
+
+    def expr_List(self, n):
+        elem = Var()
+        typ = ListT(elem)
+        count = len(n.elts)
+        lst = self.rt("list_new", self.const(count), self.kind(elem), typ=typ)
+        if count:
+            items = self.load(lst, ITEMS)
+            for i, e in enumerate(n.elts):
+                if isinstance(e, ast.Starred):
+                    raise CompileError("unpacking inside a list is not supported", e)
+                v = self.expr(e)
+                if resolve(v.type) is NONE or not accept(elem, v.type):
+                    raise CompileError(
+                        f"all items of a list must have the same type, not {show(elem)} and {show(v.type)}", e)
+                self.emit("storeidx", srcs=[self.own(v), items, self.const(i)])
+            self.emit("store", srcs=[self.const(count), lst], extra=(LEN, 8))
+        return Val(lst, typ, owned=True)
+
+    def expr_Dict(self, n):
+        typ = DictT(Var(), Var())
+        d = self.rt("dict_new", typ=typ)
+        for k, v in zip(n.keys, n.values):
+            if k is None:
+                raise CompileError("** inside a dict is not supported", n)
+            self.dict_store(d, typ, self.expr(k), self.expr(v), n)
+        return Val(d, typ, owned=True)
+
+    def dict_store(self, d, typ, key, val, node):
+        """d[key] = val. Takes over key and val."""
+        if resolve(val.type) is NONE or not accept(typ.key, key.type) or not accept(typ.val, val.type):
+            raise CompileError(f"cannot store {show(key.type)}: {show(val.type)} in {show(typ)}", node)
+        self.check_keys(typ.key, node)
+        flags = self.lazy(lambda: (1 if is_ref(typ.key) else 0) + (2 if is_ref(typ.val) else 0))
+        self.rt("dict_set", d, self.own(key), self.own(val), self.desc(typ.key), flags, typ=NONE)
+
+    def comprehension(self, n, item):
+        """Run item() once for every round of the comprehension's loops."""
+        saved = self.shadow([name for g in n.generators for name in target_names(g.target)])
+
+        def nest(i):
+            if i == len(n.generators):
+                item()
+                return
+            g = n.generators[i]
+
+            def body():
+                for cond in g.ifs:
+                    self.jump_if(cond, self.s.loops[-1][0], False)
+                nest(i + 1)
+
+            self.loop(g.target, g.iter, body, n)
+
+        nest(0)
+        self.unshadow(saved)
+
+    def expr_ListComp(self, n):
+        elem = Var()
+        typ = ListT(elem)
+        lst = self.rt("list_new", self.const(0), self.kind(elem), typ=typ)
+
+        def item():
+            v = self.expr(n.elt)
+            if resolve(v.type) is NONE or not accept(elem, v.type):
+                raise CompileError("all items of a list must have the same type", n)
+            self.rt("list_append", lst, self.own(v), self.kind(elem), typ=NONE)
+
+        self.comprehension(n, item)
+        return Val(lst, typ, owned=True)
+
+    expr_GeneratorExp = expr_ListComp   # generators are built in full, as lists
+
+    def expr_DictComp(self, n):
+        typ = DictT(Var(), Var())
+        d = self.rt("dict_new", typ=typ)
+        self.comprehension(n, lambda: self.dict_store(d, typ, self.expr(n.key), self.expr(n.value), n))
+        return Val(d, typ, owned=True)
+
+    # ---- subscripts -----------------------------------------------------
+
+    def element(self, base, index, node):
+        """Bounds-check base[index] for a list; returns (items pointer, index >= 0)."""
+        length = self.load(base.reg, LEN)
+        i = index.reg
+        if index.const is None or index.const < 0:
+            i, ok = self.new(INT), self.label()
+            self.emit("mov", i, [index.reg])
+            self.emit("bri", srcs=[i], extra=("ge", 0, ok))
+            self.emit("add", i, [i, length])
+            self.place(ok)
+        ok = self.label()
+        self.emit("br", srcs=[i, length], extra=("lo", ok))
+        self.throw_new("IndexError", "list index out of range", node)
+        self.place(ok)
+        return self.load(base.reg, ITEMS), i
+
+    def container(self, v, node, action):
+        t = self.known(v, node)
+        if not isinstance(t, (ListT, DictT, ObjT)):
+            hint = " (strings and tuples cannot be changed)" if t is STR or isinstance(t, TupleT) else ""
+            raise CompileError(f"cannot {action} {show(t)}{hint}", node)
+        if not isinstance(t, ObjT):
+            self.not_none(v)
+        return t
+
+    def expr_Subscript(self, n):
+        base = self.expr(n.value)
+        t = self.known(base, n.value)
+        if isinstance(n.slice, ast.Slice):
+            sl = n.slice
+            if sl.step is not None or not (t is STR or isinstance(t, ListT)):
+                raise CompileError(f"this slice of {show(t)} is not supported", n)
+            self.not_none(base)
+            lo = self.int_reg(sl.lower) if sl.lower is not None else self.const(0)
+            hi = self.int_reg(sl.upper) if sl.upper is not None else self.const(BIG)
+            reg = self.rt("str_slice" if t is STR else "list_slice", base.reg, lo, hi, typ=t)
+            self.release(base)
+            return Val(reg, t, owned=True)
+        if isinstance(t, ObjT):
+            return self.invoke(base, "__getitem__", [self.expr(n.slice)], n)
+        self.not_none(base)
+        index = self.expr(n.slice)
+        if isinstance(t, DictT):
+            if not accept(t.key, index.type):
+                raise CompileError(f"{show(t)} has no keys of type {show(index.type)}", n)
+            item = Val(self.rt("dict_get", base.reg, index.reg, self.desc(t.key), typ=t.val), t.val)
+            self.own(item)
+            item.owned = True
+            self.release(index)
+        elif isinstance(t, TupleT):
+            i = index.const
+            if i is None and t.elems and all(unify(t.elems[0], e) for e in t.elems[1:]):
+                # a computed index: fine when every item has the same type
+                count = self.const(len(t.elems))
+                at, ok = self.new(INT), self.label()
+                self.emit("mov", at, [self.numeric(index, n.slice).reg])
+                self.emit("bri", srcs=[at], extra=("ge", 0, ok))
+                self.emit("add", at, [at, count])
+                self.place(ok)
+                ok = self.label()
+                self.emit("br", srcs=[at, count], extra=("lo", ok))
+                self.throw_new("IndexError", "tuple index out of range", n)
+                self.place(ok)
+                slots = self.new(INT)
+                self.emit("addi", slots, [base.reg], FIELDS)
+                item = Val(self.new(t.elems[0]), t.elems[0])
+                self.emit("loadidx", item.reg, [slots, at])
+                self.own(item)
+                item.owned = True
+            elif i is None or not -len(t.elems) <= i < len(t.elems):
+                raise CompileError("a tuple whose items have different types needs a constant index "
+                                   "that is in range", n)
+            else:
+                item = self.field(base.reg, i % len(t.elems), t.elems[i])
+        elif t is STR:
+            self.numeric(index, n.slice)
+            item = Val(self.rt("str_index", base.reg, index.reg, typ=STR), STR, owned=True)
+        elif isinstance(t, ListT):
+            items, i = self.element(base, self.numeric(index, n.slice), n)
+            item = Val(self.new(t.elem), t.elem)
+            self.emit("loadidx", item.reg, [items, i])
+            self.own(item)
+            item.owned = True
+        else:
+            raise CompileError(f"{show(t)} cannot be indexed", n)
+        self.release(base)
+        return item
+
+    def store_item(self, t, items, i, new):
+        if maybe_ref(t.elem):
+            old = self.new(t.elem)
+            self.emit("loadidx", old, [items, i])
+            self.emit("storeidx", srcs=[new, items, i])
+            self.emit("decref", srcs=[old])
+        else:
+            self.emit("storeidx", srcs=[new, items, i])
+
+    def assign_subscript(self, target, val):
+        if isinstance(target.slice, ast.Slice):
+            raise CompileError("assigning to a slice is not supported", target)
+        base = self.expr(target.value)
+        t = self.container(base, target, "assign to an item of")
+        index = self.expr(target.slice)
+        if isinstance(t, ObjT):
+            self.release(self.invoke(base, "__setitem__", [index, val], target))
+            return
+        if isinstance(t, DictT):
+            self.dict_store(base.reg, t, index, val, target)
+        else:
+            if resolve(val.type) is NONE or not accept(t.elem, val.type):
+                raise CompileError(f"cannot put {show(val.type)} into {show(t)}", target)
+            items, i = self.element(base, self.numeric(index, target.slice), target)
+            self.store_item(t, items, i, self.own(val))
+        self.release(base)
+
+    def aug_subscript(self, n):
+        target, op = n.target, type(n.op)
+        base = self.expr(target.value)
+        t = self.container(base, target, "assign to an item of")
+        index = self.expr(target.slice)
+        value = self.expr(n.value)
+        if isinstance(t, DictT):
+            if not accept(t.key, index.type):
+                raise CompileError(f"{show(t)} has no keys of type {show(index.type)}", n)
+            old = Val(self.rt("dict_get", base.reg, index.reg, self.desc(t.key), typ=t.val), t.val)
+            self.dict_store(base.reg, t, index, self.binop(n, op, old, value), n)
+        elif isinstance(t, ListT):
+            items, i = self.element(base, self.numeric(index, target.slice), target)
+            old = Val(self.new(t.elem), t.elem)
+            self.emit("loadidx", old.reg, [items, i])
+            result = self.binop(n, op, old, value)
+            if not accept(t.elem, result.type):
+                raise CompileError(f"cannot put {show(result.type)} into {show(t)}", n)
+            self.store_item(t, items, i, self.own(result))
+        else:
+            raise CompileError("augmented assignment to an item of an object is not supported", n)
+        self.release(base)
+
+    def delete_item(self, target):
+        base = self.expr(target.value)
+        t = self.container(base, target, "delete an item of")
+        index = self.expr(target.slice)
+        if isinstance(t, DictT):
+            old = self.rt("dict_remove", base.reg, index.reg, self.desc(t.key), typ=t.val)
+            self.release(Val(old, t.val, owned=True))
+            self.release(index)
+        elif isinstance(t, ListT):
+            old = self.rt("list_pop", base.reg, self.numeric(index, target).reg, typ=t.elem)
+            self.release(Val(old, t.elem, owned=True))
+        else:
+            raise CompileError("deleting an item of an object is not supported", target)
+        self.release(base)
+
+    def unpack(self, target, val):
+        """a, b = val"""
+        t = self.known(val, target)
+        count = len(target.elts)
+        if any(isinstance(e, ast.Starred) for e in target.elts):
+            raise CompileError("starred assignment is not supported", target)
+        self.not_none(val)
+        if isinstance(t, TupleT):
+            if len(t.elems) != count:
+                raise CompileError(f"cannot unpack {len(t.elems)} values into {count} names", target)
+            for i, e in enumerate(target.elts):
+                self.assign(e, self.field(val.reg, i, t.elems[i]))
+        elif isinstance(t, ListT):
+            self.rt("unpack_check", val.reg, self.const(count), typ=NONE)
+            for i, e in enumerate(target.elts):
+                item = Val(self.new(t.elem), t.elem)
+                self.emit("loadidx", item.reg, [self.load(val.reg, ITEMS), self.const(i)])
+                self.own(item)
+                item.owned = True
+                self.assign(e, item)
+        else:
+            raise CompileError(f"cannot unpack {show(t)}", target)
+        self.release(val)
+
+    def contains(self, n, left, right):
+        """Register that is non-zero iff `left in right`."""
+        if isinstance(right, (ast.Tuple, ast.List, ast.Set)) and isinstance(left, (ast.Name, ast.Constant)):
+            # x in (a, b, c) is x == a or x == b or x == c
+            result, done = self.new(INT), self.label()
+            self.emit("const", result, extra=1)
+            for e in right.elts:
+                test = ast.copy_location(ast.Compare(left, [ast.Eq()], [e]), n)
+                self.jump_if(test, done, True)
+            self.emit("const", result, extra=0)
+            self.place(done)
+            return result
+        item = self.expr(left)
+        if isinstance(right, (ast.Tuple, ast.Set)):
+            right = ast.copy_location(ast.List(right.elts, ast.Load()), right)
+        box = self.expr(right)
+        t = self.known(box, right)
+        if isinstance(t, ObjT):
+            return self.invoke(box, "__contains__", [item], n).reg
+        self.not_none(box)
+        result = self.new(INT)
+        if t is STR and unify(item.type, STR):
+            self.emit("cseti", result, [self.rt("str_find", box.reg, item.reg, self.const(0))], ("ge", 0))
+        elif isinstance(t, ListT) and accept(t.elem, item.type):
+            found = self.rt("list_find", box.reg, item.reg, self.desc(t.elem))
+            self.emit("cseti", result, [found], ("ge", 0))
+        elif isinstance(t, DictT) and accept(t.key, item.type):
+            self.emit("mov", result, [self.rt("dict_lookup", box.reg, item.reg, self.desc(t.key))])
+        else:
+            raise CompileError(f"'in' is not supported between {show(item.type)} and {show(t)}", n)
+        self.release(item)
+        self.release(box)
+        return result
+
+    # ---- strings --------------------------------------------------------
+
+    def to_str(self, v, node, quoted=False):
+        """str(v), or repr(v) if quoted."""
+        t = resolve(v.type)
+        if t is STR and not quoted:     # str(None) is "None"
+            reg, skip = self.new(STR), self.label()
+            self.emit("mov", reg, [v.reg])
+            self.emit("bri", srcs=[reg], extra=("ne", 0, skip))
+            self.emit("addr", reg, extra=self.string("None"))
+            self.place(skip)
+            return Val(reg, STR, owned=v.owned)
+        if t is INT:
+            return Val(self.rt("str_from_int", v.reg, typ=STR), STR, owned=True)
+        if t is FLOAT:
+            return Val(self.rt("float_str", v.reg, typ=STR), STR, owned=True)
+        reg = self.rt("to_str", v.reg, self.desc(v.type), self.const(1 if quoted else 0), typ=STR)
+        self.release(v)
+        return Val(reg, STR, owned=True)
+
+    def plain(self, part):
+        return part.conversion == -1 and part.format_spec is None
+
+    def formatted(self, part):
+        """One {...} of an f-string, as a str."""
+        if part.conversion not in (-1, 114, 115):
+            raise CompileError("this f-string conversion is not supported", part)
+        v = self.expr(part.value)
+        t = resolve(v.type)
+        number = t in (INT, BOOL, FLOAT)
+        if part.format_spec is None:
+            return self.to_str(v, part, quoted=part.conversion == 114)
+        pieces = part.format_spec.values
+        spec = pieces[0].value if len(pieces) == 1 and isinstance(pieces[0], ast.Constant) else None
+        m = SPEC.fullmatch(spec) if spec is not None else None
+        fill, align, zero, width, places, kind = m.groups() if m else [None] * 6
+        fixed = kind == "f"     # f"{x:.2f}"; without a precision Python uses 6 places
+        if m is None or (kind == "d" and t not in (INT, BOOL)) or (fixed and not number) \
+                or (places is not None and not fixed) or (t is FLOAT and kind == "d"):
+            raise CompileError("this format spec is not supported (width, alignment, fill and .Nf are)", part)
+        if fixed:
+            reg = self.rt("float_fixed", self.as_float(v, part), self.const(int(places or 6)), typ=STR)
+            s = Val(reg, STR, owned=True)
+        else:
+            s = self.to_str(v, part, quoted=part.conversion == 114)
+        if not width:
+            return s
+        fill = fill or ("0" if zero else " ")
+        align = align or (">" if number or zero else "<")
+        reg = self.rt("str_pad", s.reg, self.const(int(width)), self.const(ord(align)), self.const(ord(fill)),
+                      typ=STR)
+        self.release(s)
+        return Val(reg, STR, owned=True)
+
+    def expr_JoinedStr(self, n):
+        acc = None
+        for part in n.values:
+            if isinstance(part, ast.Constant):
+                v = Val(self.str_lit(part.value, part), STR)
+            else:
+                v = self.formatted(part)
+            if acc is None:
+                acc = v
+            else:
+                reg = self.rt("str_concat", acc.reg, v.reg, typ=STR)
+                self.release(acc)
+                self.release(v)
+                acc = Val(reg, STR, owned=True)
+        return acc or Val(self.str_lit(""), STR)
+
+    # ---- methods of built-in types --------------------------------------
+
+    def method_call(self, n):
+        name = n.func.attr
+        recv = self.expr(n.func.value)
+        t = self.known(recv, n.func.value)
+        if isinstance(t, ObjT):
+            return self.object_method(recv, name, n)
+        family = "str" if t is STR else "list" if isinstance(t, ListT) else "dict" if isinstance(t, DictT) else ""
+        handler = getattr(self, f"m_{family}_{name}", None)
+        if handler is None and not (family == "str" and name in STR_METHODS):
+            raise CompileError(f"{show(t)} has no supported method '{name}'", n)
+        if n.keywords and (family, name) != ("list", "sort"):
+            raise CompileError("keyword arguments are not supported here", n)
+        self.not_none(recv, "attr")
+        args = [self.expr(a) for a in n.args]
+        result = handler(recv, t, args, n) if handler else self.str_method(recv, name, args, n)
+        for v in [recv] + args:
+            self.release(v)
+        return result
+
+    def arity(self, n, args, *counts):
+        if len(args) not in counts:
+            raise CompileError(f"{n.func.attr}() takes {' or '.join(str(c) for c in counts)} arguments", n)
+
+    def str_method(self, recv, name, args, n):
+        fn, count, extra, ret = STR_METHODS[name]
+        if name == "join":
+            self.arity(n, args, 1)
+            if not unify(args[0].type, ListT(STR)):
+                raise CompileError("join() needs a list of str", n)
+        else:
+            self.arity(n, args, count)
+            if not all(unify(a.type, STR) for a in args):
+                raise CompileError(f"{name}() needs str arguments", n)
+        regs = [recv.reg] + [a.reg for a in args] + [self.const(c) for c in extra]
+        return Val(self.rt(fn, *regs, typ=ret), ret, owned=ret is STR)
+
+    def m_str_split(self, recv, t, args, n):
+        self.arity(n, args, 0, 1)
+        if args and not unify(args[0].type, STR):
+            raise CompileError("split() needs a str separator", n)
+        typ = ListT(STR)
+        return Val(self.rt("str_split", recv.reg, args[0].reg if args else self.const(0), typ=typ), typ, owned=True)
+
+    def item_arg(self, t, v, n):
+        if resolve(v.type) is NONE or not accept(t.elem, v.type):
+            raise CompileError(f"{show(v.type)} does not fit in {show(t)}", n)
+        return v
+
+    def m_list_append(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        self.rt("list_append", recv.reg, self.take(self.item_arg(t, args[0], n)), self.kind(t.elem), typ=NONE)
+        return self.none_val()
+
+    def m_list_insert(self, recv, t, args, n):
+        self.arity(n, args, 2)
+        index = self.numeric(args[0], n).reg
+        self.rt("list_insert", recv.reg, index, self.take(self.item_arg(t, args[1], n)), self.kind(t.elem),
+                typ=NONE)
+        return self.none_val()
+
+    def m_list_pop(self, recv, t, args, n):
+        self.arity(n, args, 0, 1)
+        index = self.numeric(args[0], n).reg if args else self.const(-1)
+        return Val(self.rt("list_pop", recv.reg, index, typ=t.elem), t.elem, owned=True)
+
+    def m_list_remove(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        self.rt("list_remove", recv.reg, self.item_arg(t, args[0], n).reg, self.desc(t.elem), typ=NONE)
+        return self.none_val()
+
+    def m_list_index(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        return Val(self.rt("list_index", recv.reg, self.item_arg(t, args[0], n).reg, self.desc(t.elem)), INT)
+
+    def m_list_count(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        return Val(self.rt("list_count", recv.reg, self.item_arg(t, args[0], n).reg, self.desc(t.elem)), INT)
+
+    def m_list_reverse(self, recv, t, args, n):
+        self.arity(n, args, 0)
+        self.rt("list_reverse", recv.reg, typ=NONE)
+        return self.none_val()
+
+    def reverse_flag(self, n):
+        for kw in n.keywords:
+            if kw.arg != "reverse" or not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, bool)):
+                raise CompileError("only reverse=True or reverse=False is supported here", n)
+            return self.const(int(kw.value.value))
+        return self.const(0)
+
+    def m_list_sort(self, recv, t, args, n):
+        self.arity(n, args, 0)
+        if self.keyword(n, "key") is not None:
+            self.check_keywords(n, "key", "reverse")
+            fn = self.fn_arg(self.keyword(n, "key"))
+            me = Val(recv.reg, recv.type)
+            self.release(self.call_template(self.helper("sort_by", n), [me, fn, self.reverse_val(n)], n))
+            return self.none_val()
+        self.check_sortable(t.elem, n)
+        self.rt("list_sort", recv.reg, self.desc(t.elem), self.reverse_flag(n), typ=NONE)
+        return self.none_val()
+
+    def m_list_extend(self, recv, t, args, n):
+        self.arity(n, args, 1)
+        if not unify(t, args[0].type):
+            raise CompileError(f"cannot extend {show(t)} with {show(args[0].type)}", n)
+        self.rt("list_extend_list", recv.reg, args[0].reg, typ=NONE)
+        return self.none_val()
+
+    def m_list_clear(self, recv, t, args, n):
+        self.arity(n, args, 0)
+        self.rt("list_clear", recv.reg, typ=NONE)
+        return self.none_val()
+
+    def m_list_copy(self, recv, t, args, n):
+        self.arity(n, args, 0)
+        return Val(self.rt("list_slice", recv.reg, self.const(0), self.const(BIG), typ=t), t, owned=True)
+
+    def key_arg(self, t, v, n):
+        if not accept(t.key, v.type):
+            raise CompileError(f"{show(t)} has no keys of type {show(v.type)}", n)
+        return v.reg
+
+    def m_dict_get(self, recv, t, args, n):
+        self.arity(n, args, 1, 2)
+        if len(args) == 2 and not accept(t.val, args[1].type):
+            raise CompileError(f"the default must be {show(t.val)}, not {show(args[1].type)}", n)
+        if len(args) == 1 and is_ref(t.val) is False:
+            raise CompileError(f"get() without a default could give None instead of {show(t.val)}; "
+                               "pass a default", n)
+        entry = self.rt("dict_lookup", recv.reg, self.key_arg(t, args[0], n), self.desc(t.key))
+        result, found, done = self.new(t.val), self.label(), self.label()
+        spare = args[1].reg if len(args) == 2 and args[1].owned else None
+        self.emit("bri", srcs=[entry], extra=("ne", 0, found))
+        self.emit("mov", result, [self.take(args[1]) if len(args) == 2 else self.const(0)])
+        self.emit("jmp", extra=done)
+        self.place(found)
+        if spare is not None:   # the default was not needed
+            self.emit("decref", srcs=[spare])
+        self.emit("load", result, [entry], (16, 8))
+        self.emit("incref", srcs=[result])
+        self.place(done)
+        return Val(result, t.val, owned=True)
+
+    def m_dict_pop(self, recv, t, args, n):
+        self.arity(n, args, 1, 2)
+        key = self.key_arg(t, args[0], n)
+        result = self.new(t.val)
+        if len(args) == 2:
+            if not accept(t.val, args[1].type):
+                raise CompileError(f"the default must be {show(t.val)}, not {show(args[1].type)}", n)
+            found, done = self.label(), self.label()
+            spare = args[1].reg if args[1].owned else None
+            entry = self.rt("dict_lookup", recv.reg, key, self.desc(t.key))
+            self.emit("bri", srcs=[entry], extra=("ne", 0, found))
+            self.emit("mov", result, [self.take(args[1])])
+            self.emit("jmp", extra=done)
+            self.place(found)
+            if spare is not None:   # the default was not needed
+                self.emit("decref", srcs=[spare])
+        self.emit("mov", result, [self.rt("dict_remove", recv.reg, key, self.desc(t.key), typ=t.val)])
+        if len(args) == 2:
+            self.place(done)
+        return Val(result, t.val, owned=True)
+
+    def dict_view(self, recv, typ, what, n, args):
+        self.arity(n, args, 0)
+        return Val(self.rt("dict_list", recv.reg, self.const(what), typ=typ), typ, owned=True)
+
+    def m_dict_keys(self, recv, t, args, n):
+        return self.dict_view(recv, ListT(t.key), 0, n, args)
+
+    def m_dict_values(self, recv, t, args, n):
+        return self.dict_view(recv, ListT(t.val), 1, n, args)
+
+    def m_dict_items(self, recv, t, args, n):
+        return self.dict_view(recv, ListT(TupleT([t.key, t.val])), 2, n, args)
+
+    def m_dict_clear(self, recv, t, args, n):
+        self.arity(n, args, 0)
+        self.rt("dict_clear", recv.reg, typ=NONE)
+        return self.none_val()
+
+    # ---- built-in functions ---------------------------------------------
+
+    def args(self, n, *counts):
+        if n.keywords or len(n.args) not in counts:
+            raise CompileError(
+                f"{n.func.id}() takes {' or '.join(str(c) for c in counts)} positional arguments", n)
+        return [self.expr(a) for a in n.args]
+
+    def new_list(self, node):
+        """A new list holding the items of an iterable expression."""
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range" \
+                and "range" not in self.funcs and 1 <= len(node.args) <= 3 and not node.keywords:
+            regs = [self.int_reg(a) for a in node.args]
+            start, stop = (self.const(0), regs[0]) if len(regs) == 1 else regs[:2]
+            step = regs[2] if len(regs) == 3 else self.const(1)
+            typ = ListT(INT)
+            return Val(self.rt("list_range", start, stop, step, typ=typ), typ, owned=True)
+        v = self.expr(node)
+        if isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.List)):
+            return v
+        t = self.known(v, node)
+        if t is STR:
+            typ, reg = ListT(STR), self.rt("list_chars", v.reg)
+        elif isinstance(t, DictT):
+            typ, reg = ListT(t.key), self.rt("dict_list", v.reg, self.const(0))
+        elif isinstance(t, ListT):
+            typ, reg = t, self.rt("list_slice", v.reg, self.const(0), self.const(BIG))
+        else:
+            raise CompileError(f"cannot make a list from {show(t)}", node)
+        reg.type = typ
+        self.release(v)
+        return Val(reg, typ, owned=True)
+
+    def builtin_print(self, n):
+        self.printed = True     # a Python host has to flush its own output before calling in
+        opts = {"sep": " ", "end": "\n"}
+        target, flush = None, False
+        for kw in n.keywords:
+            if kw.arg == "file":
+                target = kw.value
+            elif kw.arg == "flush" and isinstance(kw.value, ast.Constant):
+                flush = bool(kw.value.value)
+            elif kw.arg not in opts or not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)):
+                raise CompileError("print() takes sep= and end= as string literals, file= and flush=", n)
+            else:
+                opts[kw.arg] = kw.value.value
+        pieces = []  # literal text is merged, so it is written in one go
+
+        def text(s):
+            if pieces and isinstance(pieces[-1], str):
+                pieces[-1] += s
+            elif s:
+                pieces.append(s)
+
+        for i, arg in enumerate(n.args):
+            if i:
+                text(opts["sep"])
+            for part in arg.values if isinstance(arg, ast.JoinedStr) else [arg]:
+                if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                    text(part.value)
+                else:
+                    pieces.append(part)
+        text(opts["end"])
+        # Python evaluates every argument before it prints anything.
+        vals = []
+        for p in pieces:
+            if isinstance(p, ast.FormattedValue):
+                p = self.expr(p.value) if self.plain(p) else self.formatted(p)
+            elif not isinstance(p, str):
+                p = self.expr(p)
+            vals.append(p)
+        if target is not None:      # collect the text, then hand it to the file's write()
+            self.rt("capture_begin", typ=NONE)
+        for v in vals:
+            if isinstance(v, str):
+                self.rt("print_str", self.str_lit(v, n), typ=NONE)
+                continue
+            t = resolve(v.type)
+            if t is INT:
+                self.rt("print_int", v.reg, typ=NONE)
+            elif t is STR:
+                self.rt("print_str", v.reg, typ=NONE)
+            else:
+                self.rt("print_val", v.reg, self.desc(v.type), self.const(0), typ=NONE)
+            self.release(v)
+        if target is not None:
+            text = Val(self.rt("capture_end", typ=STR), STR, owned=True)
+            self.release(self.invoke(self.expr(target), "write", [text], n))
+        if flush and target is None:
+            self.rt("flush", typ=NONE)
+        return self.none_val()
+
+    def builtin_open(self, n):
+        mod = self.find_module("_io", n)
+        if mod.state == "new":
+            self.lower_module(mod)
+        self.run_module(mod)
+        for kw in n.keywords:
+            if kw.arg not in ("mode", "encoding"):
+                raise CompileError(f"open() does not take {kw.arg}= yet", n)
+        return self.construct(mod.classes["TextFile"], n)
+
+    def builtin_iter(self, n):
+        return self.args(n, 1)[0]   # only used where a list will do: `return iter(self.items)`
+
+    def builtin_range(self, n):
+        raise CompileError("range() can be used in a for loop or as list(range(...))", n)
+
+    def builtin_enumerate(self, n):
+        raise CompileError("enumerate() can only be used directly in a for loop", n)
+
+    def builtin_len(self, n):
+        v = self.args(n, 1)[0]
+        t = self.known(v, n)
+        if isinstance(t, ObjT):
+            return self.invoke(v, "__len__", [], n)
+        if not is_ref(t):
+            raise CompileError(f"{show(t)} has no len()", n)
+        self.not_none(v)
+        reg = self.load(v.reg, LEN)
+        self.release(v)
+        return Val(reg, INT)
+
+    def builtin_str(self, n):
+        if not n.args:
+            return Val(self.str_lit(""), STR)
+        return self.to_str(self.args(n, 1)[0], n)
+
+    def builtin_repr(self, n):
+        return self.to_str(self.args(n, 1)[0], n, quoted=True)
+
+    def builtin_float(self, n):
+        v = self.args(n, 1)[0]
+        if self.known(v, n) is not STR:
+            return Val(self.as_float(v, n), FLOAT)
+        reg = self.rt("float_parse", v.reg, typ=FLOAT)
+        self.release(v)
+        return Val(reg, FLOAT)
+
+    def builtin_round(self, n):
+        v = self.args(n, 1, 2)
+        if len(v) == 2:
+            raise CompileError("round() to a number of decimals is not converted yet; "
+                               "f\"{x:.2f}\" gives the rounded text", n)
+        if self.known(v[0], n) is not FLOAT:
+            return Val(self.numeric(v[0], n).reg, INT)
+        nearest = self.new(FLOAT)
+        self.emit("frint", nearest, [v[0].reg], "n")    # ties go to the even neighbour, as in Python
+        return Val(self.rt("float_to_int", nearest), INT)
+
+    def builtin_int(self, n):
+        v = self.args(n, 1)[0]
+        if self.known(v, n) is FLOAT:
+            return Val(self.rt("float_to_int", v.reg), INT)
+        if self.known(v, n) is not STR:
+            return Val(self.numeric(v, n).reg, INT)
+        reg = self.rt("int_from_str", v.reg)
+        self.release(v)
+        return Val(reg, INT)
+
+    def builtin_bool(self, n):
+        reg = self.new(BOOL)
+        self.emit("cseti", reg, [self.truth(self.args(n, 1)[0], n)], ("ne", 0))
+        return Val(reg, BOOL)
+
+    def builtin_ord(self, n):
+        v = self.args(n, 1)[0]
+        if self.known(v, n) is not STR:
+            raise CompileError("ord() takes a str", n)
+        reg = self.rt("str_ord", v.reg)
+        self.release(v)
+        return Val(reg, INT)
+
+    def builtin_chr(self, n):
+        v = self.numeric(self.args(n, 1)[0], n)
+        return Val(self.rt("str_char", v.reg, typ=STR), STR, owned=True)
+
+    def builtin_input(self, n):
+        args = self.args(n, 0, 1)
+        if args and not unify(args[0].type, STR):
+            raise CompileError("input() takes a str prompt", n)
+        reg = self.rt("input_line", args[0].reg if args else self.str_lit(""), typ=STR)
+        for v in args:
+            self.release(v)
+        return Val(reg, STR, owned=True)
+
+    def builtin_abs(self, n):
+        v = self.args(n, 1)[0]
+        if resolve(v.type) is FLOAT:
+            reg = self.new(FLOAT)
+            self.emit("and", reg, [v.reg, self.const(2 ** 63 - 1)])  # clear the sign bit
+            return Val(reg, FLOAT)
+        self.numeric(v, n)
+        reg, skip = self.new(INT), self.label()
+        self.emit("mov", reg, [v.reg])
+        self.emit("bri", srcs=[reg], extra=("ge", 0, skip))
+        self.emit("neg", reg, [reg])
+        self.place(skip)
+        return Val(reg, INT)
+
+    def builtin_min(self, n, keep="le", sign=-1):
+        if len(n.args) == 1 and self.keyword(n, "key") is not None:
+            self.check_keywords(n, "key")
+            v = self.new_list(n.args[0])
+            fn = self.fn_arg(self.keyword(n, "key"))
+            return self.call_template(self.helper("min_by" if sign < 0 else "max_by", n), [v, fn], n)
+        if len(n.args) == 1 and not n.keywords:     # min(list)
+            v = self.new_list(n.args[0]) if isinstance(n.args[0], ast.GeneratorExp) else self.expr(n.args[0])
+            t = self.known(v, n)
+            if not isinstance(t, ListT):
+                raise CompileError(f"{n.func.id}() of {show(t)} is not supported", n)
+            self.check_sortable(t.elem, n)
+            item = Val(self.rt("list_best", v.reg, self.desc(t.elem), self.const(sign), typ=t.elem), t.elem)
+            self.own(item)
+            item.owned = True
+            self.release(v)
+            return item
+        if len(n.args) < 2 or n.keywords:
+            raise CompileError(f"{n.func.id}() needs a list or at least two ints", n)
+        vals = [self.expr(arg) for arg in n.args]
+        typ = self.known(vals[0], n)
+        if typ not in (INT, FLOAT) or any(self.known(v, n) is not typ for v in vals):
+            raise CompileError(f"{n.func.id}() of several values needs all ints or all floats", n)
+        best = self.new(typ)
+        for i, v in enumerate(vals):
+            skip = self.label()
+            if i:   # a later value only wins when it is strictly smaller (or larger)
+                self.branch(keep if typ is INT else {"le": "fls", "ge": "fge"}[keep], best, v.reg, skip)
+            self.emit("mov", best, [v.reg])
+            self.place(skip)
+        return Val(best, typ)
+
+    def builtin_max(self, n):
+        return self.builtin_min(n, "ge", 1)
+
+    def list_arg(self, n, elem=None):
+        """The single argument of sum(), any(), sorted() ... as a list."""
+        if len(n.args) != 1:
+            raise CompileError(f"{n.func.id}() takes one argument", n)
+        v = self.expr(n.args[0])
+        t = self.known(v, n)
+        if not isinstance(t, ListT) or (elem is not None and not unify(t.elem, elem)):
+            want = f"a list of {show(elem)}" if elem is not None else "a list"
+            raise CompileError(f"{n.func.id}() needs {want}, not {show(t)}", n)
+        return v, t
+
+    def builtin_sum(self, n):
+        if n.keywords:
+            raise CompileError("sum() takes no keyword arguments", n)
+        v, t = self.list_arg(n)
+        if resolve(t.elem) is FLOAT:
+            return self.prelude("sum_floats", [v], n)
+        self.numeric(Val(None, t.elem), n, "a list of ints or floats")
+        reg = self.rt("list_sum", v.reg)
+        self.release(v)
+        return Val(reg, INT)
+
+    def any_all(self, n, wanted, cond):
+        if n.keywords:
+            raise CompileError(f"{n.func.id}() takes no keyword arguments", n)
+        v, t = self.list_arg(n, BOOL)
+        result = self.new(BOOL)
+        found = self.rt("list_find", v.reg, self.const(wanted), self.desc(BOOL))
+        self.emit("cseti", result, [found], (cond, 0))
+        self.release(v)
+        return Val(result, BOOL)
+
+    def builtin_any(self, n):
+        return self.any_all(n, 1, "ge")
+
+    def builtin_all(self, n):
+        return self.any_all(n, 0, "lt")
+
+    def builtin_list(self, n):
+        if not n.args and not n.keywords:
+            typ = ListT(Var())
+            return Val(self.rt("list_new", self.const(0), self.const(1), typ=typ), typ, owned=True)
+        if len(n.args) != 1 or n.keywords:
+            raise CompileError("list() takes at most one argument", n)
+        return self.new_list(n.args[0])
+
+    def builtin_dict(self, n):
+        if n.args or n.keywords:
+            raise CompileError("dict() with arguments is not supported; use {...}", n)
+        typ = DictT(Var(), Var())
+        return Val(self.rt("dict_new", typ=typ), typ, owned=True)
+
+    def builtin_sorted(self, n):
+        if len(n.args) != 1:
+            raise CompileError("sorted() takes one argument", n)
+        if self.keyword(n, "key") is not None:
+            self.check_keywords(n, "key", "reverse")
+            v = self.new_list(n.args[0])
+            fn = self.fn_arg(self.keyword(n, "key"))
+            return self.call_template(self.helper("sorted_by", n), [v, fn, self.reverse_val(n)], n)
+        v = self.new_list(n.args[0])
+        self.check_sortable(v.type.elem, n)
+        self.rt("list_sort", v.reg, self.desc(v.type.elem), self.reverse_flag(n), typ=NONE)
+        return v
+
+    def builtin_reversed(self, n):
+        if len(n.args) != 1 or n.keywords:
+            raise CompileError("reversed() takes one argument", n)
+        v = self.new_list(n.args[0])
+        self.rt("list_reverse", v.reg, typ=NONE)
+        return v
+
+    def builtin_zip(self, n):
+        a, b = self.args(n, 2)
+        ta, tb = self.known(a, n), self.known(b, n)
+        if not isinstance(ta, ListT) or not isinstance(tb, ListT):
+            raise CompileError("zip() takes two lists", n)
+        typ = ListT(TupleT([ta.elem, tb.elem]))
+        reg = self.rt("list_zip", a.reg, b.reg, typ=typ)
+        self.release(a)
+        self.release(b)
+        return Val(reg, typ, owned=True)

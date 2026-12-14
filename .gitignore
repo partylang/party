@@ -1,0 +1,12 @@
+# Python and PAss caches (compiled libraries from passc.accel land in __pycache__ too)
+__pycache__/
+*.pyc
+
+# build output
+build/
+dist/
+*.egg-info/
+*.dylib
+*.s
+*.o
+*.db

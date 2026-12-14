@@ -1,7 +1,7 @@
 """Picking the functions of a program that a hybrid binary can compile.
 
 A hybrid binary runs its program on CPython. Some top-level functions can be
-swapped for PAss-compiled versions without the program noticing: those that
+swapped for PArty-compiled versions without the program noticing: those that
 only compute. This module finds them, by rules that err on the side of
 leaving a function to CPython:
 
@@ -9,7 +9,7 @@ leaving a function to CPython:
   variables, a known set of built-ins, `math`, module constants, and other
   functions that pass these rules
 - lists passed in are only read (the compiled function gets a copy)
-- no try/with (an error PAss raises where Python would not, such as integer
+- no try/with (an error PArty raises where Python would not, such as integer
   overflow, must leave the function so that the Python version can take over)
 - only ASCII string literals, and no `is` between values
 
@@ -31,7 +31,7 @@ FORBIDDEN = (ast.Try, ast.With, ast.Global, ast.Nonlocal, ast.Yield, ast.YieldFr
 
 
 def type_name(node):
-    """'int', 'list[str]' ... for an annotation, '' for none, None if PAss cannot pass it."""
+    """'int', 'list[str]' ... for an annotation, '' for none, None if PArty cannot pass it."""
     if node is None:
         return ""
     if isinstance(node, ast.Name) and node.id in SCALARS:
@@ -69,7 +69,7 @@ def problem(fn, functions, constants, has_math):
         if isinstance(node, FORBIDDEN):
             return f"a {type(node).__name__.lower()} statement or expression", set()
         if isinstance(node, ast.Constant) and isinstance(node.value, (bytes, complex, type(...))):
-            return "a literal PAss does not have", set()
+            return "a literal PArty does not have", set()
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and not node.value.isascii():
             return "a string literal that is not ASCII", set()
         if isinstance(node, ast.Compare) and any(isinstance(op, (ast.Is, ast.IsNot)) for op in node.ops):

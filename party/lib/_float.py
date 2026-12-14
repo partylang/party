@@ -35,7 +35,7 @@ def power(a: float, b: float) -> float:
     if a == 0.0 and b < 0.0:
         raise ZeroDivisionError("zero to a negative power")
     if a < 0.0 and b != _libm_floor(b) and b == b and b - b == 0.0:
-        raise ValueError("a negative number to a fractional power is a complex number, which PAss does not have")
+        raise ValueError("a negative number to a fractional power is a complex number, which PArty does not have")
     result = _libm_pow(a, b)
     if result - result != 0.0 and a - a == 0.0 and b - b == 0.0:   # infinite from finite inputs
         raise OverflowError("(34, 'Result too large')")

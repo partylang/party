@@ -47,7 +47,7 @@ class Template:
 
 class Module:
     """One source file: the program itself, a file it imports, or one of
-    PAss's own versions of a standard library module (passc/lib)."""
+    PArty's own versions of a standard library module (party/lib)."""
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main

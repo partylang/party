@@ -14,7 +14,7 @@ class TextFile:
         elif mode in ("x", "xt"):
             how = 3
         elif "b" in mode or "+" in mode:
-            raise ValueError("PAss only opens text files, for reading or for writing: mode '" + mode + "'")
+            raise ValueError("PArty only opens text files, for reading or for writing: mode '" + mode + "'")
         else:
             raise ValueError("invalid mode: '" + mode + "'")
         self.name = file

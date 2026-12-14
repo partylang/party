@@ -332,7 +332,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
 
     # ---- shared libraries -----------------------------------------------
     # With --shared the output is a library that a Python program loads
-    # (passc/accel.py). The host calls entry points, never the compiled
+    # (party/accel.py). The host calls entry points, never the compiled
     # functions themselves.
 
     def boundary(self, typ):
@@ -602,7 +602,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         return reg
 
     def prelude(self, name, vals, node):
-        """Call a helper written in Python, from passc/lib/_float.py."""
+        """Call a helper written in Python, from party/lib/_float.py."""
         mod = self.find_module("_float", node)
         if mod.state == "new":
             self.lower_module(mod)

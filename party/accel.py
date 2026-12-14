@@ -1,14 +1,14 @@
-"""Calling PAss-compiled code from ordinary Python.
+"""Calling PArty-compiled code from ordinary Python.
 
-Put the compute-heavy functions of a program in a file PAss can compile, and
+Put the compute-heavy functions of a program in a file PArty can compile, and
 call them from CPython, inside a Django view, a FastAPI endpoint or anything
 else:
 
-    from passc import accel
+    from party import accel
     fast = accel.load("fast.py")    # compiled on first use, then cached
     fast.fib(35)                    # runs the compiled code
 
-`load` compiles the file to a shared library (the same thing `passc --shared
+`load` compiles the file to a shared library (the same thing `party --shared
 fast.py` writes) and returns an object with one Python function per exported
 function. Every top-level function whose name does not start with `_` is
 exported if its parameters and result are of a type that can cross the
@@ -65,7 +65,7 @@ def assembly(source, path):
     for f in runtime:   # the few runtime functions the host calls directly
         f.exported = f.symbol in ("_rt_decref", "_rt_host_error_class", "_rt_host_error_clear")
     sections = [(title, [(f, allocate(f)) for f in fns])
-                for title, fns in (("", user), ("runtime library, compiled from passc/rt.py", runtime))]
+                for title, fns in (("", user), ("runtime library, compiled from party/rt.py", runtime))]
     data = [(low.global_sym(name, m), 0) for m in low.modules.values() for name in m.globals]
     data += [(flag, 0) for flag in low.flags]
     data += [("_rtg_" + name, value) for name, value in low.rt_globals.items()]
@@ -81,7 +81,7 @@ def assembly(source, path):
         "deps": {m.path: digest(m.path) for m in low.modules.values() if not m.native and m is not low.main},
     }
     text = json.dumps(manifest).encode("ascii") + b"\0"
-    tail = ["", "    .section __TEXT,__const", "    .globl _pass_manifest", "_pass_manifest:"]
+    tail = ["", "    .section __TEXT,__const", "    .globl _party_manifest", "_party_manifest:"]
     tail += ["    .byte " + ", ".join(str(b) for b in text[i:i + 32]) for i in range(0, len(text), 32)]
     tail += ["    .globl _rtg_host_err", "    .globl _rtg_live"]
     return arm64.emit_program(os.path.basename(path), sections, low.strings, records, data, tail), manifest
@@ -104,7 +104,7 @@ def digest(path):
 def build(path, out=None):
     """Compile a Python file to a shared library. Returns (library path, manifest)."""
     if (sys.platform, platform.machine()) != ("darwin", "arm64"):
-        raise AccelError("PAss only builds for arm64 macOS")
+        raise AccelError("PArty only builds for arm64 macOS")
     if shutil.which("cc") is None:
         raise AccelError("no assembler found; install Apple's command line tools with `xcode-select --install`")
     path = os.path.abspath(path)
@@ -128,7 +128,7 @@ def build(path, out=None):
         staged = os.path.join(tmp, "module.dylib")
         done = subprocess.run(["cc", "-dynamiclib", "-o", staged, asm_path], capture_output=True, text=True)
         if done.returncode:
-            raise AccelError("the assembler rejected the generated code; this is a bug in PAss\n" + done.stderr)
+            raise AccelError("the assembler rejected the generated code; this is a bug in PArty\n" + done.stderr)
         partial = f"{out}.{os.getpid()}.tmp"    # other processes may be loading the same file
         shutil.copyfile(staged, partial)
         os.replace(partial, out)
@@ -161,7 +161,7 @@ def cache_dir(path):
             return folder
     except OSError:
         pass
-    folder = os.path.join(tempfile.gettempdir(), "passc-cache")
+    folder = os.path.join(tempfile.gettempdir(), "party-cache")
     os.makedirs(folder, exist_ok=True)
     return folder
 
@@ -182,7 +182,7 @@ def load(path):
         raise AccelError(f"{path}: {e}") from None
     key = hashlib.sha256(fingerprint().encode() + source).hexdigest()[:16]
     stem = os.path.splitext(os.path.basename(path))[0]
-    lib_path = os.path.join(cache_dir(path), f"{stem}.pass-{key}.dylib")
+    lib_path = os.path.join(cache_dir(path), f"{stem}.party-{key}.dylib")
     if lib_path in _loaded:
         return _loaded[lib_path]
     fresh = False
@@ -201,7 +201,7 @@ def load(path):
 
 
 def load_library(lib_path):
-    """Load a library that `passc --shared` built."""
+    """Load a library that `party --shared` built."""
     lib_path = os.path.abspath(lib_path)
     if lib_path not in _loaded:
         _loaded[lib_path] = CompiledModule(lib_path)
@@ -317,14 +317,14 @@ class CompiledModule:
     """The functions of one compiled file. Use `load` to get one."""
 
     def __init__(self, lib_path):
-        # PyDLL keeps the interpreter lock during calls: the PAss runtime is
+        # PyDLL keeps the interpreter lock during calls: the PArty runtime is
         # not thread-safe, so only one thread may be inside it at a time.
         try:
             lib = self._lib = ctypes.PyDLL(lib_path)
-            start = ctypes.addressof(ctypes.c_char.in_dll(lib, "pass_manifest"))
+            start = ctypes.addressof(ctypes.c_char.in_dll(lib, "party_manifest"))
             manifest = json.loads(ctypes.string_at(start))
         except (OSError, ValueError) as e:
-            raise AccelError(f"{lib_path} is not a library built by passc --shared: {e}") from None
+            raise AccelError(f"{lib_path} is not a library built by party --shared: {e}") from None
         self.__name__ = manifest["module"]
         self.__file__ = lib_path
         self._manifest = manifest
@@ -346,7 +346,7 @@ class CompiledModule:
         self.__all__ = sorted(manifest["functions"])    # what can be called from Python
 
     def __repr__(self):
-        return f"<PAss-compiled module {self.__name__!r} from {self.__file__!r}>"
+        return f"<PArty-compiled module {self.__name__!r} from {self.__file__!r}>"
 
     def __getattr__(self, name):    # only reached for names that are not there
         skipped = self.__dict__.get("_manifest", {}).get("skipped", {})
@@ -450,7 +450,7 @@ class CompiledModule:
 
         call.__name__ = call.__qualname__ = name
         annotated = ", ".join(f"{p}: {t}" for p, t in zip(params, spec["types"]))
-        call.__doc__ = f"{name}({annotated}) -> {spec['ret']}\n\nCompiled by PAss from {self.__name__}.py."
+        call.__doc__ = f"{name}({annotated}) -> {spec['ret']}\n\nCompiled by PArty from {self.__name__}.py."
         return call
 
 

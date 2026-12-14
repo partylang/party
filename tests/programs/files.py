@@ -38,7 +38,7 @@ def first_word(path):
     return ""
 
 
-base = os.path.join(os.environ.get("TMPDIR", "/tmp"), "pass_files_test_" + str(os.getpid()))
+base = os.path.join(os.environ.get("TMPDIR", "/tmp"), "party_files_test_" + str(os.getpid()))
 os.mkdir(base)
 notes = os.path.join(base, "notes.txt")
 

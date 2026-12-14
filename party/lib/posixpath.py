@@ -1,4 +1,4 @@
-"""os.path, as far as PAss has it."""
+"""os.path, as far as PArty has it."""
 sep = "/"
 
 

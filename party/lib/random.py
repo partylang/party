@@ -1,4 +1,4 @@
-"""random, as far as PAss has it.
+"""random, as far as PArty has it.
 
 This is the same Mersenne Twister, seeded and sampled the same way, as in
 CPython, so a seeded program draws the same numbers under both.
@@ -80,7 +80,7 @@ def getrandbits(k):
     if k < 0:
         raise ValueError("number of bits must be non-negative")
     if k > 63:
-        raise OverflowError("PAss integers have 64 bits; ask for at most 63 random bits")
+        raise OverflowError("PArty integers have 64 bits; ask for at most 63 random bits")
     if k == 0:
         return 0
     if k <= 32:

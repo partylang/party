@@ -1,6 +1,6 @@
-"""A small shop service: FastAPI, a SQLite database, and analytics compiled by PAss.
+"""A small shop service: FastAPI, a SQLite database, and analytics compiled by PArty.
 
-    passc --hybrid service.py -o shop     # build a binary (from a virtual environment with fastapi and passc)
+    party --hybrid service.py -o shop     # build a binary (from a virtual environment with fastapi and party)
     ./shop serve                          # serve on http://127.0.0.1:8770
     ./shop                                # run the built-in walk-through and print the results
 
@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 import analytics as python_analytics
-from passc import accel
+from party import accel
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 compiled_analytics = accel.load(os.path.join(HERE, "analytics.py"))
@@ -126,7 +126,7 @@ def stats():
 @app.get("/customers/{name}/report")
 def report(name: str, budget: int = 60000, engine: str = "compiled"):
     """Analytics over a customer's order history. engine=compiled runs the
-    PAss-compiled functions, engine=python the same file under CPython."""
+    PArty-compiled functions, engine=python the same file under CPython."""
     if engine not in ("compiled", "python"):
         raise HTTPException(status_code=422, detail="engine must be compiled or python")
     lib = compiled_analytics if engine == "compiled" else python_analytics

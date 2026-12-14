@@ -1,4 +1,4 @@
-"""Imports: PAss's own standard library modules, and a module of the user's."""
+"""Imports: PArty's own standard library modules, and a module of the user's."""
 import math
 import os
 import os.path
@@ -62,8 +62,8 @@ print(os.path.join("usr", "lib"), os.path.join("/usr/", "lib"), os.path.join("a"
 print(os.path.basename("/tmp/report.final.txt"), basename("plain"), os.path.dirname("/tmp/x/y.py"), os.path.dirname("y.py") + "|")
 print(os.path.split("/a/b/c.txt"), os.path.split("/"), os.path.split("name"), splitext("a/b.tar.gz"), splitext(".bashrc"))
 print(os.path.splitext("noext"), os.path.exists("/usr/bin"), os.path.exists("/no/such/path"), os.path.isabs("/x"), os.sep)
-print(os.getcwd() == os.environ["PWD"], os.getenv("HOME") == os.environ["HOME"], os.getenv("PASS_NO_SUCH_VARIABLE"))
-print(os.getenv("PASS_NO_SUCH_VARIABLE", "fallback"), "PATH" in os.environ, os.getpid() > 0, os.name, len(os.linesep))
+print(os.getcwd() == os.environ["PWD"], os.getenv("HOME") == os.environ["HOME"], os.getenv("PARTY_NO_SUCH_VARIABLE"))
+print(os.getenv("PARTY_NO_SUCH_VARIABLE", "fallback"), "PATH" in os.environ, os.getpid() > 0, os.name, len(os.linesep))
 
 # sys and time
 print(len(sys.argv), sys.maxsize, sys.platform)

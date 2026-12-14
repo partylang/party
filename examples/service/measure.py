@@ -1,11 +1,11 @@
 """Speed measurements for the shop service, over real HTTP.
 
-    python measure.py              # from a virtual environment with fastapi, uvicorn, httpx and passc
+    python measure.py              # from a virtual environment with fastapi, uvicorn, httpx and party
 
 It starts the service twice, once as `python service.py serve` and once as the
-binary built by `passc --hybrid`, fills each with the same 1200 orders, and
+binary built by `party --hybrid`, fills each with the same 1200 orders, and
 times every endpoint. The report endpoint is timed with its analytics in
-Python and compiled by PAss.
+Python and compiled by PArty.
 """
 import concurrent.futures
 import http.client
@@ -91,7 +91,7 @@ def measure(label, command, tmp):
         line("GET /stats (group by over 1200 orders)", timed(conn, "GET", "/stats", 300))
         results["python"] = line("GET report, analytics in Python",
                                  timed(conn, "GET", "/customers/grace/report?engine=python", 20))
-        results["compiled"] = line("GET report, analytics compiled by PAss",
+        results["compiled"] = line("GET report, analytics compiled by PArty",
                                    timed(conn, "GET", "/customers/grace/report?engine=compiled", 200))
         results["python x8"] = together("/customers/grace/report?engine=python", 8, 3)
         results["compiled x8"] = together("/customers/grace/report?engine=compiled", 8, 40)
@@ -111,12 +111,12 @@ def main():
     service = os.path.join(HERE, "service.py")
     with tempfile.TemporaryDirectory() as tmp:
         binary = os.path.join(tmp, "shop")
-        build = subprocess.run([sys.executable, "-m", "passc", "--hybrid", service, "-o", binary],
+        build = subprocess.run([sys.executable, "-m", "party", "--hybrid", service, "-o", binary],
                                capture_output=True, text=True)
         if build.returncode:
             raise SystemExit("could not build the binary:\n" + build.stderr)
         plain = measure("python service.py", [sys.executable, service], tmp)
-        built = measure("binary from passc --hybrid", [binary], tmp)
+        built = measure("binary from party --hybrid", [binary], tmp)
     print("\nsummary")
     print(f"  report endpoint, Python analytics:   {built['python']:.1f} ms")
     print(f"  report endpoint, compiled analytics: {built['compiled']:.1f} ms "

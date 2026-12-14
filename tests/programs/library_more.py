@@ -1,4 +1,4 @@
-"""More of PAss's own standard library modules: bisect, heapq, keyword."""
+"""More of PArty's own standard library modules: bisect, heapq, keyword."""
 import bisect
 import heapq
 import keyword

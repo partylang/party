@@ -1,4 +1,4 @@
-"""Everything here is outside what PAss compiles; --hybrid must still run it."""
+"""Everything here is outside what PArty compiles; --hybrid must still run it."""
 import functools
 import itertools
 import json

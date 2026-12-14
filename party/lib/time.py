@@ -1,4 +1,4 @@
-"""time, as far as PAss has it."""
+"""time, as far as PArty has it."""
 
 
 def time() -> float:

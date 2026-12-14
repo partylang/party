@@ -16,7 +16,7 @@ class Item(BaseModel):
 
 @app.get("/")
 async def root():
-    return {"message": "hello from a PAss binary"}
+    return {"message": "hello from a PArty binary"}
 
 
 @app.post("/items/{item_id}")

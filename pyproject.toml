@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "passc"
+name = "partylang"
 dynamic = ["version"]
-description = "PAss: compiles Python straight to ARM64 assembly"
+description = "PArty: compiles Python straight to ARM64 assembly"
 readme = "README.md"
 requires-python = ">=3.9"
 classifiers = [
@@ -15,13 +15,13 @@ classifiers = [
 ]
 
 [project.scripts]
-passc = "passc.cli:main"
+party = "party.cli:main"
 
 [tool.setuptools]
-packages = ["passc"]
+packages = ["party"]
 
 [tool.setuptools.package-data]
-passc = ["lib/*.py"]
+party = ["lib/*.py"]
 
 [tool.setuptools.dynamic]
-version = {attr = "passc.__version__"}
+version = {attr = "party.__version__"}

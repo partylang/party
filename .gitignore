@@ -1,4 +1,4 @@
-# Python and PAss caches (compiled libraries from passc.accel land in __pycache__ too)
+# Python and PArty caches (compiled libraries from party.accel land in __pycache__ too)
 __pycache__/
 *.pyc
 

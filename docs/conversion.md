@@ -1,8 +1,8 @@
-# Converting Python to PAss: status
+# Converting Python to PArty: status
 
 Last updated: 2026-12-14
 
-This file tracks how much of Python runs as PAss-compiled assembly, what runs
+This file tracks how much of Python runs as PArty-compiled assembly, what runs
 some other way, and what comes next. The numbers come from
 `python3 tests/conformance.py`; rerun it and update this file whenever the
 compiler or the library changes.
@@ -13,14 +13,14 @@ compiler or the library changes.
 |---|---|---|
 | Statement kinds compiled | 21 of 28 | 28 |
 | Expression kinds compiled | 18 of 29 | 29 |
-| Standard library modules with a PAss version | 10 of 192, most partial | 192 |
+| Standard library modules with a PArty version | 10 of 192, most partial | 192 |
 | Value types | `int float bool str list dict tuple None` and class instances | adds `bytes set complex` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
 | Tests passing (`python3 tests/run.py`) | 42 of 42 | all |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 185 of 185 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (float n-body: 11.4x) | |
 
-Syntax handled is not the whole story. PAss still fixes one type per variable
+Syntax handled is not the whole story. PArty still fixes one type per variable
 (an int variable cannot later hold a float) and has no big integers, and most
 real library code needs those.
 
@@ -28,11 +28,11 @@ real library code needs those.
 
 | Way | What it is | State |
 |---|---|---|
-| Compiled (`passc app.py`) | The whole program becomes assembly. No interpreter, no C. | Works for the subset in the README |
-| Hybrid (`passc --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`examples/web/`, `examples/service/`) |
-| Accelerator (`passc --shared`, `passc.accel`) | Functions compiled by PAss, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str` and lists of those. Exceptions arrive as Python exceptions |
+| Compiled (`party app.py`) | The whole program becomes assembly. No interpreter, no C. | Works for the subset in the README |
+| Hybrid (`party --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`examples/web/`, `examples/service/`) |
+| Accelerator (`party --shared`, `party.accel`) | Functions compiled by PArty, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str` and lists of those. Exceptions arrive as Python exceptions |
 
-The three are joined for the main file of a program: `passc --hybrid` compiles
+The three are joined for the main file of a program: `party --hybrid` compiles
 its computing functions without the program being changed. Measured on a
 script with a prime counter and a recursive Fibonacci: 374 ms under `python`,
 26 ms in the hybrid binary, same output. Still to do: the same for the modules
@@ -49,12 +49,12 @@ a program imports, and for methods.
 | A web service (FastAPI, Django, Flask ...) | No: needs sockets and the frameworks | Yes: `examples/service/`, `examples/web/` | Yes: the service's hot functions |
 | A database (SQLite, and any driver installed for CPython) | No: needs `sqlite3` or sockets | Yes: `examples/service/` uses SQLite | Pass query results in as lists of numbers or strings |
 | JSON, regular expressions, dates, HTTP clients | No | Yes | |
-| Anything with third-party packages | No | Yes, if installed where `passc` runs | |
+| Anything with third-party packages | No | Yes, if installed where `party` runs | |
 
 The full service in `examples/service/` shows the three working together: a
-FastAPI app with a SQLite database, built into one binary with `passc
---hybrid`, whose analytics (`analytics.py`) are compiled by PAss and called
-through `passc.accel`. Measured on a report over 400 orders: 307 ms with the
+FastAPI app with a SQLite database, built into one binary with `party
+--hybrid`, whose analytics (`analytics.py`) are compiled by PArty and called
+through `party.accel`. Measured on a report over 400 orders: 307 ms with the
 analytics in Python, 23 ms compiled, same result. The web framework and the
 database driver in that binary run on CPython; only `analytics.py` is
 compiled.
@@ -65,7 +65,7 @@ compiled.
 the hybrid binary, fills each with the same 1200 orders over HTTP, and times
 every endpoint (one client, one connection; median of 200 to 1200 requests):
 
-| Endpoint | `python service.py` | Binary from `passc --hybrid` |
+| Endpoint | `python service.py` | Binary from `party --hybrid` |
 |---|---|---|
 | `POST /orders` (insert into SQLite) | 0.53 ms | 0.53 ms |
 | `GET /health` | 0.31 ms | 0.31 ms |
@@ -73,7 +73,7 @@ every endpoint (one client, one connection; median of 200 to 1200 requests):
 | `GET /customers/ada/orders` | 0.35 ms | 0.34 ms |
 | `GET /stats` (group by over 1200 orders) | 0.43 ms | 0.43 ms |
 | Report, analytics in Python | 309.3 ms | 309.1 ms |
-| Report, analytics compiled by PAss | 22.5 ms | 21.0 ms |
+| Report, analytics compiled by PArty | 22.5 ms | 21.0 ms |
 | Report with 8 clients at once, Python analytics | 3.2 per second | 3.2 per second |
 | Report with 8 clients at once, compiled analytics | 37.7 per second | 38.3 per second |
 | Memory in use at the end | 68 MB | 64 MB |
@@ -94,7 +94,7 @@ inheritance, `super()` and special methods; exceptions with `try` / `except` /
 `else` / `finally`; `with`; text files; `lambda`, nested defs and functions as
 values (one particular function per variable); `key=` functions, `map`,
 `filter`; `import` of the user's own files and
-of PAss's library modules.
+of PArty's library modules.
 
 Not converted, roughly in the order they block library code:
 
@@ -111,7 +111,7 @@ Not converted, roughly in the order they block library code:
 
 ## Standard library
 
-Modules live in `passc/lib/`, written in the Python that PAss compiles.
+Modules live in `party/lib/`, written in the Python that PArty compiles.
 Everything listed is tested against CPython in `tests/programs/`.
 
 | Module | Converted | Missing |
@@ -160,16 +160,17 @@ Accelerator limits, measured or known:
 
 ## Log
 
-- **2026-12-14** PAss started: ints, strings, control flow and functions, compiled straight from the syntax tree.
-- **2026-12-14** Rebuilt on an IR with register allocation, a heap with reference counting, and a runtime written in PAss's own Python. Strings and lists.
+- **2026-12-14** PArty started: ints, strings, control flow and functions, compiled straight from the syntax tree.
+- **2026-12-14** Rebuilt on an IR with register allocation, a heap with reference counting, and a runtime written in PArty's own Python. Strings and lists.
 - **2026-12-14** Dicts, tuples, `None`, comprehensions, classes with inheritance, exceptions, 27 string and list methods. Benchmark suite: 7.8x geometric mean over CPython 3.15.
-- **2026-12-14** Installable as `passc`. `import`, and the first library modules: `math`, `os`, `os.path`, `random`, `string`, `sys`, `time`.
-- **2026-12-14** `--hybrid`: Django and FastAPI apps run from PAss-built binaries, on CPython. Accelerator work started.
+- **2026-12-14** Installable as `party`. `import`, and the first library modules: `math`, `os`, `os.path`, `random`, `string`, `sys`, `time`.
+- **2026-12-14** `--hybrid`: Django and FastAPI apps run from PArty-built binaries, on CPython. Accelerator work started.
 - **2026-12-14** `bisect`, `heapq`, `keyword`. Library at 10 of 192 modules.
-- **2026-12-14** Accelerator merged: `passc --shared` and `passc.accel.load()`. Compiled functions run inside Django and FastAPI at about 22x for a compute-heavy view.
+- **2026-12-14** Accelerator merged: `party --shared` and `party.accel.load()`. Compiled functions run inside Django and FastAPI at about 22x for a compute-heavy view.
 - **2026-12-14** Floats: arithmetic, comparison, conversion, printing and `.Nf` formatting with CPython's exact digits (through the system C library); float functions in `math`, `time` and `random`. Float n-body benchmark: 11.4x.
 - **2026-12-14** Files and `with`: `open()` for text files, context managers, `print(file=)`, and the file functions of `os` and `os.path`.
 - **2026-12-14** Functions as values: `lambda`, nested defs that use outer variables, functions passed and returned, `sorted` / `min` / `max` with `key=`, `map`, `filter`, built-ins such as `len` and `str.lower` passed around.
-- **2026-12-14** `examples/service/`: a FastAPI service with a SQLite database, built as a hybrid binary, with its analytics compiled by PAss (report endpoint 307 ms in Python, 23 ms compiled).
+- **2026-12-14** `examples/service/`: a FastAPI service with a SQLite database, built as a hybrid binary, with its analytics compiled by PArty (report endpoint 307 ms in Python, 23 ms compiled).
 - **2026-12-14** Too deep a recursion raises a catchable `RecursionError` instead of crashing, in programs and in compiled functions called from Python, at no measurable cost. `split()` and `strip()` know all of Unicode's whitespace.
 - **2026-12-14** Hybrid binaries compile the computing functions of the main file automatically, guarded by argument types, with the Python function as fallback (374 ms to 26 ms on a test script). Floats cross the accelerator boundary. The shop service measured over HTTP: database endpoints 0.3 to 0.5 ms in both forms, report endpoint 309 ms in Python and 21 ms compiled.
+- **2026-12-14** Renamed from PAss to PArty: the command is `party`, the package `party`, the repository `partylang/party`.

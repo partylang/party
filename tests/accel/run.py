@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for passc.accel: every call is made twice, to the PAss-compiled
+"""Tests for party.accel: every call is made twice, to the PArty-compiled
 function and to the same function run by CPython, and must give the same
 result or raise the same kind of exception. The host process must survive.
 
@@ -13,7 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, ROOT)
-from passc import accel  # noqa: E402
+from party import accel  # noqa: E402
 
 failures = checks = 0
 
@@ -111,7 +111,7 @@ try:
     check(False, "checked(0) should raise")
 except RuntimeError as e:   # no built-in base: arrives as a RuntimeError subclass
     check(type(e) is c.Oops and str(e) == "zero", "Oops", repr(e))
-got = outcome(c.overflow, [10 ** 6], {})    # PAss ints are 64-bit; CPython's are not
+got = outcome(c.overflow, [10 ** 6], {})    # PArty ints are 64-bit; CPython's are not
 check(got[0] == "raised" and got[1][0] == "OverflowError", "overflow raises OverflowError", str(got))
 check(c.overflow(1000) == 10 ** 12, "overflow(1000)")
 check(not hasattr(c, "_helper"), "names starting with _ are not exported")
@@ -212,7 +212,7 @@ for i in range(3):
 print("host done")
 """
 outputs = []
-for setup in (f"from passc import accel\nmod = accel.load({os.path.join(HERE, 'mod_numbers.py')!r})",
+for setup in (f"from party import accel\nmod = accel.load({os.path.join(HERE, 'mod_numbers.py')!r})",
               f"sys.path.insert(0, {HERE!r})\nimport mod_numbers as mod"):
     r = subprocess.run([sys.executable, "-c", script % (ROOT, setup)], capture_output=True, text=True)
     outputs.append((r.returncode, r.stdout))
@@ -227,11 +227,11 @@ except (accel.AccelError, AttributeError) as e:
 
 # ---- the command line form ----------------------------------------------
 out = os.path.join(accel.cache_dir(os.path.join(HERE, "x")), "cli_numbers.dylib")
-r = subprocess.run([sys.executable, os.path.join(ROOT, "pass.py"), "--shared", os.path.join(HERE, "mod_numbers.py"),
-                    "-o", out], capture_output=True, text=True)
-check(r.returncode == 0 and os.path.isfile(out), "passc --shared builds a library", r.stderr)
+r = subprocess.run([sys.executable, "-m", "party", "--shared", os.path.join(HERE, "mod_numbers.py"), "-o", out],
+                   capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=ROOT))
+check(r.returncode == 0 and os.path.isfile(out), "party --shared builds a library", r.stderr)
 if r.returncode == 0:
-    check(accel.load_library(out).fib(15) == 610, "a library from passc --shared loads")
+    check(accel.load_library(out).fib(15) == 610, "a library from party --shared loads")
 
 print(f"{checks - failures} of {checks} checks passed")
 sys.exit(1 if failures else 0)

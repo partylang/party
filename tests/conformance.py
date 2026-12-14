@@ -1,12 +1,12 @@
-"""How much of Python does PAss compile today? Three measurements:
-syntax kinds, standard library modules PAss has its own version of, and
+"""How much of Python does PArty compile today? Three measurements:
+syntax kinds, standard library modules PArty has its own version of, and
 standard library source files that compile as they are."""
 import ast, collections, os, sys, sysconfig
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.setrecursionlimit(20000)
-from passc.cli import RUNTIME
-from passc.lower import Lowerer
-from passc.typesys import CompileError
+from party.cli import RUNTIME
+from party.lower import Lowerer
+from party.typesys import CompileError
 
 # 1. syntax: statement and expression kinds that have a lowering method
 def kinds(base):
@@ -17,11 +17,11 @@ for label, base, prefix in (("statements", ast.stmt, "stmt_"), ("expressions", a
     have = [k for k in all_kinds if hasattr(Lowerer, prefix + k)]
     print(f"{label}: {len(have)} of {len(all_kinds)} kinds handled; missing: {', '.join(k for k in all_kinds if k not in have)}")
 
-# 2. the standard library: modules PAss has its own version of
+# 2. the standard library: modules PArty has its own version of
 lib = os.path.join(os.path.dirname(RUNTIME), "lib")
 native = sorted(n[:-3] for n in os.listdir(lib) if n.endswith(".py"))
 public = sorted(m for m in sys.stdlib_module_names if not m.startswith("_"))
-print(f"\nstandard library modules with a PAss version: {len([m for m in native if m in public])} of {len(public)}"
+print(f"\nstandard library modules with a PArty version: {len([m for m in native if m in public])} of {len(public)}"
       f" ({', '.join(native)}); most of these are partial")
 
 # 3. the standard library: how many of its own source files compile

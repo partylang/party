@@ -1,8 +1,8 @@
 """The compute-heavy part of the shop service.
 
-This file is ordinary Python and also inside what PAss compiles. The service
+This file is ordinary Python and also inside what PArty compiles. The service
 loads it twice: as a normal module, and compiled to native code through
-passc.accel, so every report can be computed either way and compared.
+party.accel, so every report can be computed either way and compared.
 Amounts are in cents.
 """
 

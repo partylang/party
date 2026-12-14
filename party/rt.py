@@ -1,6 +1,6 @@
-"""The PAss runtime library.
+"""The PArty runtime library.
 
-This file is Python, but CPython never runs it: PAss compiles it into every
+This file is Python, but CPython never runs it: PArty compiles it into every
 program, keeping only the functions that program needs. In here every value
 is a raw 64-bit integer and memory is reached through intrinsics:
 
@@ -266,7 +266,7 @@ def leak_report():
     if live != 0:
         flush()
         out_fd = 2
-        print_str(__addr("PAss leak check: blocks still allocated at exit: "))
+        print_str(__addr("PArty leak check: blocks still allocated at exit: "))
         print_int(live)
         out_char(10)
         flush()
@@ -780,7 +780,7 @@ def val_hash(v, d):
 
 def pow(base, exp):
     if exp < 0:
-        raise_new(__exc("ValueError"), __addr("negative exponent (PAss has no floats)"), 0)
+        raise_new(__exc("ValueError"), __addr("negative exponent (PArty has no floats)"), 0)
     result = 1
     while exp > 0:
         if exp % 2 == 1:
@@ -1711,7 +1711,7 @@ def dict_clear(d):
 
 
 # ---- the operating system -----------------------------------------------
-# Used by PAss's own versions of standard library modules (passc/lib).
+# Used by PArty's own versions of standard library modules (party/lib).
 
 def set_args(c, v, e):
     global argc, argv, envp
@@ -1869,7 +1869,7 @@ def getcwd():
 
 
 # ---- shared libraries ---------------------------------------------------
-# When compiled code is loaded by a Python program (passc/accel.py), an
+# When compiled code is loaded by a Python program (party/accel.py), an
 # exception that leaves it is kept here for the host to pick up.
 
 def host_error(exc):

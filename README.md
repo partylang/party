@@ -1,39 +1,41 @@
-# PAss
+# PArty
 
-**P**ython → **Ass**embly. PAss compiles Python straight to ARM64 assembly for
-macOS. No interpreter, no C, no libc calls: the generated `.s` file talks to
-the kernel directly, and even its runtime library is Python compiled by PAss.
+**P**ython → **AR**M. PArty compiles Python straight to ARM64 assembly for
+macOS. There is no interpreter in the output: the generated `.s` file talks to
+the kernel directly, and even its runtime library is Python compiled by PArty.
+The one exception is floats, whose text conversion and `math` functions use
+the system's C library.
 
 ## Install
 
-PAss needs an Apple silicon Mac, Python 3.9 or newer, and Apple's command line
+PArty needs an Apple silicon Mac, Python 3.9 or newer, and Apple's command line
 tools (`xcode-select --install`), whose `cc` assembles and links the output.
 
 ```
 pip install .        # from this directory; pipx install . works too
 ```
 
-That gives you the `passc` command:
+That gives you the `party` command:
 
 ```
-passc examples/inventory.py          # build ./inventory
-passc examples/inventory.py --run    # build and run
-passc examples/inventory.py -S       # write inventory.s    (-o - prints it)
-passc examples/inventory.py --ir     # print the intermediate representation
+party examples/inventory.py          # build ./inventory
+party examples/inventory.py --run    # build and run
+party examples/inventory.py -S       # write inventory.s    (-o - prints it)
+party examples/inventory.py --ir     # print the intermediate representation
 ```
 
-Without installing, `python3 pass.py ...` from this directory does the same.
+Without installing, `python3 -m party ...` from this directory does the same.
 
-### Programs PAss cannot compile: `--hybrid`
+### Programs PArty cannot compile: `--hybrid`
 
 ```
-passc --hybrid app.py
+party --hybrid app.py
 ```
 
 With `--hybrid`, a program that is inside the subset below is compiled to
 assembly as usual. One that is not (it imports Django, uses floats, generators,
 decorators ...) still becomes a binary: it carries the program's source and
-runs it on CPython, which it links instead of compiling. `passc` says which of
+runs it on CPython, which it links instead of compiling. `party` says which of
 the two happened.
 
 - Everything CPython runs, such a binary runs: `examples/web/` has a Django
@@ -42,16 +44,16 @@ the two happened.
   HTTP.
 - `examples/service/` is a complete service built this way: a FastAPI app with
   a SQLite database, whose compute-heavy functions (`analytics.py`) are
-  compiled by PAss and called through `passc.accel` (see the last section).
-  From a virtual environment with `fastapi`, `uvicorn`, `httpx` and `passc`
-  installed: `passc --hybrid examples/service/service.py -o shop`, then
+  compiled by PArty and called through `party.accel` (see the last section).
+  From a virtual environment with `fastapi`, `uvicorn`, `httpx` and `party`
+  installed: `party --hybrid examples/service/service.py -o shop`, then
   `./shop` for a walk-through of every endpoint or `./shop serve` to serve on
   port 8770. `python examples/service/measure.py` times every endpoint over
   HTTP, as plain Python and as the binary: the endpoints that only talk to
   the database answer in 0.3 to 0.5 ms either way, and the report endpoint
   takes 309 ms with its analytics in Python and 21 ms compiled.
 - The program's own functions that only compute are compiled into the binary
-  automatically, and `passc` lists them. A function qualifies if it uses only
+  automatically, and `party` lists them. A function qualifies if it uses only
   its parameters, local variables, built-ins like `len` and `range`, `math`,
   module constants and other qualifying functions; does no I/O; has no `try`
   or `with`; and only reads the lists it is given. At run time the compiled
@@ -62,8 +64,8 @@ the two happened.
   main file are looked at, and only those with a loop or recursion are worth
   the switch; `--no-auto` turns this off. Everything else in the binary runs
   at the speed of `python app.py`.
-- It is tied to the Python that ran `passc`: it uses that interpreter's shared
-  library, its standard library and its installed packages (run `passc` from a
+- It is tied to the Python that ran `party`: it uses that interpreter's shared
+  library, its standard library and its installed packages (run `party` from a
   virtual environment to use that environment). It is not a self-contained
   file you can copy to another machine.
 - Only the main file is inside the binary. Other files of the project are
@@ -142,8 +144,8 @@ subset is a compile error, never a silently different result.
 
 ### Standard library
 
-PAss does not compile CPython's standard library; it has its own versions of
-modules, written in the Python that PAss compiles, in `passc/lib/`. So far:
+PArty does not compile CPython's standard library; it has its own versions of
+modules, written in the Python that PArty compiles, in `party/lib/`. So far:
 
 | Module | What is there |
 |---|---|
@@ -160,7 +162,7 @@ modules, written in the Python that PAss compiles, in `passc/lib/`. So far:
 
 Importing anything else is a compile error that says so.
 [docs/conversion.md](docs/conversion.md) tracks what has been converted and
-what is next. `python3 tests/conformance.py` reports how far PAss is from all of Python: which kinds
+what is next. `python3 tests/conformance.py` reports how far PArty is from all of Python: which kinds
 of syntax it handles, how many library modules it has, and how many of
 CPython's own library files compile unchanged.
 
@@ -201,16 +203,16 @@ CPython's own library files compile unchanged.
 ```
 source.py
   → parse            Python's own ast module
-  → lower            passc/lower*.py    syntax tree → typed IR, inferring types
-  → optimise         passc/ir.py        small cleanups on the IR
-  → allocate         passc/regalloc.py  liveness analysis + linear scan
-  → emit             passc/arm64.py     IR → assembly text
+  → lower            party/lower*.py    syntax tree → typed IR, inferring types
+  → optimise         party/ir.py        small cleanups on the IR
+  → allocate         party/regalloc.py  liveness analysis + linear scan
+  → emit             party/arm64.py     IR → assembly text
   → cc               assemble and link
 ```
 
 - **IR.** Three-address code over virtual registers, described at the top of
-  `passc/ir.py`. `--ir` prints it.
-- **Types.** `passc/typesys.py`. Inference is by unification, done while
+  `party/ir.py`. `--ir` prints it.
+- **Types.** `party/typesys.py`. Inference is by unification, done while
   lowering. Each function body is lowered twice: a dry pass that only finds the
   types of its variables, then the real one.
 - **Demand-driven.** A function is lowered when its first call is reached, with
@@ -232,8 +234,8 @@ source.py
 - **Modules.** Each imported file is compiled into the same binary. Its
   top-level code becomes an init function that runs once, at the first import
   statement that executes.
-- **Runtime.** `passc/rt.py` holds the allocator, strings, lists, dicts,
-  printing and exception machinery. It is written in PAss's own Python subset,
+- **Runtime.** `party/rt.py` holds the allocator, strings, lists, dicts,
+  printing and exception machinery. It is written in PArty's own Python subset,
   plus a few intrinsics for raw memory and system calls, and is compiled into
   each program by the same pipeline. Only the functions a program uses are
   included.
@@ -244,10 +246,10 @@ source.py
 python3 tests/run.py
 ```
 
-- `examples/` and `tests/programs/` run under CPython and under PAss; output and
-  exit code must match, and the PAss build must not leak memory (programs that
+- `examples/` and `tests/programs/` run under CPython and under PArty; output and
+  exit code must match, and the PArty build must not leak memory (programs that
   use `try` are exempt from the leak check, see above).
-- `tests/pass_only/` covers the deliberate differences listed above.
+- `tests/party_only/` covers the deliberate differences listed above.
 - `tests/hybrid/` holds programs outside the subset; built with `--hybrid`
   they must behave exactly as under CPython.
 - `tests/errors/` holds programs that must be rejected at compile time.
@@ -259,24 +261,24 @@ python3 bench/run.py              # all benchmarks
 python3 bench/run.py fib dicts    # only these
 ```
 
-Each program in `bench/` runs under CPython and as a PAss binary. The runner
+Each program in `bench/` runs under CPython and as a PArty binary. The runner
 reports the best of several runs, peak memory, and whether both printed the
 same output.
 
 ## Calling compiled code from Python
 
-PAss can also compile a file into a shared library, so that an ordinary
+PArty can also compile a file into a shared library, so that an ordinary
 Python program (a Django view, a FastAPI endpoint, a script) runs on CPython
 and hands only its compute-heavy functions to compiled code:
 
 ```python
-from passc import accel
+from party import accel
 
 fast = accel.load("hot.py")       # compiled on first use, cached in __pycache__
 fast.count_primes(300000)         # runs the compiled function
 ```
 
-`passc --shared hot.py` writes the same library as `hot.dylib`;
+`party --shared hot.py` writes the same library as `hot.dylib`;
 `accel.load_library("hot.dylib")` loads it.
 
 - **What is callable.** Every top-level function of the file whose name does

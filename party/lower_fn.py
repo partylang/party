@@ -89,7 +89,7 @@ class FnMixin:
             for name in tmpl.captures:
                 if name in changing:
                     raise CompileError(
-                        f"this function uses '{name}', which changes later; PAss copies such values when the "
+                        f"this function uses '{name}', which changes later; PArty copies such values when the "
                         "function is made, and Python would see the change", node)
         if not tmpl.captures:
             return self.fn_ref(tmpl)

@@ -1,10 +1,10 @@
 """Run-time half of automatic compilation in hybrid binaries (see auto.py).
 
 `run` executes a program on CPython after putting a guard in front of each
-function that was also compiled by PAss. The guard uses the compiled version
+function that was also compiled by PArty. The guard uses the compiled version
 when the arguments have exactly the types it was compiled for; in every other
 case, and whenever the compiled version raises, the Python function runs, so
-the program sees what it would have seen without PAss.
+the program sees what it would have seen without PArty.
 """
 import ast
 import functools
@@ -44,7 +44,7 @@ def guard(python_fn, compiled, kinds):
                     pass
         return python_fn(*args, **kwargs)
 
-    call.__pass_compiled__ = compiled
+    call.__party_compiled__ = compiled
     return call
 
 
@@ -52,7 +52,7 @@ def run(source, path, names, namespace):
     """Execute `source` as the main program; `names` are the functions to guard."""
     tree = ast.parse(source, path)
     try:
-        from passc import accel
+        from party import accel
         module = accel.CompiledModule(None)     # the compiled functions are inside this very binary
         specs = module._manifest["functions"]
     except Exception:
@@ -63,10 +63,10 @@ def run(source, path, names, namespace):
             return guard(fn, module.__dict__[name], specs[name]["types"])
         return decorate
 
-    namespace["__pass_fast__"] = fast
+    namespace["__party_fast__"] = fast
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in names and node.name in specs:
-            marker = ast.Call(ast.Name("__pass_fast__", ast.Load()), [ast.Constant(node.name)], [])
+            marker = ast.Call(ast.Name("__party_fast__", ast.Load()), [ast.Constant(node.name)], [])
             node.decorator_list.insert(0, ast.copy_location(marker, node))
     ast.fix_missing_locations(tree)
     exec(compile(tree, path, "exec"), namespace)

@@ -1,0 +1,139 @@
+{
+  "python": "3.14.7",
+  "machine": "arm64",
+  "system": "Darwin 25.6.0",
+  "runs": 3,
+  "geometric_mean": 7.72,
+  "benchmarks": [
+    {
+      "name": "collatz",
+      "what": "Integer arithmetic in a tight loop",
+      "cpython_seconds": 2.0672,
+      "party_seconds": 0.0794,
+      "speedup": 26.05,
+      "cpython_mb": 14.8,
+      "party_mb": 1.5,
+      "same_output": true
+    },
+    {
+      "name": "comprehensions",
+      "what": "List and dict comprehensions, sum, min, max, any",
+      "cpython_seconds": 0.5309,
+      "party_seconds": 0.0992,
+      "speedup": 5.35,
+      "cpython_mb": 33.1,
+      "party_mb": 9.6,
+      "same_output": true
+    },
+    {
+      "name": "dicts",
+      "what": "Dicts with string keys and with integer keys",
+      "cpython_seconds": 0.4214,
+      "party_seconds": 0.1815,
+      "speedup": 2.32,
+      "cpython_mb": 268.1,
+      "party_mb": 71.2,
+      "same_output": true
+    },
+    {
+      "name": "exceptions",
+      "what": "Raising and catching exceptions",
+      "cpython_seconds": 0.4692,
+      "party_seconds": 0.0514,
+      "speedup": 9.14,
+      "cpython_mb": 14.8,
+      "party_mb": 1.5,
+      "same_output": true
+    },
+    {
+      "name": "fib",
+      "what": "Recursive calls",
+      "cpython_seconds": 0.8577,
+      "party_seconds": 0.0477,
+      "speedup": 17.97,
+      "cpython_mb": 14.5,
+      "party_mb": 1.5,
+      "same_output": true
+    },
+    {
+      "name": "matrix",
+      "what": "Nested lists: matrix multiplication",
+      "cpython_seconds": 0.4515,
+      "party_seconds": 0.0319,
+      "speedup": 14.14,
+      "cpython_mb": 19.3,
+      "party_mb": 14.6,
+      "same_output": true
+    },
+    {
+      "name": "nbody",
+      "what": "Float arithmetic: planets moving under gravity",
+      "cpython_seconds": 0.7163,
+      "party_seconds": 0.0602,
+      "speedup": 11.91,
+      "cpython_mb": 15.1,
+      "party_mb": 1.5,
+      "same_output": true
+    },
+    {
+      "name": "objects",
+      "what": "Creating objects, reading fields, calling methods",
+      "cpython_seconds": 0.9709,
+      "party_seconds": 0.1185,
+      "speedup": 8.2,
+      "cpython_mb": 214.5,
+      "party_mb": 115.9,
+      "same_output": true
+    },
+    {
+      "name": "queens",
+      "what": "Backtracking search: recursion with lists",
+      "cpython_seconds": 1.8166,
+      "party_seconds": 0.2182,
+      "speedup": 8.33,
+      "cpython_mb": 14.8,
+      "party_mb": 1.5,
+      "same_output": true
+    },
+    {
+      "name": "shapes",
+      "what": "Method calls that are decided by the object: inheritance",
+      "cpython_seconds": 0.5615,
+      "party_seconds": 0.0258,
+      "speedup": 21.78,
+      "cpython_mb": 15.0,
+      "party_mb": 1.6,
+      "same_output": true
+    },
+    {
+      "name": "sieve",
+      "what": "Indexing and updating one large list",
+      "cpython_seconds": 1.094,
+      "party_seconds": 0.2027,
+      "speedup": 5.4,
+      "cpython_mb": 167.4,
+      "party_mb": 154.0,
+      "same_output": true
+    },
+    {
+      "name": "sorting",
+      "what": "Sorting numbers, strings and tuples",
+      "cpython_seconds": 0.5367,
+      "party_seconds": 0.2719,
+      "speedup": 1.97,
+      "cpython_mb": 115.8,
+      "party_mb": 80.2,
+      "same_output": true
+    },
+    {
+      "name": "strings",
+      "what": "Building, splitting, joining and searching strings",
+      "cpython_seconds": 0.2069,
+      "party_seconds": 0.0849,
+      "speedup": 2.44,
+      "cpython_mb": 71.1,
+      "party_mb": 116.4,
+      "same_output": true
+    }
+  ]
+}

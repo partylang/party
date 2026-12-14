@@ -178,3 +178,4 @@ Accelerator limits, measured or known:
 - **2026-12-14** `osx.sh` builds a signed macOS installer package (`dist/party-0.1.0.pkg`): the `party` command in `/usr/local/bin`, the compiler in `/usr/local/lib/party`. Signed with a Developer ID and notarized by Apple; its package identifier is `org.partylang.party`.
 - **2026-12-14** `demos/`: six runnable demos with `demos/run.sh` (compiled command-line tool, accelerator, Flask, Django, FastAPI, the shop). The Flask demo's computing functions are compiled automatically. `examples/web` and `examples/service` moved there.
 - **2026-12-14** `str.isalpha`, `isdigit`, `isalnum` and `repr()` of strings now agree with CPython for all of Unicode (tables taken from the Python that runs the compiler); found by the word-count demo.
+- **2026-12-14** Benchmarks also measured against Homebrew's Python 3.14.7: geometric mean 7.7x (8.0x against Homebrew's 3.15.2). Table in `docs/performance.md`.

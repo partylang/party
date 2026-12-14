@@ -39,6 +39,34 @@ printed the same. Measured with CPython 3.15.2 on Apple silicon
 
 Geometric mean over the 13 benchmarks: **8.0×**.
 
+### Against the Python that Homebrew installs
+
+The Python in these tables is the ordinary one: `brew install python` gives
+Python 3.15, and that is the interpreter the numbers above were measured
+with. Homebrew's Python 3.14 is the other version in common use, so the same
+benchmarks were run against it too (`/opt/homebrew/bin/python3.14 bench/run.py`;
+results in `bench/results-python3.14.json`).
+
+| Benchmark | Python 3.15.2 | PArty | Speedup | Python 3.14.7 | PArty | Speedup |
+|---|---|---|---|---|---|---|
+| `collatz` | 2.089 s | 0.076 s | **27.6×** | 2.067 s | 0.079 s | **26.1×** |
+| `shapes` | 0.608 s | 0.026 s | **23.6×** | 0.561 s | 0.026 s | **21.8×** |
+| `fib` | 0.752 s | 0.044 s | **17.0×** | 0.858 s | 0.048 s | **18.0×** |
+| `matrix` | 0.443 s | 0.031 s | **14.5×** | 0.452 s | 0.032 s | **14.1×** |
+| `nbody` | 0.653 s | 0.056 s | **11.7×** | 0.716 s | 0.060 s | **11.9×** |
+| `exceptions` | 0.443 s | 0.047 s | **9.4×** | 0.469 s | 0.051 s | **9.1×** |
+| `queens` | 1.872 s | 0.208 s | **9.0×** | 1.817 s | 0.218 s | **8.3×** |
+| `objects` | 0.943 s | 0.110 s | **8.6×** | 0.971 s | 0.118 s | **8.2×** |
+| `comprehensions` | 0.536 s | 0.092 s | **5.8×** | 0.531 s | 0.099 s | **5.3×** |
+| `sieve` | 1.089 s | 0.195 s | **5.6×** | 1.094 s | 0.203 s | **5.4×** |
+| `strings` | 0.203 s | 0.079 s | **2.6×** | 0.207 s | 0.085 s | **2.4×** |
+| `dicts` | 0.409 s | 0.166 s | **2.5×** | 0.421 s | 0.181 s | **2.3×** |
+| `sorting` | 0.482 s | 0.255 s | **1.9×** | 0.537 s | 0.272 s | **2.0×** |
+| Geometric mean | | | **8.0×** | | | **7.7×** |
+
+The two interpreters are within a few percent of each other, and so are the
+speedups.
+
 Reading the table:
 
 - **Loops, calls, objects and floats are where PArty is strongest**: 9× to

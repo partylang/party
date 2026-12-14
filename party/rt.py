@@ -1809,6 +1809,18 @@ def dict_clear(d):
     dict_resize(d)
 
 
+def cell_set(c, v, kind):
+    """Put v in a cell (a list of at most one item, see `nonlocal` in vals.py). Takes over v."""
+    if __load64(c + LEN) == 0:
+        list_append(c, v, kind)
+    else:
+        items = __load64(c + ITEMS)
+        old = __load64(items)
+        __store64(items, v)
+        if kind == 2:
+            decref(old)
+
+
 def tuple_list(t, kind):
     """The items of a tuple as a new list."""
     n = __load64(t + LEN)

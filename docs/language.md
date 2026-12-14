@@ -36,7 +36,7 @@ PArty compiles a subset of Python. No annotations are needed.
   arguments
 - **Statements:** assignment in all its forms, `if`, `while`, `for` (over
   `range`, `enumerate`, lists, strings, dicts, files), `break`, `continue`,
-  `del`, `assert`, `global`, `with`
+  `del`, `assert`, `global`, `nonlocal`, `with`
 - **Files:** `open()` for text files (`r w a x`), `read readline readlines
   write writelines close`, iterating over lines, `with open(...) as f`,
   `print(..., file=f)`

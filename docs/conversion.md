@@ -11,12 +11,12 @@ compiler or the library changes.
 
 | Measure | Today | Goal |
 |---|---|---|
-| Statement kinds compiled | 21 of 28 | 28 |
-| Expression kinds compiled | 21 of 29 | 29 |
+| Statement kinds compiled | 22 of 28 | 28 |
+| Expression kinds compiled | 23 of 29 | 29 |
 | Standard library modules with a PArty version | 11 of 192, most partial | 192 |
 | Value types | `int float bool str list dict set tuple None` and class instances | adds `bytes complex frozenset` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
-| Tests passing (`python3 tests/run.py`) | 51 of 51 | all |
+| Tests passing (`python3 tests/run.py`) | 52 of 52 | all |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
@@ -194,3 +194,4 @@ Accelerator limits, measured or known:
 - **2026-12-14** Sets: literals, `set()`, comprehensions, `in`, the four operators and their in-place forms, comparisons and 17 methods. A set is a dict without values at run time, so it keeps insertion order (CPython's order differs; see `docs/differences.md`).
 - **2026-12-14** Format specs in f-strings: sign, `#`, `,` and `_` separators, `=` alignment, and the presentations `e E g G % F x X o b`, with CPython's exact digits. `round(x, places)` for floats and ints. `strip`/`lstrip`/`rstrip` with characters. The walrus operator `:=`. Tests: 50 of 50; expression kinds 21 of 29.
 - **2026-12-14** `*args` (a tuple, compiled per combination of argument types), `f(*a_tuple)` in calls, and decorators: plain, stacked, with arguments, on nested defs. `functools` with `cache`, `lru_cache`, `wraps`, `reduce`. Tuples whose items have one type can be iterated. Fixed: two nested defs with the same name in different functions got the same symbol. Tests: 51 of 51.
+- **2026-12-14** `nonlocal`: a variable that an inner function changes is moved into a one-item list both functions hold (a rewrite of the syntax tree in `party/vals.py`). Tests: 52 of 52.

@@ -8,13 +8,19 @@ from party.cli import RUNTIME
 from party.lower import Lowerer
 from party.typesys import CompileError
 
-# 1. syntax: statement and expression kinds that have a lowering method
+# 1. syntax: statement and expression kinds that have a lowering method.
+# These are compiled too, without a method of their own:
+ELSEWHERE = {"Nonlocal": "rewritten into cells before lowering (party/vals.py)",
+             "FormattedValue": "the {...} of an f-string, in expr_JoinedStr",
+             "Slice": "the a:b of a subscript, in expr_Subscript"}
+
+
 def kinds(base):
     return sorted(c.__name__ for c in vars(ast).values()
                   if isinstance(c, type) and issubclass(c, base) and c is not base and not c.__subclasses__())
 for label, base, prefix in (("statements", ast.stmt, "stmt_"), ("expressions", ast.expr, "expr_")):
     all_kinds = kinds(base)
-    have = [k for k in all_kinds if hasattr(Lowerer, prefix + k)]
+    have = [k for k in all_kinds if hasattr(Lowerer, prefix + k) or k in ELSEWHERE]
     print(f"{label}: {len(have)} of {len(all_kinds)} kinds handled; missing: {', '.join(k for k in all_kinds if k not in have)}")
 
 # 2. the standard library: modules PArty has its own version of

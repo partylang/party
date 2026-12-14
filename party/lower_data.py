@@ -1028,6 +1028,17 @@ class DataMixin:
             raise CompileError("list() takes at most one argument", n)
         return self.new_list(n.args[0])
 
+    def builtin___cell_set(self, n):
+        """Assignment to a variable that an inner function changes (see `nonlocal` in vals.py)."""
+        cell = self.expr(n.args[0])
+        t = self.known(cell, n)
+        v = self.expr(n.args[1])
+        if resolve(v.type) is NONE or not accept(t.elem, v.type):
+            raise CompileError(f"cannot assign {show(v.type)} to a variable that holds {show(t.elem)}", n)
+        self.rt("cell_set", cell.reg, self.own(v), self.kind(t.elem), typ=NONE)
+        self.release(cell)
+        return self.none_val()
+
     def builtin_set(self, n):
         if n.keywords or len(n.args) > 1:
             raise CompileError("set() takes at most one argument", n)

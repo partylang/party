@@ -71,13 +71,119 @@ class Undecorate(ast.NodeTransformer):
         return [plain, assign]
 
 
+# ---- nonlocal -------------------------------------------------------------
+# A variable that an inner function changes with `nonlocal` cannot be copied
+# into that function, the way other outer variables are. It is moved into a
+# one-item list, a cell, that both functions hold: every `x` becomes
+# `x__cell[0]`. This is done on the syntax tree, before anything else sees it.
+
+def scope_of(fn):
+    """(names local to a def or lambda, names it declares nonlocal, the defs and lambdas directly inside it)."""
+    a = fn.args
+    params = {p.arg for p in a.posonlyargs + a.args + a.kwonlyargs}
+    params |= {p.arg for p in (a.vararg, a.kwarg) if p is not None}
+    body = fn.body if isinstance(fn.body, list) else [fn.body]
+    nodes = list(walk_scope(body))
+    declared = {name for n in nodes if isinstance(n, ast.Nonlocal) for name in n.names}
+    nested = [n for n in nodes if isinstance(n, (ast.FunctionDef, ast.Lambda))]
+    return (params | stored_names(body)) - declared, declared, nested
+
+
+def cells_needed(fn):
+    """Names that this function, or one inside it, changes in a function around it."""
+    local, declared, nested = scope_of(fn)
+    out = set(declared)
+    for inner in nested:
+        out |= cells_needed(inner) - local
+    return out
+
+
+class IntoCells(ast.NodeTransformer):
+    def __init__(self, names):
+        self.names = names
+
+    def cell(self, name, node):
+        return ast.copy_location(ast.Name(name + "__cell", ast.Load()), node)
+
+    def visit_Name(self, node):
+        if node.id not in self.names:
+            return node
+        return ast.copy_location(ast.Subscript(self.cell(node.id, node), ast.Constant(0), node.ctx), node)
+
+    def store(self, node, target, value):
+        """x = value: the first one fills the cell, later ones replace what is in it."""
+        call = ast.Call(ast.Name("__cell_set", ast.Load()), [self.cell(target.id, node), self.visit(value)], [])
+        return ast.fix_missing_locations(ast.copy_location(ast.Expr(call), node))
+
+    def visit_Assign(self, node):
+        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id in self.names:
+            return self.store(node, node.targets[0], node.value)
+        return self.generic_visit(node)
+
+    def visit_AnnAssign(self, node):
+        if isinstance(node.target, ast.Name) and node.target.id in self.names and node.value is not None:
+            return self.store(node, node.target, node.value)
+        return self.generic_visit(node)
+
+    def visit_Nonlocal(self, node):
+        node.names = [name for name in node.names if name not in self.names]
+        return node if node.names else ast.copy_location(ast.Pass(), node)
+
+    def inner(self, node):
+        names = self.names - scope_of(node)[0]      # a name the inner function makes its own is another variable
+        if names:
+            worker = IntoCells(names)
+            if isinstance(node.body, list):
+                node.body = [made for st in node.body for made in as_list(worker.visit(st))]
+            else:
+                node.body = worker.visit(node.body)
+        return node
+
+    visit_FunctionDef = visit_Lambda = inner
+
+
+def as_list(made):
+    return made if isinstance(made, list) else [made]
+
+
+def box_nonlocals(fn):
+    """Rewrite one def, and the defs inside it, so that no `nonlocal` is left."""
+    local, _, nested = scope_of(fn)
+    boxed = set()
+    for inner in nested:
+        boxed |= cells_needed(inner)
+    boxed &= local
+    if boxed:
+        a = fn.args
+        params = {p.arg for p in a.posonlyargs + a.args + a.kwonlyargs}
+        worker = IntoCells(boxed)
+        body = [made for st in fn.body for made in as_list(worker.visit(st))]
+        first = []
+        for name in sorted(boxed):      # a parameter starts in its cell; anything else gets there at its first assignment
+            start = [ast.Name(name, ast.Load())] if name in params else []
+            first.append(ast.Assign([ast.Name(name + "__cell", ast.Store())], ast.List(start, ast.Load())))
+        fn.body = [ast.fix_missing_locations(ast.copy_location(st, fn)) for st in first] + body
+    for n in walk_scope(fn.body):
+        if isinstance(n, ast.FunctionDef):
+            box_nonlocals(n)
+
+
+def without_nonlocals(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef)):
+            for st in node.body:
+                if isinstance(st, ast.FunctionDef):
+                    box_nonlocals(st)
+    return tree
+
+
 class Module:
     """One source file: the program itself, a file it imports, or one of
     PArty's own versions of a standard library module (party/lib)."""
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main
-        self.tree = Undecorate().visit(ast.parse(source, path))
+        self.tree = without_nonlocals(Undecorate().visit(ast.parse(source, path)))
         self.lines = source.splitlines()
         self.filename = os.path.basename(path)
         self.prefix = "" if main else mangle(name).replace(".", "$") + "$"

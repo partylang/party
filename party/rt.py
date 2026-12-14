@@ -670,6 +670,21 @@ def print_val(v, d, quoted):
                 print_val(__load64(entry + 16), __load64(d + 16), 1)
             entry += 24
         out_char(125)
+    elif tag == 9:
+        if __load64(v + LEN) == 0:
+            print_str(__addr("set()"))
+        else:
+            out_char(123)
+            entry = __load64(v + ENTRIES)
+            end = entry + __load64(v + USED) * 24
+            first = 1
+            while entry < end:
+                if __load64(entry) != -1:
+                    print_sep(first)
+                    first = 0
+                    print_val(__load64(entry + 8), __load64(d + 8), 1)
+                entry += 24
+            out_char(125)
     elif tag == 6:
         out_char(40)
         n = __load64(d + 8)
@@ -811,6 +826,10 @@ def val_eq(a, b, d):
                     return 0
             entry += 24
         return 1
+    if tag == 9:
+        if __load64(a + LEN) != __load64(b + LEN):
+            return 0
+        return set_rel(a, b, __load64(d + 8), 0)
     if tag == 6:
         n = __load64(d + 8)
         i = 0
@@ -1097,14 +1116,27 @@ def is_space(c):
     return 0
 
 
-def str_strip(s, left, right):
+def stripped(chars, c):
+    """Does strip() take this character away? chars 0: white space; else the characters of that string."""
+    if chars == 0:
+        return is_space(c)
+    p = chars + CHARS
+    end = p + __load64(chars + LEN) * 4
+    while p < end:
+        if __load32(p) == c:
+            return 1
+        p += 4
+    return 0
+
+
+def str_strip(s, chars, left, right):
     lo = 0
     hi = __load64(s + LEN)
     if left:
-        while lo < hi and is_space(__load32(s + CHARS + lo * 4)):
+        while lo < hi and stripped(chars, __load32(s + CHARS + lo * 4)):
             lo += 1
     if right:
-        while hi > lo and is_space(__load32(s + CHARS + hi * 4 - 4)):
+        while hi > lo and stripped(chars, __load32(s + CHARS + hi * 4 - 4)):
             hi -= 1
     return str_slice(s, lo, hi)
 
@@ -1664,6 +1696,20 @@ def list_zip(a, b):
     return out
 
 
+def unpack_least(xs, least):
+    """a, *b = xs needs at least `least` items."""
+    n = __load64(xs + LEN)
+    if n < least:
+        capture_begin()
+        print_str(__addr("not enough values to unpack (expected at least "))
+        print_int(least)
+        print_str(__addr(", got "))
+        print_int(n)
+        capture_put(41)
+        raise_new(__exc("ValueError"), capture_end(), 0)
+    return n
+
+
 def unpack_check(xs, n):
     if __load64(xs + LEN) != n:
         raise_new(__exc("ValueError"), __addr("wrong number of values to unpack"), 0)
@@ -1860,6 +1906,161 @@ def dict_clear(d):
         p += 24
     __store64(d + LEN, 0)
     dict_resize(d)
+
+
+def cell_set(c, v, kind):
+    """Put v in a cell (a list of at most one item, see `nonlocal` in vals.py). Takes over v."""
+    if __load64(c + LEN) == 0:
+        list_append(c, v, kind)
+    else:
+        items = __load64(c + ITEMS)
+        old = __load64(items)
+        __store64(items, v)
+        if kind == 2:
+            decref(old)
+
+
+def tuple_list(t, kind):
+    """The items of a tuple as a new list."""
+    n = __load64(t + LEN)
+    out = list_new(n, kind)
+    i = 0
+    while i < n:
+        item = __load64(t + FIELDS + i * 8)
+        if kind == 2:
+            incref(item)
+        list_append(out, item, kind)
+        i += 1
+    return out
+
+
+# ---- sets ---------------------------------------------------------------
+# A set is a dict that only has keys: every value is 0. It keeps the order in
+# which its items were added.
+
+def dict_merge(d, other, kd, flags):
+    """d.update(other): every entry of other is put into d."""
+    p = __load64(other + ENTRIES)
+    end = p + __load64(other + USED) * 24
+    while p < end:
+        if __load64(p) != -1:
+            key = __load64(p + 8)
+            val = __load64(p + 16)
+            if flags % 2 == 1:
+                incref(key)
+            if flags >= 2:
+                incref(val)
+            dict_set(d, key, val, kd, flags)
+        p += 24
+
+
+def set_from(xs, kd, isref):
+    """A new set with the items of a list."""
+    return set_add_all(dict_new(), xs, kd, isref)
+
+
+def set_add_all(s, xs, kd, isref):
+    """Add the items of a list to set s; gives s back."""
+    p = __load64(xs + ITEMS)
+    end = p + __load64(xs + LEN) * 8
+    while p < end:
+        key = __load64(p)
+        if isref:
+            incref(key)
+        dict_set(s, key, 0, kd, isref)
+        p += 8
+    return s
+
+
+def set_take(s, src, other, kd, isref, want):
+    """Add to s the items of src that are in `other` (want 1) or are not
+    (want 0). Without `other` (0): all of them."""
+    p = __load64(src + ENTRIES)
+    end = p + __load64(src + USED) * 24
+    while p < end:
+        if __load64(p) != -1:
+            key = __load64(p + 8)
+            keep = 1
+            if other != 0:
+                found = 0
+                if dict_find(other, key, __load64(p), kd) != 0:
+                    found = 1
+                if found != want:
+                    keep = 0
+            if keep:
+                if isref:
+                    incref(key)
+                dict_set(s, key, 0, kd, isref)
+        p += 24
+
+
+def set_op(a, b, kd, isref, op):
+    """A new set: a | b (op 0), a & b (1), a - b (2) or a ^ b (3)."""
+    s = dict_new()
+    if op == 0:
+        set_take(s, a, 0, kd, isref, 0)
+        set_take(s, b, 0, kd, isref, 0)
+    elif op == 1:
+        set_take(s, a, b, kd, isref, 1)
+    elif op == 2:
+        set_take(s, a, b, kd, isref, 0)
+    else:
+        set_take(s, a, b, kd, isref, 0)
+        set_take(s, b, a, kd, isref, 0)
+    return s
+
+
+def set_assign(a, r, kd, isref):
+    """Give set a the items of set r, and release r: how a |= b changes a itself."""
+    dict_clear(a)
+    set_take(a, r, 0, kd, isref, 0)
+    decref(r)
+
+
+def set_rel(a, b, kd, op):
+    """a <= b (op 0), a < b (1), or a and b have nothing in common (2)."""
+    if op == 0 and __load64(a + LEN) > __load64(b + LEN):
+        return 0
+    if op == 1 and __load64(a + LEN) >= __load64(b + LEN):
+        return 0
+    p = __load64(a + ENTRIES)
+    end = p + __load64(a + USED) * 24
+    while p < end:
+        if __load64(p) != -1:
+            found = dict_find(b, __load64(p + 8), __load64(p), kd)
+            if op == 2:
+                if found != 0:
+                    return 0
+            elif found == 0:
+                return 0
+        p += 24
+    return 1
+
+
+def set_discard(s, key, kd):
+    if dict_lookup(s, key, kd) != 0:
+        dict_remove(s, key, kd)
+
+
+def set_pop(s):
+    """Take out the item that was added first and hand it to the caller."""
+    p = __load64(s + ENTRIES)
+    end = p + __load64(s + USED) * 24
+    while p < end:
+        h = __load64(p)
+        if h != -1:
+            e = (p - __load64(s + ENTRIES)) // 24
+            index = __load64(s + INDEX)
+            mask = __load64(s + ISIZE) - 1
+            i = h & mask
+            while __load64(index + i * 8) != e:
+                i = (i + 1) & mask
+            __store64(index + i * 8, -2)
+            __store64(p, -1)
+            __store64(s + LEN, __load64(s + LEN) - 1)
+            return __load64(p + 8)
+        p += 24
+    raise_new(__exc("KeyError"), __addr("'pop from an empty set'"), 0)
 
 
 # ---- the operating system -----------------------------------------------
@@ -2409,6 +2610,85 @@ def float_fixed(bits, places):
                 i += 1
     __c("__freedtoa", digits)
     return capture_end()
+
+
+def float_sci(bits, places):
+    """A float as d.ddde+XX with `places` digits after the point, correctly
+    rounded: f"{x:.3e}". inf and nan come out as they are."""
+    out = alloc(16)
+    digits = dtoa(bits, 2, places + 1, out)
+    point = __load64(out)
+    negative = __load64(out + 8)
+    free(out)
+    n = c_len(digits)
+    capture_begin()
+    if point == 9999:
+        put_special(digits, negative)
+    else:
+        if negative:
+            capture_put(45)
+        capture_put(__load8(digits))
+        if places > 0:
+            capture_put(46)
+            i = 1
+            while i <= places:
+                if i < n:
+                    capture_put(__load8(digits + i))
+                else:
+                    capture_put(48)
+                i += 1
+        capture_put(101)
+        exp = point - 1
+        if __load8(digits) == 48:       # zero
+            exp = 0
+        if exp < 0:
+            capture_put(45)
+            exp = -exp
+        else:
+            capture_put(43)
+        if exp < 10:
+            capture_put(48)
+        print_int(exp)
+    __c("__freedtoa", digits)
+    return capture_end()
+
+
+def float_round(bits, places):
+    """round(x, places) as a float, the way CPython does it: the correctly
+    rounded decimal digits, read back as a float."""
+    out = alloc(16)
+    digits = dtoa(bits, 3, places, out)
+    point = __load64(out)
+    negative = __load64(out + 8)
+    free(out)
+    if point == 9999:
+        __c("__freedtoa", digits)
+        return bits
+    n = c_len(digits)
+    capture_begin()
+    if negative:
+        capture_put(45)
+    capture_put(48)
+    i = 0
+    while i < point:
+        if i < n:
+            capture_put(__load8(digits + i))
+        else:
+            capture_put(48)
+        i += 1
+    capture_put(46)
+    i = point
+    while i < n:
+        if i < 0:
+            capture_put(48)
+        else:
+            capture_put(__load8(digits + i))
+        i += 1
+    __c("__freedtoa", digits)
+    s = capture_end()
+    result = float_parse(s)
+    decref(s)
+    return result
 
 
 def print_float(bits):

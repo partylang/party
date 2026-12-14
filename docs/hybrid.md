@@ -3,14 +3,20 @@
 [Docs](README.md) · [Getting started](getting-started.md) · [Language](language.md) · [Library](standard-library.md) · [Hybrid](hybrid.md) · [Accelerator](accelerator.md) · [Performance](performance.md) · [How it works](how-it-works.md)
 
 ```
-party --hybrid app.py
+party app.py
 ```
 
-With `--hybrid`, a program that is inside [what PArty compiles](language.md)
-is compiled to assembly as usual. One that is not (it imports Django, uses
-generators, decorators ...) still becomes a binary: it carries the program's source and
+A program that is inside [what PArty compiles](language.md) is compiled to
+assembly. One that is not (it imports Django, uses generators, mixes types in
+a list ...) still becomes a binary, with the same command: it carries the program's source and
 runs it on CPython, which it links instead of compiling. `party` says which of
-the two happened.
+the two happened; `party --strict app.py` refuses the second and reports the
+line and the reason instead. (`--hybrid` is still accepted: it is what `party`
+does anyway.)
+
+Because such a binary runs CPython itself, it behaves like `python app.py`.
+`python3 tests/cpython/suite.py` checks that against CPython's own test suite:
+75 language test modules, 5,500 tests, same results as `python`.
 
 - Everything CPython runs, such a binary runs: `demos/django/` and `demos/fastapi/` have a Django
   project (models, ORM, templates, routing) and a FastAPI app (pydantic

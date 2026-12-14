@@ -6,31 +6,49 @@ PArty compiles a subset of Python. No annotations are needed.
 
 ## What compiles
 
-- **Values:** `int`, `float`, `bool`, `str`, `list`, `dict`, `tuple`, `None`,
-  instances of classes
+- **Values:** `int`, `float`, `bool`, `str`, `list`, `dict`, `set`, `tuple`,
+  `None`, instances of classes
 - **Floats:** `+ - * / // % **`, comparisons, `float() int() round() abs() min()
-  max() sum()`, printing with the same digits as CPython, `f"{x:.2f}"`
+  max() sum()`, `round(x, places)`, printing with the same digits as CPython
 - **Operators:** arithmetic and bit operators, comparisons (chained too),
-  `and` / `or` / `not`, `in`, `is`, conditional expressions
-- **Strings:** `+`, `*`, indexing, slicing, comparison, iteration, f-strings with
-  width / alignment / fill, and the methods `upper lower strip lstrip rstrip
-  split join startswith endswith find count replace isdigit isalpha isalnum
+  `and` / `or` / `not`, `in`, `is`, conditional expressions, `:=`
+- **Strings:** `+`, `*`, indexing, slicing, comparison, iteration, f-strings, and
+  the methods `upper lower strip lstrip rstrip` (with or without characters to
+  strip) `split join startswith endswith find count replace isdigit isalpha isalnum
   isspace`
 - **Lists:** literals, indexing, slicing, `+`, `*`, `==`, `<`, and `append pop
   insert remove index count reverse sort extend clear copy`
 - **Dicts:** literals, `d[k]`, `in`, `del`, `get pop keys values items clear`;
   keys are ints, bools, strings or tuples of those; insertion order is kept
-- **Tuples:** literals, constant indexing, unpacking, comparison, as dict keys,
-  as return values
-- **Comprehensions:** list and dict comprehensions, generator expressions
+- **Sets:** literals, `set()`, `set(iterable)`, set comprehensions, `in`, `len`,
+  `| & - ^` and their `|= &= -= ^=` forms, `== <= < >= >`, and `add remove
+  discard pop clear copy update union intersection difference
+  symmetric_difference issubset issuperset isdisjoint`; items are ints, bools,
+  strings or tuples of those
+- **Format specs:** in f-strings, everything Python accepts for numbers and
+  strings except a spec computed at run time: fill, alignment (`< > ^ =`),
+  sign (`+`, space), `#`, zero padding, width, `,` and `_` separators,
+  precision, and the presentations `d f F e E g G % x X o b s`
+- **Tuples:** literals, indexing, unpacking, comparison, as dict keys, as
+  return values; a tuple whose items have one type can be walked through with
+  `for` and given to `sum`, `sorted`, `list` ...
+- **Comprehensions:** list, dict and set comprehensions, generator expressions
+- **Pattern matching:** `match` with literal, capture, wildcard, `|`, sequence
+  (with `*rest`), mapping and class patterns (`Point(x=0, y=y)`, positional
+  through `__match_args__`, `int()`, `str() as s`), and guards
+- **Starred forms:** `first, *rest = xs`, `[*a, *b]`, `(*t, x)`, `{*a, *b}`,
+  `{**d, "k": v}`
+- **Type syntax:** `type Pair = tuple[int, int]`, generic aliases, and type
+  parameters on functions and classes (`def first[T](xs: list[T]) -> T`)
 - **Statements:** assignment in all its forms, `if`, `while`, `for` (over
   `range`, `enumerate`, lists, strings, dicts, files), `break`, `continue`,
-  `del`, `assert`, `global`, `with`
+  `del`, `assert`, `global`, `nonlocal`, `with`
 - **Files:** `open()` for text files (`r w a x`), `read readline readlines
   write writelines close`, iterating over lines, `with open(...) as f`,
   `print(..., file=f)`
 - **Functions:** functions with up to 8 parameters, default values, keyword
-  arguments, recursion; `lambda`, defs inside functions, and functions passed
+  arguments, `*args`, `f(*a_tuple)`, recursion, decorators (plain, stacked,
+  and with arguments: `@cache`, `@scaled(10)`); `lambda`, defs inside functions, and functions passed
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with
   `key=`, `map`, `filter`
 - **Generators:** functions with `yield` and `yield from`, generator
@@ -45,12 +63,14 @@ PArty compiles a subset of Python. No annotations are needed.
   overriding, `isinstance`, and `__str__ __repr__ __eq__ __lt__ __add__ __len__
   __getitem__ __contains__` and friends
 - **Exceptions:** `raise`, `try` / `except` / `else` / `finally`, the built-in
-  exception classes, and your own
+  exception classes, and your own; `except*` and `ExceptionGroup`
+- **Template strings:** `t"Hello {name}"` gives a `Template` with `strings`,
+  `interpolations` and `values`
 - **Imports:** `import m`, `import m as x`, `from m import a, b as c`, dotted
   names, for your own `.py` files next to the program and for the library
   modules below
 - **Built-ins:** `print len str repr int float bool round ord chr abs min max
-  sum sorted reversed list dict zip any all isinstance input open iter next`
+  sum sorted reversed list dict set zip any all isinstance input open iter next`
 
 No annotations are needed. Types are inferred, and a function is compiled once
 for each combination of argument types it is called with, so `def first(xs):

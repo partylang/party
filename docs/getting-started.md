@@ -52,7 +52,7 @@ $ ./fib
 | `party app.py --run` | Compile and run, without leaving a binary behind |
 | `party app.py -S` | Write the assembly to `app.s` (`-o -` prints it) |
 | `party app.py --ir` | Print the intermediate representation |
-| `party --hybrid app.py` | If the program is outside what PArty compiles, build a binary that runs it on CPython; see [Hybrid binaries](hybrid.md) |
+| `party --strict app.py` | Only compile to assembly: refuse a program outside what PArty compiles, with the line and the reason. Without it such a program becomes a binary that runs on CPython; see [Hybrid](hybrid.md) |
 | `party --shared hot.py` | Build a library of compiled functions for `party.accel`; see [Accelerator](accelerator.md) |
 | `party app.py --leak-check` | Make the program fail at exit if it did not free its memory |
 

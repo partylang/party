@@ -22,11 +22,12 @@ import struct
 from . import ir
 from .lower_class import ClassMixin
 from .lower_data import DataMixin
+from .lower_match import MatchMixin
 from .lower_fn import WRAPPED, FnMixin
 from .lower_gen import EAGER, GenMixin, is_generator, lazy_genexp_names
 from .lower_mod import ModuleMixin
-from .typesys import (BOOL, FLOAT, FnT, GenT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, TupleT, Var,
-                      accept, detach, fits, free_vars, fresh, is_ref, mangle, maybe_ref, resolve, show, unify)
+from .typesys import (BOOL, FLOAT, FnT, GenT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, SetT, TupleT,
+                      Var, accept, detach, fits, free_vars, fresh, is_ref, mangle, maybe_ref, resolve, show, unify)
 from .vals import (FIELDS, G_FRAME, ITEMS, LEN, FuncInfo, Module, Scope, Template, Val, local_names, stored_names,
                    walk_scope)
 
@@ -35,6 +36,7 @@ ARITH = {ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.FloorDiv: "floordi
 DUNDER = {ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__", ast.FloorDiv: "__floordiv__",
           ast.Mod: "__mod__", ast.Lt: "__lt__", ast.LtE: "__le__", ast.Gt: "__gt__", ast.GtE: "__ge__"}
 CONDS = {ast.Eq: "eq", ast.NotEq: "ne", ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge"}
+SET_OPS = {ast.BitOr: 0, ast.BitAnd: 1, ast.Sub: 2, ast.BitXor: 3}
 INVERT = {"eq": "ne", "ne": "eq", "lt": "ge", "ge": "lt", "gt": "le", "le": "gt", "lo": "hs", "hs": "lo"}
 # Float comparisons: "f" + the ARM condition to test after fcmp. The opposite
 # of "less than" is not "greater or equal" here: both are false for a NaN.
@@ -114,7 +116,7 @@ def bound_names(node):
     return names
 
 
-class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
+class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin):
     def __init__(self, source, path, rt_tree, leak_check=False, shared=False):
         self.rt_tree = rt_tree
         self.leak_check = leak_check
@@ -185,14 +187,20 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
         a = node.args
         if node.decorator_list:
             raise CompileError("decorators are not supported", node)
-        if a.vararg or a.kwarg or a.kwonlyargs:
-            raise CompileError("*args, **kwargs and keyword-only parameters are not supported", node)
+        if a.kwarg or a.kwonlyargs:
+            raise CompileError("**kwargs and keyword-only parameters are not supported", node)
         args = a.posonlyargs + a.args
-        if len(args) > 8:
+        if len(args) + (1 if a.vararg else 0) > 8:
             raise CompileError("functions can take at most 8 parameters", node)
+        # def f[T](x: T): an annotation that names a type parameter says nothing about the type
+        open_names = {tp.name for tp in getattr(node, "type_params", [])} | getattr(self, "class_type_params", set())
+
+        def is_open(annotation):
+            return bool(open_names & {x.id for x in ast.walk(annotation) if isinstance(x, ast.Name)})
+
         params = []
         for p in args:
-            typ = self.annotation(p.annotation) if p.annotation else None
+            typ = self.annotation(p.annotation) if p.annotation and not is_open(p.annotation) else None
             if typ is NONE:
                 raise CompileError(f"parameter '{p.arg}' cannot be None", p)
             params.append((p.arg, typ))
@@ -205,15 +213,22 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
             if not (isinstance(d, ast.Constant) or (isinstance(d, ast.UnaryOp) and isinstance(d.operand, ast.Constant))):
                 raise CompileError("default values must be literals", d)
         gen = is_generator(node)    # what it returns is a generator then, whatever the annotation says
-        ret = self.annotation(node.returns) if node.returns is not None and not gen else None
+        ret = self.annotation(node.returns) if node.returns is not None and not gen and not is_open(node.returns) \
+            else None
+        if a.vararg:    # *args: one more parameter, a tuple of whatever each call passes
+            params.append((a.vararg.arg, None))
         tmpl = Template(node, params, ret, defaults, cls)
         tmpl.module = self.cur
+        tmpl.vararg = bool(a.vararg)
         tmpl.gen = gen
         return tmpl
 
     def annotation(self, node):
         if isinstance(node, ast.Constant) and node.value is None:
             return NONE
+        alias = self.alias_annotation(node)     # type Pair = tuple[int, int]
+        if alias is not None:
+            return self.annotation(alias)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in self.classes:
             return ObjT(self.classes[node.value], fixed=True)
         if isinstance(node, ast.Name):
@@ -225,6 +240,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
             args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
             if node.value.id == "list" and len(args) == 1:
                 return ListT(self.annotation(args[0]))
+            if node.value.id == "set" and len(args) == 1:
+                return SetT(self.annotation(args[0]))
             if node.value.id == "dict" and len(args) == 2:
                 return DictT(self.annotation(args[0]), self.annotation(args[1]))
             if node.value.id == "tuple":
@@ -252,9 +269,13 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
             owner = mangle(tmpl.cls.name) + "." if tmpl.cls else ""
             suffix = f"__{len(tmpl.instances) + 1}" if tmpl.instances else ""
             params = [(pname, t) for (pname, _), t in zip(tmpl.params, final)]
-            # two functions can each hold a nested def of the same name: the line tells them apart
-            where = f"_{tmpl.node.lineno}" if tmpl.nested_name else ""
-            symbol = "_py_" + tmpl.module.prefix + owner + mangle(name) + where + suffix
+            symbol = "_py_" + tmpl.module.prefix + owner + mangle(name) + suffix
+            taken = self.__dict__.setdefault("symbols", set())
+            base, k = symbol, 1
+            while symbol in taken:      # two nested defs of one name, in different functions
+                k += 1
+                symbol = f"{base}$n{k}"
+            taken.add(symbol)
             ret = GenT(Var(), Var(), Var()) if tmpl.gen else tmpl.ret or Var()
             info = FuncInfo(tmpl.node, params, ret, symbol, cls=tmpl.cls)
             info.module = tmpl.module
@@ -349,6 +370,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
                 self.declare_class(st)
             elif isinstance(st, ast.FunctionDef):
                 self.funcs[st.name] = self.template(st)
+            elif isinstance(st, ast.TypeAlias):
+                self.stmt_TypeAlias(st)     # the annotations of the functions below may use it
             elif isinstance(st, (ast.Import, ast.ImportFrom)):
                 self.bind_import(st)    # classes and functions below may refer to what it brings in
             for lam in ast.walk(st):    # a module-level lambda reads module variables from memory
@@ -587,6 +610,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
         entry = self.descs[key] = [f"Ldesc{len(self.descs)}", None]
         if isinstance(t, ListT):
             entry[1] = [4, self.desc_label(t.elem)]
+        elif isinstance(t, SetT):
+            entry[1] = [9, self.desc_label(t.elem)]
         elif isinstance(t, DictT):
             entry[1] = [5, self.desc_label(t.key), self.desc_label(t.val)]
         elif isinstance(t, TupleT):
@@ -760,12 +785,15 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
         self.emit("itof", reg, [v.reg])
         return reg
 
-    def prelude(self, name, vals, node):
-        """Call a helper written in Python, from party/lib/_float.py."""
+    def prelude_module(self, node):
         mod = self.find_module("_float", node)
         if mod.state == "new":
             self.lower_module(mod)
-        return self.call_template(mod.funcs[name], vals, node)
+        return mod
+
+    def prelude(self, name, vals, node):
+        """Call a helper written in Python, from party/lib/_float.py."""
+        return self.call_template(self.prelude_module(node).funcs[name], vals, node)
 
     def cset(self, dst, cond, a, b):
         if len(cond) == 3:
@@ -930,6 +958,14 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
         if isinstance(target, ast.Name):
             current = self.expr(ast.copy_location(ast.Name(target.id, ast.Load()), target))
             self.yield_at = (n.value, True)     # total += yield total
+            if isinstance(resolve(current.type), SetT) and op in SET_OPS:
+                # s |= t changes the set itself, so every other name for it sees the change
+                t = resolve(current.type)
+                result = self.binop(n, op, Val(current.reg, current.type), self.expr(n.value))
+                self.rt("set_assign", current.reg, self.own(result), self.desc(t.elem),
+                        self.lazy(lambda: 1 if is_ref(t.elem) else 0), typ=NONE)
+                self.release(current)
+                return
             self.assign_name(target, self.binop(n, op, current, self.expr(n.value)))
         elif isinstance(target, ast.Subscript):
             self.aug_subscript(n)
@@ -1047,8 +1083,11 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
         if isinstance(t, ObjT) and t.cls.find("__iter__"):  # __iter__ gives the list to walk
             v = self.invoke(v, "__iter__", [], it)
             t = self.known(v, it)
-        if isinstance(t, DictT):    # a dict is walked through a snapshot of its keys
-            keys = self.rt("dict_list", v.reg, self.const(0), typ=ListT(t.key))
+        if isinstance(t, TupleT):           # a tuple whose items have one type: as a list
+            v = self.listed(v, it)
+            t = resolve(v.type)
+        if isinstance(t, (DictT, SetT)):    # a dict or set is walked through a snapshot of its keys
+            keys = self.rt("dict_list", v.reg, self.const(0), typ=ListT(t.key if isinstance(t, DictT) else t.elem))
             self.release(v)
             v = Val(keys, keys.type, owned=True)
             t = keys.type
@@ -1236,11 +1275,17 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
                 self.release(b)
                 return cond, a.reg, b.reg
             raise CompileError(f"{ta.cls.name} has no {method}()", n)
-        if not unify(ta, tb) or not isinstance(ta, (ListT, TupleT, DictT)):
+        if not unify(ta, tb) or not isinstance(ta, (ListT, TupleT, DictT, SetT)):
             raise CompileError(f"cannot compare {show(ta)} and {show(tb)}", n)
         if cond in ("eq", "ne"):
             reg = self.rt("val_eq", a.reg, b.reg, self.desc(ta))
             cond = INVERT[cond]     # val_eq gives 1 for equal
+        elif isinstance(ta, SetT):  # <= and < ask whether one set is inside the other
+            self.not_none(a)
+            self.not_none(b)
+            small, big = (a, b) if cond in ("le", "lt") else (b, a)
+            reg = self.rt("set_rel", small.reg, big.reg, self.desc(ta.elem), self.const(1 if cond in ("lt", "gt") else 0))
+            cond = "ne"
         elif isinstance(ta, DictT):
             raise CompileError("dicts have no order", n)
         else:
@@ -1332,6 +1377,17 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
 
     def binop(self, n, op, a, b):
         ta, tb = resolve(a.type), resolve(b.type)
+        if isinstance(ta, SetT) or isinstance(tb, SetT):
+            if op not in SET_OPS or not unify(ta, tb):
+                raise CompileError(f"operator {op.__name__} does not work on {show(ta)} and {show(tb)}", n)
+            self.not_none(a)
+            self.not_none(b)
+            elem = resolve(a.type).elem
+            reg = self.rt("set_op", a.reg, b.reg, self.desc(elem), self.lazy(lambda: 1 if is_ref(elem) else 0),
+                          self.const(SET_OPS[op]), typ=resolve(a.type))
+            self.release(a)
+            self.release(b)
+            return Val(reg, reg.type, owned=True)
         for x, y in ((ta, tb), (tb, ta)):   # an unknown side next to a float is a float
             if isinstance(x, Var) and y is FLOAT:
                 unify(x, FLOAT)
@@ -1406,6 +1462,11 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
         both_bool = ta is BOOL and tb is BOOL and op in (ast.BitAnd, ast.BitOr, ast.BitXor)
         dst.type = BOOL if both_bool else INT
         return Val(dst, dst.type)
+
+    def expr_NamedExpr(self, n):
+        """(name := value): assign, and the value is also the result."""
+        self.assign_name(n.target, self.expr(n.value))
+        return self.expr(ast.copy_location(ast.Name(n.target.id, ast.Load()), n))
 
     def expr_UnaryOp(self, n):
         if isinstance(n.op, ast.Not):
@@ -1491,8 +1552,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
     # ---- calls ----------------------------------------------------------
 
     def expr_Call(self, n):
-        if any(isinstance(a, ast.Starred) for a in n.args) or any(k.arg is None for k in n.keywords):
-            raise CompileError("* and ** in calls are not supported", n)
+        if any(k.arg is None for k in n.keywords):
+            raise CompileError("** in calls is not supported", n)
         func = n.func
         if isinstance(func, ast.Attribute):
             if isinstance(func.value, ast.Call) and isinstance(func.value.func, ast.Name) \
@@ -1555,9 +1616,24 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
     def bind_args(self, tmpl, n, skip=0):
         """Evaluate the arguments of a call, in parameter order."""
         names = [pname for pname, _ in tmpl.params[skip:]]
-        if len(n.args) > len(names):
-            raise CompileError(f"{tmpl.name}() takes {len(names)} arguments but {len(n.args)} were given", n)
-        vals = [self.expr(arg) for arg in n.args] + [None] * (len(names) - len(n.args))
+        if tmpl.vararg:
+            names.pop()
+        given = []
+        for arg in n.args:
+            if isinstance(arg, ast.Starred):    # f(*t): the items of a tuple, one argument each
+                packed = self.expr(arg.value)
+                t = self.known(packed, arg)
+                if not isinstance(t, TupleT):
+                    raise CompileError(f"only a tuple can be spread with * in a call, not {show(t)} "
+                                       "(the number of arguments must be known when compiling)", arg)
+                given += [self.field(packed.reg, i, typ) for i, typ in enumerate(t.elems)]
+                self.release(packed)
+            else:
+                given.append(self.expr(arg))
+        extra = given[len(names):]
+        if extra and not tmpl.vararg:
+            raise CompileError(f"{tmpl.name}() takes {len(names)} arguments but {len(given)} were given", n)
+        vals = given[:len(names)] + [None] * (len(names) - len(given))
         for kw in n.keywords:
             if kw.arg not in names or vals[names.index(kw.arg)] is not None:
                 raise CompileError(f"{tmpl.name}() got an unexpected or repeated argument '{kw.arg}'", n)
@@ -1567,6 +1643,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin):
                 if name not in tmpl.defaults:
                     raise CompileError(f"{tmpl.name}() is missing the argument '{name}'", n)
                 vals[i] = self.expr(tmpl.defaults[name])
+        if tmpl.vararg:
+            vals.append(self.make_tuple(extra, n))
         return vals
 
     def call_template(self, tmpl, vals, n):

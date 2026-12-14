@@ -1,13 +1,6 @@
-# error: Nonlocal statements are not supported
-def counter():
-    count = 0
-
-    def step():
-        nonlocal count
-        count += 1
-        return count
-
-    return step()
+# error: **kwargs and keyword-only parameters are not supported
+def describe(**options):
+    return len(options)
 
 
-print(counter())
+print(describe(size=1))

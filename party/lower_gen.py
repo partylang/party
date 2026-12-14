@@ -225,15 +225,21 @@ class GenMixin:
                 self.closing = False
             self.emit("jmp", extra=s.exit)
         self.place(end)
-        result = self.new(t.ret)
-        self.emit("load", result, [inner], (G_RESULT, 8))
-        self.emit("store", srcs=[self.const(0), inner], extra=(G_RESULT, 8))
+        result = self.gen_result(inner, t)
         self.emit("decref", srcs=[inner])
         self.emit("const", inner, extra=0)
         if used:
-            return Val(result, t.ret, owned=True)
-        self.emit("decref", srcs=[result])
+            return result
+        self.release(result)
         return self.none_val()
+
+    def gen_result(self, g, t):
+        """Take what the finished generator in register g returned (None if
+        it did not return anything, or was closed) out of it."""
+        result = self.new(t.ret)
+        self.emit("load", result, [g], (G_RESULT, 8))
+        self.emit("store", srcs=[self.const(0), g], extra=(G_RESULT, 8))
+        return Val(result, t.ret, owned=True)
 
     def gen_pause(self, reg):
         """The yield itself. Handler records of the `try` blocks around it
@@ -390,7 +396,7 @@ class GenMixin:
             self.lower_module(mod)
         return mod.funcs[name]
 
-    def listed(self, v, node):
+    def drained(self, v, node):
         """v, or the list of everything it gives if it is a generator."""
         if isinstance(resolve(v.type), GenT):
             self.not_none(v)
@@ -509,7 +515,7 @@ class GenMixin:
         self.not_none(vals[0])
         if name == "sum":
             if elem is FLOAT:   # needs the corrections that sum() of a list of floats makes
-                return self.prelude("sum_floats", [self.listed(vals[0], n)], n)
+                return self.prelude("sum_floats", [self.drained(vals[0], n)], n)
             if elem is not INT and elem is not BOOL:
                 raise CompileError(f"sum() needs ints or floats, not {show(elem)}", n)
             return self.call_template(self.gen_helper("total", n), vals, n)

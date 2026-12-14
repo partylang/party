@@ -14,12 +14,12 @@ what their locals held is leaked.
 import ast
 
 from .lower_fn import STR_FUNCS
-from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, TupleT, Var, accept,
+from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, SetT, TupleT, Var, accept,
                       common, detach, is_ref, is_subclass, mangle, maybe_ref, resolve, show, unify)
 from .vals import C_SLOTS, FIELDS, Slot, Val
 
 PRIMITIVE = {"int": (INT, BOOL), "bool": (BOOL,), "str": (STR,), "float": (FLOAT,)}
-CONTAINER = {"list": ListT, "dict": DictT, "tuple": TupleT}
+CONTAINER = {"list": ListT, "dict": DictT, "tuple": TupleT, "set": SetT}
 
 
 class ClassMixin:
@@ -51,11 +51,19 @@ class ClassMixin:
             base = mod.classes.get(name)
         cls = self.classes[node.name] = ClassInfo(node.name, base, node)
         cls.label = "Lcls_" + mangle(self.cur.prefix + node.name)
+        # class Box[T]: an annotation that names T says nothing about the type
+        self.class_type_params = {tp.name for tp in getattr(node, "type_params", [])}
         for st in node.body:
             if isinstance(st, ast.FunctionDef):
                 cls.methods[st.name] = self.template(st, cls)
             elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.value is None:
-                cls.fields.setdefault(st.target.id, self.annotation(st.annotation))
+                names = {x.id for x in ast.walk(st.annotation) if isinstance(x, ast.Name)}
+                cls.fields.setdefault(st.target.id, Var() if names & self.class_type_params
+                                      else self.annotation(st.annotation))
+            elif isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) \
+                    and st.targets[0].id == "__match_args__" and isinstance(st.value, (ast.Tuple, ast.List)) \
+                    and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in st.value.elts):
+                cls.match_args = [e.value for e in st.value.elts]   # for positional patterns in match
             elif not isinstance(st, ast.Pass) and not (isinstance(st, ast.Expr) and isinstance(st.value, ast.Constant)):
                 raise CompileError("a class body can only hold methods and annotated field names", st)
         for st in node.body:    # every `self.x = ...` in a method makes x a field
@@ -65,6 +73,7 @@ class ClassMixin:
                     if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) \
                             and isinstance(n.value, ast.Name) and n.value.id == me:
                         cls.fields.setdefault(n.attr, Var())
+        self.class_type_params = set()
         if len(cls.fields) > 60:
             raise CompileError("a class can have at most 60 fields", node)
 

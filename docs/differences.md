@@ -22,6 +22,26 @@ cannot:
 - When an exception leaves a function, what that function's variables held is
   not freed. Objects that refer to each other in a cycle are never freed
   (a generator stored in a field of the object whose method made it, say).
+- A set keeps its items in the order they were added, and `pop()` takes the
+  one added first. CPython orders a set by hash value, which for strings
+  changes from run to run. Use `sorted(s)` where the order shows.
+- `*args` is compiled once for every combination of argument types the
+  function is called with, so `f(*t)` needs a tuple: its length must be known
+  when compiling. `**kwargs` and decorators on methods are not supported.
+  `functools.wraps` changes nothing (compiled functions have no `__name__`),
+  and `functools.lru_cache` never drops an entry.
+- In `match`, what the subject's type already decides is decided when
+  compiling: a case that can never match is left out, and its patterns are not
+  checked further. A `|` pattern cannot bind names, and `**rest` in a mapping
+  pattern is not supported. A class used with different type arguments
+  (`Box[int]` and `Box[str]`) still has one type per field.
+- An `ExceptionGroup` has `message` and `exceptions`; `split()`, `subgroup()`
+  and nested groups are not there. In `except*`, an exception raised inside a
+  handler leaves the statement at once, where Python collects it with the
+  ones not yet handled.
+- A template string's `strings`, `interpolations` and `values` are lists, not
+  tuples, and all the values interpolated by a program's template strings
+  must have one type.
 - `print(obj)` for a class without `__str__` prints `<Name object>`.
 - `d.items()`, `zip(...)`, `reversed(...)`, `map(...)` and `filter(...)`
   build lists right away, and so does a generator expression written directly

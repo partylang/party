@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.3%C3%97%20CPython-e76624?style=for-the-badge" alt="8.3 times the speed of CPython"></a>
-  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-45%20of%2045-2ea44f?style=for-the-badge" alt="45 of 45 tests pass"></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-57%20of%2057-2ea44f?style=for-the-badge" alt="57 of 57 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>
@@ -28,6 +28,13 @@ few words on a heap that the compiled code manages itself.
 
 It does not need type annotations. It infers types, and compiles a function
 once for every combination of argument types you call it with.
+
+**Every Python program builds.** `party app.py` compiles the program to
+assembly when it can type it; when it cannot (it imports Django, mixes types
+in one list, needs big integers), the same command still gives you one binary,
+which runs on the Python inside it with its computing functions compiled.
+CPython's own test suite is the yardstick: a PArty binary runs 75 of its
+language test modules, 5,500 tests, with the same results as `python`.
 
 ## Thirty seconds
 
@@ -84,8 +91,8 @@ python3 bench/run.py        # measure it yourself
 
 | | Command | What you get |
 |---|---|---|
-| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. For programs inside [what PArty compiles](docs/language.md). |
-| **Hybrid** | `party --hybrid app.py` | Any Python program as one binary, Django and FastAPI included. It runs on the CPython it links, and its functions that only compute are compiled automatically. |
+| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. What happens for programs inside [what PArty compiles](docs/language.md); `--strict` insists on it. |
+| **Hybrid** | `party app.py` | What the same command does for every other Python program, Django and FastAPI included: one binary that runs on the CPython it links, with its functions that only compute compiled automatically. |
 | **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
 
 ## A real service
@@ -124,7 +131,7 @@ cd demos
 ./run.sh flask
 ```
 
-The Flask app does not mention PArty. Built with `party --hybrid`, its prime
+The Flask app does not mention PArty. Built with `party`, its prime
 counting route drops from 246 ms to 13 ms. [How to run them](demos/README.md).
 
 ---
@@ -133,18 +140,19 @@ counting route drops from 246 ms to 13 ms. [How to run them](demos/README.md).
 
 | | |
 |---|---|
-| **Values** | `int` `float` `bool` `str` `list` `dict` `tuple` `None`, instances of your classes |
-| **Control** | `if` `while` `for` `break` `continue` `with` `try` / `except` / `else` / `finally` `raise` `assert` |
-| **Functions** | defaults, keyword arguments, recursion, `lambda`, nested defs, functions as arguments and results |
+| **Values** | `int` `float` `bool` `str` `list` `dict` `set` `tuple` `None`, instances of your classes |
+| **Control** | `if` `while` `for` `break` `continue` `match` `with` `try` / `except` / `else` / `finally` `raise` `assert` |
+| **Functions** | defaults, keyword arguments, `*args`, decorators, recursion, `lambda`, nested defs, functions as arguments and results |
 | **Classes** | fields, methods, single inheritance, `super()`, overriding, `__str__` `__eq__` `__lt__` `__add__` `__len__` and friends |
-| **Text** | f-strings with width and precision, slicing, 16 `str` methods, exact float printing |
-| **Containers** | comprehensions, `sorted` / `min` / `max` with `key=`, `map` `filter` `zip` `enumerate`, tuples as dict keys |
+| **Text** | f-strings with Python's number formats (`:,.2f` `:.3e` `:#x` `:+.1%` ...), slicing, 16 `str` methods, exact float printing |
+| **Containers** | list, dict and set comprehensions, `sorted` / `min` / `max` with `key=`, `map` `filter` `zip` `enumerate`, tuples as dict keys |
 | **Files** | `open` for text, `read` `readline` `write`, `with open(...) as f`, `print(..., file=f)` |
-| **Modules** | your own files, and PArty's versions of `math` `random` `os` `os.path` `sys` `time` `string` `bisect` `heapq` `keyword` |
+| **Modules** | your own files, and PArty's versions of `math` `random` `os` `os.path` `sys` `time` `string` `bisect` `heapq` `functools` `keyword` |
 
-**Not yet:** generators, decorators, `*args`, big integers, sets, binary files,
-and anything whose type changes at run time. A program that uses them is
-rejected with the line and the reason, or built with `--hybrid`. The exact
+**Not compiled to assembly yet:** generators, async, `**kwargs`, big integers,
+binary files, and anything whose type changes at run time. A program that uses
+them is built as a hybrid binary; with `--strict` it is rejected with the line
+and the reason. The exact
 rules are in [Language](docs/language.md), and every known difference from
 CPython is in [Differences](docs/differences.md).
 

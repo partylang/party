@@ -47,9 +47,12 @@ def main(argv=None):
     ap.add_argument("-S", dest="asm_only", action="store_true", help="emit assembly only, do not assemble")
     ap.add_argument("--ir", action="store_true", help="emit the intermediate representation instead")
     ap.add_argument("-r", "--run", action="store_true", help="run the program after building it")
+    ap.add_argument("--strict", action="store_true",
+                    help="only compile to assembly: refuse a program that is outside what PArty compiles, "
+                         "with the line and the reason")
     ap.add_argument("--hybrid", action="store_true",
-                    help="if the program is outside what PArty compiles, build a binary that runs it "
-                         "on CPython instead (links the Python that runs party)")
+                    help="what party does anyway unless --strict is given: a program outside what PArty "
+                         "compiles becomes a binary that runs on the Python inside it")
     ap.add_argument("--no-auto", action="store_true",
                     help="with --hybrid: do not compile any function of a program that runs on CPython")
     ap.add_argument("--leak-check", action="store_true",
@@ -100,11 +103,15 @@ def main(argv=None):
         if e.in_runtime:
             sys.exit(f"party: internal error in runtime function {e.in_runtime}(), rt.py line {e.lineno}: {e}")
         problem = f"{e.path or args.source}:{e.lineno}: {e}"
-        if not args.hybrid or args.ir:
+        # Every Python program builds: one PArty cannot compile whole becomes a
+        # hybrid binary. --strict, and the options that only make sense for
+        # pure assembly, ask for the error instead.
+        if (args.strict or args.ir or args.leak_check) and not args.hybrid:
             sys.exit(f"{e.path or args.source}:{e.lineno}: error: {e}")
         python_lib = hybrid.library()
         if python_lib is None:
-            sys.exit(f"{problem}\nparty: --hybrid needs a Python built as a shared library; this one is not")
+            sys.exit(f"{e.path or args.source}:{e.lineno}: error: {e}\nparty: the program could still be built to "
+                     "run on CPython, but that needs a Python built as a shared library, and this one is not")
         print(f"party: not compiled to assembly ({problem}); this binary will run on CPython", file=sys.stderr)
         parts = None if args.no_auto else hybrid.compile_parts(source, args.source)
         if parts:

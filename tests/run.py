@@ -8,6 +8,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTY = [sys.executable, "-m", "party"]
+STRICT = PARTY + ["--strict"]     # these programs must compile to assembly, or fail as the test expects
 ENV = dict(os.environ, PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
 
 
@@ -35,7 +36,7 @@ for path in programs:
     # ... except where exceptions are used: frames an exception passes through are not cleaned up
     with open(path) as f:
         leaks = "try:" in f.read()
-    code, out, err = run(PARTY + ["--run", path] + ([] if leaks else ["--leak-check"]))
+    code, out, err = run(STRICT + ["--run", path] + ([] if leaks else ["--leak-check"]))
     report((code, out) == (want_code, want_out), path,
            f"  CPython: exit {want_code}\n{want_out}\n  PArty: exit {code}\n{out}{err}")
 
@@ -48,7 +49,7 @@ for path in sorted(glob.glob(os.path.join(ROOT, "tests", "party_only", "*.py")))
                 break
             key, _, value = line[2:].partition(":")
             want[key] = value.strip()
-    code, out, err = run(PARTY + ["--run", "--leak-check", path])
+    code, out, err = run(STRICT + ["--run", "--leak-check", path])
     ok = code == int(want["exit"]) and want["stderr"] in err and out.strip() == want.get("stdout", "")
     report(ok, path, f"  expected {want}\n  got exit {code}\n{out}{err}")
 
@@ -80,7 +81,7 @@ if hybrid.library() is not None:
 for path in sorted(glob.glob(os.path.join(ROOT, "tests", "errors", "*.py"))):
     with open(path) as f:
         want = f.readline().removeprefix("# error:").strip()
-    code, out, err = run(PARTY + ["-S", "-o", "-", path])
+    code, out, err = run(STRICT + ["-S", "-o", "-", path])
     report(code != 0 and want in err, path,
            f"  expected a compile error containing: {want}\n  got exit {code}: {err}")
 

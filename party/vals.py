@@ -1,5 +1,6 @@
 """Small shared pieces of the lowering stage."""
 import ast
+import copy
 import collections
 import os
 
@@ -46,7 +47,237 @@ class Template:
         self.captures = []          # for a lambda or nested def: outer variables it uses, passed as leading parameters
         self.nested_name = None     # for a nested def: its own name, so it can call itself
         self.gen = False            # the body contains `yield`: a generator function
+        self.vararg = False         # the last parameter is *args: it gets the extra arguments as a tuple
         self.instances = []
+
+
+class Undecorate(ast.NodeTransformer):
+    """A decorated def becomes what Python defines it to be: the plain
+    function, then `name = decorator(function)`. Defs in classes are left
+    alone (decorated methods are refused later)."""
+
+    def visit_ClassDef(self, node):
+        return node
+
+    def visit_FunctionDef(self, node):
+        self.generic_visit(node)
+        if not node.decorator_list:
+            return node
+        hidden = f"_{node.name}__undecorated"
+        value = ast.Name(hidden, ast.Load())
+        for decorator in reversed(node.decorator_list):
+            value = ast.Call(decorator, [value], [])
+        assign = ast.Assign([ast.Name(node.name, ast.Store())], value)
+        plain = ast.FunctionDef(name=hidden, args=node.args, body=node.body, decorator_list=[],
+                                returns=node.returns, type_params=[])
+        for made in (plain, assign):
+            ast.copy_location(made, node)
+            ast.fix_missing_locations(made)
+        return [plain, assign]
+
+
+class PrepareMatch(ast.NodeTransformer):
+    """`match subject:` first puts the subject in a variable, so that the
+    patterns can look at it as often as they need."""
+
+    def visit_Match(self, node):
+        self.generic_visit(node)
+        name = f"match__{node.lineno}_{node.col_offset}"
+        assign = ast.Assign([ast.Name(name, ast.Store())], node.subject)
+        node.subject = ast.Name(name, ast.Load())
+        for made in (assign, node.subject):
+            ast.copy_location(made, node)
+        return [ast.fix_missing_locations(assign), ast.fix_missing_locations(node)]
+
+
+def call(name, *args):
+    return ast.Call(ast.Name(name, ast.Load()), list(args), [])
+
+
+def name_of(text, store=False):
+    return ast.Name(text, ast.Store() if store else ast.Load())
+
+
+class ExceptStar(ast.NodeTransformer):
+    """try / except* becomes an ordinary try. An exception group that
+    arrives is taken apart: every except* clause gets the exceptions of its
+    type as a new group, and what no clause took is raised again. An
+    exception that is not a group is handled by the first clause of its type,
+    wrapped in a group of one."""
+
+    def visit_TryStar(self, node):
+        self.generic_visit(node)
+        uid = f"{node.lineno}_{node.col_offset}"
+        group, rest, hit, one, item = (f"{w}__{uid}" for w in ("group", "rest", "hit", "one", "item"))
+        whole = [ast.Assign([name_of(rest, True)], ast.Attribute(name_of(group), "exceptions", ast.Load()))]
+        naked = []
+        for h in node.handlers:
+            def chosen(negate, h=h):
+                test = call("isinstance", name_of(item), h.type)
+                if negate:
+                    test = ast.UnaryOp(ast.Not(), test)
+                loop = ast.comprehension(name_of(item, True), name_of(rest), [test], 0)
+                return ast.ListComp(name_of(item), [loop])
+
+            message = ast.Attribute(name_of(group), "message", ast.Load())
+            bind = [ast.Assign([name_of(h.name, True)], call("ExceptionGroup", message, name_of(hit)))] if h.name else []
+            whole += [ast.Assign([name_of(hit, True)], chosen(False)),
+                      ast.Assign([name_of(rest, True)], chosen(True)),
+                      ast.If(name_of(hit), bind + h.body, [])]
+            alone = ast.List([name_of(one)], ast.Load())
+            bind = [ast.Assign([name_of(h.name, True)], call("ExceptionGroup", ast.Constant(""), alone))] if h.name else []
+            naked.append(ast.ExceptHandler(h.type, one, bind + copy.deepcopy(h.body)))
+        again = call("ExceptionGroup", ast.Attribute(name_of(group), "message", ast.Load()), name_of(rest))
+        whole.append(ast.If(name_of(rest), [ast.Raise(again, None)], []))
+        handlers = [ast.ExceptHandler(name_of("ExceptionGroup"), group, whole)] + naked
+        made = ast.Try(node.body, handlers, node.orelse, node.finalbody)
+        return ast.fix_missing_locations(ast.copy_location(made, node))
+
+
+class TemplateStrings(ast.NodeTransformer):
+    """t"..." becomes Template([the text parts], [Interpolation(value, source, conversion, format spec), ...])."""
+
+    def visit_TemplateStr(self, node):
+        self.generic_visit(node)
+        strings, parts, text = [], [], ""
+        for value in node.values:
+            if isinstance(value, ast.Constant):
+                text += value.value
+                continue
+            strings.append(ast.Constant(text))
+            text = ""
+            conversion = ast.Constant(chr(value.conversion) if value.conversion != -1 else None)
+            spec = value.format_spec if value.format_spec is not None else ast.Constant("")
+            parts.append(call("Interpolation", value.value, ast.Constant(value.str), conversion, spec))
+        strings.append(ast.Constant(text))
+        made = call("Template", ast.List(strings, ast.Load()), ast.List(parts, ast.Load()))
+        return ast.fix_missing_locations(ast.copy_location(made, node))
+
+
+# Names that come from one of PArty's own modules without being imported.
+IMPLICIT = {"ExceptionGroup": "_groups", "Template": "_templates", "Interpolation": "_templates"}
+
+
+def prepare(tree):
+    """Everything that is done to a syntax tree before it is lowered."""
+    tree = Undecorate().visit(tree)
+    tree = PrepareMatch().visit(tree)
+    tree = ExceptStar().visit(tree)
+    if hasattr(ast, "TemplateStr"):
+        tree = TemplateStrings().visit(tree)
+    used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} & set(IMPLICIT)
+    own = {n.name for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
+    own |= {a.asname or a.name for n in tree.body if isinstance(n, ast.ImportFrom) for a in n.names}
+    for name in sorted(used - own, reverse=True):
+        bring = ast.ImportFrom(IMPLICIT[name], [ast.alias(name)], 0)
+        tree.body.insert(0, ast.fix_missing_locations(ast.copy_location(bring, tree.body[0])))
+    return without_nonlocals(tree)
+
+
+# ---- nonlocal -------------------------------------------------------------
+# A variable that an inner function changes with `nonlocal` cannot be copied
+# into that function, the way other outer variables are. It is moved into a
+# one-item list, a cell, that both functions hold: every `x` becomes
+# `x__cell[0]`. This is done on the syntax tree, before anything else sees it.
+
+def scope_of(fn):
+    """(names local to a def or lambda, names it declares nonlocal, the defs and lambdas directly inside it)."""
+    a = fn.args
+    params = {p.arg for p in a.posonlyargs + a.args + a.kwonlyargs}
+    params |= {p.arg for p in (a.vararg, a.kwarg) if p is not None}
+    body = fn.body if isinstance(fn.body, list) else [fn.body]
+    nodes = list(walk_scope(body))
+    declared = {name for n in nodes if isinstance(n, ast.Nonlocal) for name in n.names}
+    nested = [n for n in nodes if isinstance(n, (ast.FunctionDef, ast.Lambda))]
+    return (params | stored_names(body)) - declared, declared, nested
+
+
+def cells_needed(fn):
+    """Names that this function, or one inside it, changes in a function around it."""
+    local, declared, nested = scope_of(fn)
+    out = set(declared)
+    for inner in nested:
+        out |= cells_needed(inner) - local
+    return out
+
+
+class IntoCells(ast.NodeTransformer):
+    def __init__(self, names):
+        self.names = names
+
+    def cell(self, name, node):
+        return ast.copy_location(ast.Name(name + "__cell", ast.Load()), node)
+
+    def visit_Name(self, node):
+        if node.id not in self.names:
+            return node
+        return ast.copy_location(ast.Subscript(self.cell(node.id, node), ast.Constant(0), node.ctx), node)
+
+    def store(self, node, target, value):
+        """x = value: the first one fills the cell, later ones replace what is in it."""
+        call = ast.Call(ast.Name("__cell_set", ast.Load()), [self.cell(target.id, node), self.visit(value)], [])
+        return ast.fix_missing_locations(ast.copy_location(ast.Expr(call), node))
+
+    def visit_Assign(self, node):
+        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id in self.names:
+            return self.store(node, node.targets[0], node.value)
+        return self.generic_visit(node)
+
+    def visit_AnnAssign(self, node):
+        if isinstance(node.target, ast.Name) and node.target.id in self.names and node.value is not None:
+            return self.store(node, node.target, node.value)
+        return self.generic_visit(node)
+
+    def visit_Nonlocal(self, node):
+        node.names = [name for name in node.names if name not in self.names]
+        return node if node.names else ast.copy_location(ast.Pass(), node)
+
+    def inner(self, node):
+        names = self.names - scope_of(node)[0]      # a name the inner function makes its own is another variable
+        if names:
+            worker = IntoCells(names)
+            if isinstance(node.body, list):
+                node.body = [made for st in node.body for made in as_list(worker.visit(st))]
+            else:
+                node.body = worker.visit(node.body)
+        return node
+
+    visit_FunctionDef = visit_Lambda = inner
+
+
+def as_list(made):
+    return made if isinstance(made, list) else [made]
+
+
+def box_nonlocals(fn):
+    """Rewrite one def, and the defs inside it, so that no `nonlocal` is left."""
+    local, _, nested = scope_of(fn)
+    boxed = set()
+    for inner in nested:
+        boxed |= cells_needed(inner)
+    boxed &= local
+    if boxed:
+        a = fn.args
+        params = {p.arg for p in a.posonlyargs + a.args + a.kwonlyargs}
+        worker = IntoCells(boxed)
+        body = [made for st in fn.body for made in as_list(worker.visit(st))]
+        first = []
+        for name in sorted(boxed):      # a parameter starts in its cell; anything else gets there at its first assignment
+            start = [ast.Name(name, ast.Load())] if name in params else []
+            first.append(ast.Assign([ast.Name(name + "__cell", ast.Store())], ast.List(start, ast.Load())))
+        fn.body = [ast.fix_missing_locations(ast.copy_location(st, fn)) for st in first] + body
+    for n in walk_scope(fn.body):
+        if isinstance(n, ast.FunctionDef):
+            box_nonlocals(n)
+
+
+def without_nonlocals(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef)):
+            for st in node.body:
+                if isinstance(st, ast.FunctionDef):
+                    box_nonlocals(st)
+    return tree
 
 
 class Module:
@@ -55,7 +286,7 @@ class Module:
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main
-        self.tree = ast.parse(source, path)
+        self.tree = prepare(ast.parse(source, path))
         self.lines = source.splitlines()
         self.filename = os.path.basename(path)
         self.prefix = "" if main else mangle(name).replace(".", "$") + "$"
@@ -117,6 +348,8 @@ def stored_names(stmts):
             names.add(n.name)
         elif isinstance(n, ast.FunctionDef):    # a nested def is a local variable holding a function
             names.add(n.name)
+        elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:    # names a pattern binds
+            names.add(n.name)
         elif isinstance(n, ast.Global):
             declared_global.update(n.names)
     return names - declared_global
@@ -124,6 +357,8 @@ def stored_names(stmts):
 
 def local_names(node):
     args = {a.arg for a in node.args.posonlyargs + node.args.args}
+    if node.args.vararg:
+        args.add(node.args.vararg.arg)
     declared_global = {name for n in walk_scope(node.body) if isinstance(n, ast.Global) for name in n.names}
     return (args | stored_names(node.body)) - declared_global
 

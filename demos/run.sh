@@ -25,7 +25,7 @@ for demo in $demos; do
     echo "== $demo =="
     case "$demo" in
     cli)            # compiled entirely to assembly: the binary needs no Python
-        "$party" "$HERE/cli/wordfreq.py" -o "$OUT/wordfreq"
+        "$party" --strict "$HERE/cli/wordfreq.py" -o "$OUT/wordfreq"
         "$OUT/wordfreq" "$ROOT/README.md" 8 ;;
     accelerator)    # an ordinary Python program calling compiled functions
         "$VENV/bin/python" "$HERE/accelerator/use_it.py" ;;
@@ -37,7 +37,7 @@ for demo in $demos; do
         rm -f "$OUT/shop.db"
         SHOP_DB="$OUT/shop.db" "$OUT/shop" 2>&1 | grep -v -i "deprecat\|noqa" ;;
     paper)          # a research paper's experiment, compiled entirely to assembly
-        "$party" "$HERE/artem-paper/vmg.py" -o "$OUT/vmg"
+        "$party" --strict "$HERE/artem-paper/vmg.py" -o "$OUT/vmg"
         "$OUT/vmg" retrain rule ;;
     *)
         echo "unknown demo: $demo (cli, accelerator, flask, django, fastapi, shop, paper)" >&2

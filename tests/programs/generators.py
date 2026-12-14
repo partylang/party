@@ -498,6 +498,52 @@ collecting.close()
 print(list(reads_nothing()))
 
 
+# ---- together with sets, *args, nonlocal, match, starred forms, walrus ---------
+
+def thirds(n):
+    for i in range(n):
+        yield i % 3
+
+
+def doubled_all(*parts):
+    for part in parts:
+        yield part * 2
+
+
+def stepping():
+    count = 0
+
+    def step(n):
+        nonlocal count
+        for _ in range(n):
+            count += 1
+            yield count
+
+    return list(step(2)) + list(step(3)) + [count]
+
+
+def sizes(numbers):
+    for number in numbers:
+        match number:
+            case 0:
+                yield "zero"
+            case 1 | 2:
+                yield "small"
+            case _:
+                yield "big"
+
+
+print(sorted(set(thirds(7))), sorted({v * 2 for v in thirds(5)}), set(v for v in thirds(4)) == {0, 1, 2})
+print(list(doubled_all(1, 2, 3)), list(doubled_all()), list(doubled_all("a")), stepping())
+print(list(sizes([0, 1, 5, 2])))
+head, *tail = thirds(5)
+print(head, tail, [*thirds(4), 9], [tens for v in thirds(6) if (tens := v * 10) > 0])
+ones = (v for v in range(10) if (rest_of := v % 4) == 1)
+some = {1, 2}
+some.update(thirds(9))
+print(list(ones), sorted(some), f"{sum(v / 3 for v in thirds(5)):.3f}")
+
+
 # ---- abandoned generators give back what they hold -------------------------
 
 class Resource:

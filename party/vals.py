@@ -154,15 +154,172 @@ class TemplateStrings(ast.NodeTransformer):
         return ast.fix_missing_locations(ast.copy_location(made, node))
 
 
+def narrowed_by(test):
+    """{variable: class name} that holds whenever `test` is true: isinstance(x, C), alone or joined by `and`."""
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+        found = {}
+        for value in test.values:
+            found.update(narrowed_by(value))
+        return found
+    if isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.func.id == "isinstance" \
+            and len(test.args) == 2 and all(isinstance(a, ast.Name) for a in test.args):
+        return {test.args[0].id: test.args[1].id}
+    return {}
+
+
+class AsClass(ast.NodeTransformer):
+    def __init__(self, known):
+        self.known = known
+
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Load) and node.id in self.known:
+            made = call("__cast", node, name_of(self.known[node.id]))
+            return ast.fix_missing_locations(ast.copy_location(made, node))
+        return node
+
+
+class Narrow(ast.NodeTransformer):
+    """After `if isinstance(x, Circle):`, x is a Circle in the branch: its
+    fields and methods are those of Circle, not only those of the class the
+    variable was declared or inferred as."""
+
+    def within(self, test, nodes):
+        known = narrowed_by(test)
+        stored = {n.id for st in nodes for n in ast.walk(st) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+        known = {name: cls for name, cls in known.items() if name not in stored}
+        return [AsClass(known).visit(st) for st in nodes] if known else nodes
+
+    def visit_If(self, node):
+        self.generic_visit(node)
+        node.body = self.within(node.test, node.body)
+        return node
+
+    def visit_IfExp(self, node):
+        self.generic_visit(node)
+        node.body = self.within(node.test, [node.body])[0]
+        return node
+
+    def visit_BoolOp(self, node):
+        self.generic_visit(node)
+        if isinstance(node.op, ast.And):    # isinstance(x, C) and x.field > 0
+            for i in range(1, len(node.values)):
+                before = ast.BoolOp(ast.And(), node.values[:i]) if i > 1 else node.values[0]
+                node.values[i] = self.within(before, [node.values[i]])[0]
+        return node
+
+
+# ---- what belongs to a class and not to its instances ----------------------
+# A constant in a class body, a @staticmethod and a @classmethod become a
+# module-level variable or function named Class__name, and Class.name and
+# self.name are pointed at it.
+
+def decorated_as(item, name):
+    return isinstance(item, ast.FunctionDef) and len(item.decorator_list) == 1 \
+        and isinstance(item.decorator_list[0], ast.Name) and item.decorator_list[0].id == name
+
+
+class Renamed(ast.NodeTransformer):
+    def __init__(self, names):
+        self.names = names
+
+    def visit_Name(self, node):
+        if node.id in self.names:
+            return ast.copy_location(ast.Name(self.names[node.id], node.ctx), node)
+        return node
+
+
+def lift_class_level(tree):
+    tables, body = {}, []
+    for st in tree.body:
+        body.append(st)
+        if not isinstance(st, ast.ClassDef):
+            continue
+        base = st.bases[0].id if len(st.bases) == 1 and isinstance(st.bases[0], ast.Name) else None
+        table = tables[st.name] = dict(tables.get(base, {}))
+        fields = {n.attr for n in ast.walk(st) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)
+                  and isinstance(n.value, ast.Name) and n.value.id == "self"}
+        for name in fields:
+            table.pop(name, None)       # the instances have their own
+        kept, lifted = [], []
+        for item in st.body:
+            target = value = None
+            if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
+                target, value = item.targets[0].id, item.value
+            elif isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.value is not None:
+                target, value = item.target.id, item.value
+            if target is not None and target not in fields and not target.startswith("__"):
+                made = ast.Assign([name_of(f"{st.name}__{target}", True)], Renamed(dict(table)).visit(value))
+                table[target] = f"{st.name}__{target}"
+            elif decorated_as(item, "staticmethod") or (decorated_as(item, "classmethod") and item.args.args):
+                args, fn_body = item.args, item.body
+                if decorated_as(item, "classmethod"):   # cls is this class
+                    args = copy.copy(args)
+                    cls_name, args.args = args.args[0].arg, args.args[1:]
+                    fn_body = [Renamed({cls_name: st.name}).visit(part) for part in fn_body]
+                made = ast.FunctionDef(name=f"{st.name}__{item.name}", args=args, body=fn_body, decorator_list=[],
+                                       returns=item.returns, type_params=[])
+                table[item.name] = made.name
+            else:
+                kept.append(item)
+                continue
+            lifted.append(ast.fix_missing_locations(ast.copy_location(made, item)))
+        st.body = kept or [ast.copy_location(ast.Pass(), st)]
+        body += lifted
+    tree.body = body
+    if not any(tables.values()):
+        return tree
+
+    class Use(ast.NodeTransformer):
+        def __init__(self):
+            self.cls, self.me, self.stored = None, None, [set()]
+
+        def visit_ClassDef(self, node):
+            outer, self.cls = self.cls, node.name
+            self.generic_visit(node)
+            self.cls = outer
+            return node
+
+        def visit_FunctionDef(self, node):
+            outer = self.me
+            if self.cls is not None and outer is None and node.args.args:
+                self.me = node.args.args[0].arg         # a method: its first parameter is the instance
+            self.stored.append(set())
+            self.generic_visit(node)
+            changed = self.stored.pop()
+            if changed:     # Class.count += 1 inside a function changes a module variable
+                declare = ast.Global(sorted(changed))
+                node.body.insert(0, ast.fix_missing_locations(ast.copy_location(declare, node)))
+            self.me = outer
+            return node
+
+        def visit_Attribute(self, node):
+            self.generic_visit(node)
+            if not isinstance(node.value, ast.Name):
+                return node
+            owner = self.cls if node.value.id == self.me else node.value.id
+            target = tables.get(owner, {}).get(node.attr)
+            if target is None:
+                return node
+            if not isinstance(node.ctx, ast.Load) and len(self.stored) > 1:
+                self.stored[-1].add(target)
+            return ast.copy_location(ast.Name(target, node.ctx), node)
+
+    return Use().visit(tree)
+
+
 # Names that come from one of PArty's own modules without being imported.
 IMPLICIT = {"ExceptionGroup": "_groups", "Template": "_templates", "Interpolation": "_templates"}
 
 
 def prepare(tree):
     """Everything that is done to a syntax tree before it is lowered."""
+    # `from __future__ import ...` asks for what this Python does anyway
+    tree.body = [st for st in tree.body if not (isinstance(st, ast.ImportFrom) and st.module == "__future__")]
+    tree = lift_class_level(tree)
     tree = Undecorate().visit(tree)
     tree = PrepareMatch().visit(tree)
     tree = ExceptStar().visit(tree)
+    tree = Narrow().visit(tree)
     if hasattr(ast, "TemplateStr"):
         tree = TemplateStrings().visit(tree)
     used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} & set(IMPLICIT)

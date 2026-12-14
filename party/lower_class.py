@@ -55,6 +55,10 @@ class ClassMixin:
         self.class_type_params = {tp.name for tp in getattr(node, "type_params", [])}
         for st in node.body:
             if isinstance(st, ast.FunctionDef):
+                if len(st.decorator_list) == 1 and isinstance(st.decorator_list[0], ast.Name) \
+                        and st.decorator_list[0].id == "property":
+                    st.decorator_list = []      # obj.name calls it: see expr_Attribute
+                    cls.__dict__.setdefault("properties", set()).add(st.name)
                 cls.methods[st.name] = self.template(st, cls)
             elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.value is None:
                 names = {x.id for x in ast.walk(st.annotation) if isinstance(x, ast.Name)}
@@ -234,6 +238,13 @@ class ClassMixin:
                 and "str" not in self.s.local_names and "str" not in self.globals:
             return self.fn_ref(self.helper("s_" + n.attr, n))   # str.lower as a function
         v = self.expr(n.value)
+        t = resolve(v.type)
+        if isinstance(t, ObjT) and n.attr not in t.cls.fields:
+            owner = t.cls
+            while owner is not None:
+                if n.attr in getattr(owner, "properties", ()):  # a @property: reading it calls the method
+                    return self.invoke(v, n.attr, [], n)
+                owner = owner.base
         index, typ = self.field_slot(v, n.attr, n)
         item = self.field(v.reg, index, typ)
         self.release(v)

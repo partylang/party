@@ -59,8 +59,10 @@ PArty compiles a subset of Python. No annotations are needed.
   `throw()` on to `g`; `try` / `finally` and `with` around a `yield`;
   generators that never end, that call themselves, and that are nested
   functions or methods (`__iter__` included)
-- **Classes:** fields, methods, `__init__`, single inheritance, `super()`,
-  overriding, `isinstance`, and `__str__ __repr__ __eq__ __lt__ __add__ __len__
+- **Classes:** fields, methods, `__init__`, class constants (`LIMIT = 3` in the
+  class body), `@property`, `@staticmethod`, `@classmethod`, single inheritance, `super()`,
+  overriding, `isinstance` (which also narrows the variable inside the branch
+  it guards), and `__str__ __repr__ __eq__ __lt__ __add__ __len__
   __getitem__ __contains__` and friends
 - **Exceptions:** `raise`, `try` / `except` / `else` / `finally`, the built-in
   exception classes, and your own; `except*` and `ExceptionGroup`

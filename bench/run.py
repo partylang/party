@@ -9,7 +9,9 @@ memory, and checks that both printed the same thing.
 """
 import argparse
 import glob
+import json
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -48,11 +50,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("names", nargs="*", help="benchmarks to run (default: all)")
     ap.add_argument("--runs", type=int, default=3, help="runs per program; the best time counts")
+    ap.add_argument("--json", help="also write the results to this file")
     args = ap.parse_args()
     names = args.names or sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(HERE, "*.py"))
                                  if os.path.basename(p) != "run.py")
     print(f"{'benchmark':15} {'CPython':>9} {'PArty':>9} {'speedup':>8} {'CPython MB':>11} {'PArty MB':>8}  output")
-    ratios = []
+    ratios, rows = [], []
     with tempfile.TemporaryDirectory() as tmp:
         for name in names:
             src = os.path.join(HERE, name + ".py")
@@ -70,6 +73,10 @@ def main():
                 continue
             py_mem, pa_mem = peak_memory([sys.executable, src]), peak_memory([exe])
             ratios.append(py_time / pa_time)
+            rows.append({"name": name, "what": open(src).read().split('"""')[1].strip().rstrip("."),
+                         "cpython_seconds": round(py_time, 4), "party_seconds": round(pa_time, 4),
+                         "speedup": round(py_time / pa_time, 2), "cpython_mb": round(py_mem, 1),
+                         "party_mb": round(pa_mem, 1), "same_output": py_out == pa_out})
             same = "same" if py_out == pa_out else "DIFFERENT"
             print(f"{name:15} {py_time:8.3f}s {pa_time:8.3f}s {py_time / pa_time:7.1f}x {py_mem:11.1f} {pa_mem:8.1f}  {same}")
     if ratios:
@@ -77,6 +84,12 @@ def main():
         for r in ratios:
             product *= r
         print(f"\ngeometric mean speedup over {len(ratios)} benchmarks: {product ** (1 / len(ratios)):.1f}x")
+        if args.json:
+            with open(args.json, "w") as f:
+                json.dump({"python": platform.python_version(), "machine": platform.machine(),
+                           "system": f"{platform.system()} {platform.release()}", "runs": args.runs,
+                           "geometric_mean": round(product ** (1 / len(ratios)), 2), "benchmarks": rows}, f, indent=2)
+                f.write("\n")
 
 
 if __name__ == "__main__":

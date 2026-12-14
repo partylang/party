@@ -174,3 +174,4 @@ Accelerator limits, measured or known:
 - **2026-12-14** Too deep a recursion raises a catchable `RecursionError` instead of crashing, in programs and in compiled functions called from Python, at no measurable cost. `split()` and `strip()` know all of Unicode's whitespace.
 - **2026-12-14** Hybrid binaries compile the computing functions of the main file automatically, guarded by argument types, with the Python function as fallback (374 ms to 26 ms on a test script). Floats cross the accelerator boundary. The shop service measured over HTTP: database endpoints 0.3 to 0.5 ms in both forms, report endpoint 309 ms in Python and 21 ms compiled.
 - **2026-12-14** Renamed from PAss to PArty: the command is `party`, the package `party`, the repository `partylang/party`.
+- **2026-12-14** New landing README with pictures drawn from the benchmark results (`docs/assets/build.py`), and the reference text moved into a documentation set under `docs/`.

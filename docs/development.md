@@ -1,0 +1,57 @@
+# Development
+
+[Docs](README.md) · [Getting started](getting-started.md) · [Language](language.md) · [Library](standard-library.md) · [Hybrid](hybrid.md) · [Accelerator](accelerator.md) · [Performance](performance.md) · [How it works](how-it-works.md)
+
+## Tests
+
+```
+python3 tests/run.py
+```
+
+- `examples/` and `tests/programs/` run under CPython and under PArty; output and
+  exit code must match, and the PArty build must not leak memory (programs that
+  use `try` are exempt from the leak check, see above).
+- `tests/party_only/` covers the deliberate differences listed above.
+- `tests/hybrid/` holds programs outside the subset; built with `--hybrid`
+  they must behave exactly as under CPython.
+- `tests/errors/` holds programs that must be rejected at compile time.
+
+- `tests/accel/run.py` checks the [accelerator](accelerator.md): every
+  function compiled and in CPython, exceptions, threads, output order.
+
+## Performance tests
+
+```
+python3 bench/run.py              # all benchmarks
+python3 bench/run.py fib dicts    # only these
+```
+
+Each program in `bench/` runs under CPython and as a PArty binary. The runner
+reports the best of several runs, peak memory, and whether both printed the
+same output.
+
+`python3 bench/run.py --json bench/results.json` saves the results, and
+`python3 docs/assets/build.py` redraws the charts in the README and these
+docs from that file.
+
+## Conformance
+
+`python3 tests/conformance.py` reports how far PArty is from all of Python:
+which kinds of syntax it handles, how many standard library modules it has,
+and how many of CPython's own library files compile unchanged. The numbers and
+the plan are kept in [conversion.md](conversion.md).
+
+## Layout of the source
+
+| Path | What it holds |
+|---|---|
+| `party/lower.py`, `lower_data.py`, `lower_class.py`, `lower_fn.py`, `lower_mod.py` | Syntax tree to typed IR: core, containers and strings, classes and exceptions, function values, imports |
+| `party/typesys.py` | The types and their inference |
+| `party/ir.py` | The intermediate representation and its cleanups |
+| `party/regalloc.py` | Liveness analysis and linear-scan register allocation |
+| `party/arm64.py` | IR to ARM64 assembly text |
+| `party/rt.py` | The runtime library, in the Python that PArty compiles |
+| `party/lib/` | PArty's versions of standard library modules |
+| `party/hybrid.py`, `auto.py`, `autorun.py` | Hybrid binaries and their automatic compilation |
+| `party/accel.py` | Loading compiled functions into a Python program |
+| `party/cli.py` | The `party` command |

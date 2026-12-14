@@ -1,310 +1,174 @@
-# PArty
+<div align="center">
+  <img src="docs/assets/hero-banner.svg" alt="PArty: Python compiled straight to ARM64 assembly. 28 times faster than CPython on its best benchmark, 8.0 times on average." width="100%">
+</div>
 
-**P**ython → **AR**M. PArty compiles Python straight to ARM64 assembly for
-macOS. There is no interpreter in the output: the generated `.s` file talks to
-the kernel directly, and even its runtime library is Python compiled by PArty.
-The one exception is floats, whose text conversion and `math` functions use
-the system's C library.
+<p align="center">
+  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.0%C3%97%20CPython-e76624?style=for-the-badge" alt="8.0 times the speed of CPython"></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-42%20of%2042-2ea44f?style=for-the-badge" alt="42 of 42 tests pass"></a>
+  <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
+  <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>
+</p>
 
-## Install
+<p align="center">
+  <a href="docs/getting-started.md"><b>Get started</b></a> ·
+  <a href="docs/performance.md"><b>Performance</b></a> ·
+  <a href="docs/README.md"><b>Docs</b></a> ·
+  <a href="docs/conversion.md"><b>Status</b></a>
+</p>
 
-PArty needs an Apple silicon Mac, Python 3.9 or newer, and Apple's command line
-tools (`xcode-select --install`), whose `cc` assembles and links the output.
+---
 
-```
-pip install .        # from this directory; pipx install . works too
-```
+## What it is
 
-That gives you the `party` command:
+PArty is a compiler. You give it a Python file, it gives you a native ARM64
+binary for macOS. There is no interpreter inside the binary and no bytecode:
+your loops are machine loops, your ints are machine words, your objects are a
+few words on a heap that the compiled code manages itself.
 
-```
-party examples/inventory.py          # build ./inventory
-party examples/inventory.py --run    # build and run
-party examples/inventory.py -S       # write inventory.s    (-o - prints it)
-party examples/inventory.py --ir     # print the intermediate representation
-```
+It does not need type annotations. It infers types, and compiles a function
+once for every combination of argument types you call it with.
 
-Without installing, `python3 -m party ...` from this directory does the same.
+## Thirty seconds
 
-### Programs PArty cannot compile: `--hybrid`
+```python
+# fib.py
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
 
-```
-party --hybrid app.py
-```
 
-With `--hybrid`, a program that is inside the subset below is compiled to
-assembly as usual. One that is not (it imports Django, uses floats, generators,
-decorators ...) still becomes a binary: it carries the program's source and
-runs it on CPython, which it links instead of compiling. `party` says which of
-the two happened.
-
-- Everything CPython runs, such a binary runs: `examples/web/` has a Django
-  project (models, ORM, templates, routing) and a FastAPI app (pydantic
-  validation) that work this way, both through their test clients and serving
-  HTTP.
-- `examples/service/` is a complete service built this way: a FastAPI app with
-  a SQLite database, whose compute-heavy functions (`analytics.py`) are
-  compiled by PArty and called through `party.accel` (see the last section).
-  From a virtual environment with `fastapi`, `uvicorn`, `httpx` and `party`
-  installed: `party --hybrid examples/service/service.py -o shop`, then
-  `./shop` for a walk-through of every endpoint or `./shop serve` to serve on
-  port 8770. `python examples/service/measure.py` times every endpoint over
-  HTTP, as plain Python and as the binary: the endpoints that only talk to
-  the database answer in 0.3 to 0.5 ms either way, and the report endpoint
-  takes 309 ms with its analytics in Python and 21 ms compiled.
-- The program's own functions that only compute are compiled into the binary
-  automatically, and `party` lists them. A function qualifies if it uses only
-  its parameters, local variables, built-ins like `len` and `range`, `math`,
-  module constants and other qualifying functions; does no I/O; has no `try`
-  or `with`; and only reads the lists it is given. At run time the compiled
-  version is used when the arguments have exactly the types it was compiled
-  for (unannotated parameters: `int`). In every other case, and whenever the
-  compiled version raises anything (an integer beyond 64 bits, for example),
-  the Python function runs, so results do not change. Only functions in the
-  main file are looked at, and only those with a loop or recursion are worth
-  the switch; `--no-auto` turns this off. Everything else in the binary runs
-  at the speed of `python app.py`.
-- It is tied to the Python that ran `party`: it uses that interpreter's shared
-  library, its standard library and its installed packages (run `party` from a
-  virtual environment to use that environment). It is not a self-contained
-  file you can copy to another machine.
-- Only the main file is inside the binary. Other files of the project are
-  imported from disk, as usual.
-- Tools that restart the program by running `sys.executable`, such as Django's
-  auto-reloader, start the real Python instead of the binary; use `runserver
-  --noreload`.
-
-## What compiles
-
-- **Values:** `int`, `float`, `bool`, `str`, `list`, `dict`, `tuple`, `None`,
-  instances of classes
-- **Floats:** `+ - * / // % **`, comparisons, `float() int() round() abs() min()
-  max() sum()`, printing with the same digits as CPython, `f"{x:.2f}"`
-- **Operators:** arithmetic and bit operators, comparisons (chained too),
-  `and` / `or` / `not`, `in`, `is`, conditional expressions
-- **Strings:** `+`, `*`, indexing, slicing, comparison, iteration, f-strings with
-  width / alignment / fill, and the methods `upper lower strip lstrip rstrip
-  split join startswith endswith find count replace isdigit isalpha isalnum
-  isspace`
-- **Lists:** literals, indexing, slicing, `+`, `*`, `==`, `<`, and `append pop
-  insert remove index count reverse sort extend clear copy`
-- **Dicts:** literals, `d[k]`, `in`, `del`, `get pop keys values items clear`;
-  keys are ints, bools, strings or tuples of those; insertion order is kept
-- **Tuples:** literals, constant indexing, unpacking, comparison, as dict keys,
-  as return values
-- **Comprehensions:** list and dict comprehensions, generator expressions as
-  arguments
-- **Statements:** assignment in all its forms, `if`, `while`, `for` (over
-  `range`, `enumerate`, lists, strings, dicts, files), `break`, `continue`,
-  `del`, `assert`, `global`, `with`
-- **Files:** `open()` for text files (`r w a x`), `read readline readlines
-  write writelines close`, iterating over lines, `with open(...) as f`,
-  `print(..., file=f)`
-- **Functions:** functions with up to 8 parameters, default values, keyword
-  arguments, recursion; `lambda`, defs inside functions, and functions passed
-  to and returned from other functions; `sorted` / `sort` / `min` / `max` with
-  `key=`, `map`, `filter`
-- **Classes:** fields, methods, `__init__`, single inheritance, `super()`,
-  overriding, `isinstance`, and `__str__ __repr__ __eq__ __lt__ __add__ __len__
-  __getitem__ __contains__` and friends
-- **Exceptions:** `raise`, `try` / `except` / `else` / `finally`, the built-in
-  exception classes, and your own
-- **Imports:** `import m`, `import m as x`, `from m import a, b as c`, dotted
-  names, for your own `.py` files next to the program and for the library
-  modules below
-- **Built-ins:** `print len str repr int float bool round ord chr abs min max
-  sum sorted reversed list dict zip any all isinstance input open iter`
-
-No annotations are needed. Types are inferred, and a function is compiled once
-for each combination of argument types it is called with, so `def first(xs):
-return xs[0]` works for lists and strings alike.
-
-### What is fixed at compile time
-
-Every variable, list and dict has one type. `x = 1` followed by `x = "one"`,
-or `[1, "two"]`, is a compile error. That includes int and float: a total that
-will hold fractions has to start as `0.0`, not `0`, and `[1, 2.5]` has to be
-`[1.0, 2.5]`. Instances of different classes can share
-a variable or a list if the classes have a common base class; only what that
-base class has can then be used on them.
-
-A function is a value whose type says which function it is. Passing functions
-around and returning them works, and costs nothing at run time: a call through
-a variable is compiled as a direct call. But a variable, a field or a list can
-only ever hold one particular function, so a table of different callbacks is a
-compile error. A `lambda` or nested `def` gets the values of the outer
-variables it uses when it is made; using one that changes afterwards is a
-compile error, except in `sorted`, `min`, `max`, `map` and `filter`, which use
-the function at once.
-
-Not there yet: big integers, values whose type changes at run time,
-generators, decorators, `nonlocal`, binary files, sets, slices with a step, class
-attributes, properties, multiple inheritance, packages with relative imports. Anything outside the
-subset is a compile error, never a silently different result.
-
-### Standard library
-
-PArty does not compile CPython's standard library; it has its own versions of
-modules, written in the Python that PArty compiles, in `party/lib/`. So far:
-
-| Module | What is there |
-|---|---|
-| `bisect` | `bisect bisect_left bisect_right insort insort_left insort_right` |
-| `heapq` | `heappush heappop heapify heapreplace heappushpop nsmallest nlargest` |
-| `keyword` | `kwlist softkwlist iskeyword issoftkeyword` |
-| `math` | `pi e tau inf nan sqrt exp log log2 log10 pow sin cos tan asin acos atan atan2 floor ceil trunc fabs fmod copysign degrees radians isnan isinf isfinite gcd lcm factorial isqrt comb perm` |
-| `random` | `seed random uniform randint randrange choice shuffle getrandbits`, the same generator as CPython: a seeded program draws the same numbers |
-| `string` | the constants (`digits`, `ascii_letters`, `punctuation` ...) |
-| `sys` | `argv exit maxsize platform stdout.write stderr.write` |
-| `os` | `environ getenv getcwd getpid listdir mkdir rmdir remove unlink rename sep name linesep` |
-| `os.path` | `join split basename dirname splitext exists isfile isdir getsize isabs` |
-| `time` | `time perf_counter monotonic sleep time_ns perf_counter_ns monotonic_ns` |
-
-Importing anything else is a compile error that says so.
-[docs/conversion.md](docs/conversion.md) tracks what has been converted and
-what is next. `python3 tests/conformance.py` reports how far PArty is from all of Python: which kinds
-of syntax it handles, how many library modules it has, and how many of
-CPython's own library files compile unchanged.
-
-### Where it differs from Python
-
-- Integers are 64-bit. A result that does not fit raises `OverflowError`
-  instead of growing into a big integer.
-- Floats are converted to and from text, and the functions of `math` are
-  computed, by the system's C library, the one CPython itself relies on. That
-  is what makes the digits identical; it is also the one place where a
-  compiled program calls into C.
-- `sum()` of an empty list of floats is `0.0`, where Python gives the int `0`.
-  `int ** int` with a negative exponent that is not a literal raises
-  `ValueError` (write `2.0 ** n`). A negative float to a fractional power
-  raises `ValueError`; Python gives a complex number. Comparing an int beyond
-  2**53 with a float converts the int first.
-- An uncaught exception prints one line (`ValueError: message (file, line N)`)
-  instead of a traceback. Errors raised inside the runtime have no line number.
-- When an exception leaves a function, what that function's variables held is
-  not freed. Objects that refer to each other in a cycle are never freed.
-- `print(obj)` for a class without `__str__` prints `<Name object>`.
-- `d.items()`, `zip(...)`, `reversed(...)`, `map(...)`, `filter(...)` and
-  generator expressions build lists right away. A file is read in full at the first read. `__iter__` may
-  return a list, and `iter(x)` returns `x`.
-- A context manager's `__exit__` gets the exception itself as its first
-  argument too, where Python passes the exception's class.
-- `upper()` and `lower()` know ASCII, Latin-1, Greek and Cyrillic only.
-- Recursion can go deeper than Python's limit of 1000 calls before it raises
-  `RecursionError`: a compiled program stops at 7 MB of stack, compiled
-  functions called from Python at 1 MB.
-- `sys.exit()` ends the program at once; it cannot be caught and `finally`
-  blocks do not run. `sys.argv[0]` is the path of the binary.
-- A name brought in with `from m import x` stays tied to `m.x`: it follows
-  later changes of `m.x`.
-
-## How it works
-
-```
-source.py
-  → parse            Python's own ast module
-  → lower            party/lower*.py    syntax tree → typed IR, inferring types
-  → optimise         party/ir.py        small cleanups on the IR
-  → allocate         party/regalloc.py  liveness analysis + linear scan
-  → emit             party/arm64.py     IR → assembly text
-  → cc               assemble and link
+print(fib(36))
 ```
 
-- **IR.** Three-address code over virtual registers, described at the top of
-  `party/ir.py`. `--ir` prints it.
-- **Types.** `party/typesys.py`. Inference is by unification, done while
-  lowering. Each function body is lowered twice: a dry pass that only finds the
-  types of its variables, then the real one.
-- **Demand-driven.** A function is lowered when its first call is reached, with
-  the argument types found there. Code that is never called is never compiled.
-- **Values.** Ints, bools and floats are raw 64-bit words in registers (a
-  float moves to a floating-point register only for the instruction that
-  computes with it). Everything else
-  is a pointer to a heap object with a reference count; `None` is a null
-  pointer, string literals are immortal objects in read-only data.
-- **Memory.** Reference counting, with the counting code generated by the
-  compiler: reading a local borrows it, everything else owns what it holds.
-  `--leak-check` makes a program fail at exit if anything was not freed.
-- **Classes.** An instance is a record whose first slot points at its class
-  record. A method defined in more than one class of a hierarchy is called
-  through that record, so the object decides; other methods are direct calls.
-- **Exceptions.** `try` saves the stack state in a handler record; raising
-  restores it and jumps. Calls cost nothing extra. Functions that contain `try`
-  keep their values in memory, since registers do not survive the jump.
-- **Modules.** Each imported file is compiled into the same binary. Its
-  top-level code becomes an init function that runs once, at the first import
-  statement that executes.
-- **Runtime.** `party/rt.py` holds the allocator, strings, lists, dicts,
-  printing and exception machinery. It is written in PArty's own Python subset,
-  plus a few intrinsics for raw memory and system calls, and is compiled into
-  each program by the same pipeline. Only the functions a program uses are
-  included.
-
-## Tests
-
 ```
-python3 tests/run.py
+$ pip install .
+$ party fib.py
+$ ./fib
+14930352
 ```
 
-- `examples/` and `tests/programs/` run under CPython and under PArty; output and
-  exit code must match, and the PArty build must not leak memory (programs that
-  use `try` are exempt from the leak check, see above).
-- `tests/party_only/` covers the deliberate differences listed above.
-- `tests/hybrid/` holds programs outside the subset; built with `--hybrid`
-  they must behave exactly as under CPython.
-- `tests/errors/` holds programs that must be rejected at compile time.
+`python fib.py` takes 0.75 s on the same machine. `./fib` takes 0.044 s.
 
-## Performance tests
+---
+
+## The numbers
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
+  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: PArty binaries run 1.9 to 27.6 times faster than CPython 3.15.2" width="100%">
+</picture>
+
+| Benchmark | What it stresses | CPython 3.15.2 | PArty | Speedup |
+|---|---|---:|---:|---:|
+| `collatz` | Integer arithmetic in a tight loop | 2.089 s | 0.076 s | **27.6×** |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.608 s | 0.026 s | **23.6×** |
+| `fib` | Recursive calls | 0.752 s | 0.044 s | **17.0×** |
+| `matrix` | Nested lists: matrix multiplication | 0.443 s | 0.031 s | **14.5×** |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.653 s | 0.056 s | **11.7×** |
+| `exceptions` | Raising and catching exceptions | 0.443 s | 0.047 s | **9.4×** |
+
+- **8.0× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
+- **Same output, byte for byte**, checked on every run.
+- **1.5 MB of memory** where CPython needs about 14 MB, for the programs that do not hold much data.
+- **Where it gains least:** sorting, dicts and strings (1.9× to 2.6×). Their time goes into PArty's runtime library, which is still simple.
 
 ```
-python3 bench/run.py              # all benchmarks
-python3 bench/run.py fib dicts    # only these
+python3 bench/run.py        # measure it yourself
 ```
 
-Each program in `bench/` runs under CPython and as a PArty binary. The runner
-reports the best of several runs, peak memory, and whether both printed the
-same output.
+---
 
-## Calling compiled code from Python
+## Three ways to run your Python
 
-PArty can also compile a file into a shared library, so that an ordinary
-Python program (a Django view, a FastAPI endpoint, a script) runs on CPython
-and hands only its compute-heavy functions to compiled code:
+| | Command | What you get |
+|---|---|---|
+| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. For programs inside [what PArty compiles](docs/language.md). |
+| **Hybrid** | `party --hybrid app.py` | Any Python program as one binary, Django and FastAPI included. It runs on the CPython it links, and its functions that only compute are compiled automatically. |
+| **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
+
+## A real service
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/service-dark.svg">
+  <img src="docs/assets/service-light.svg" alt="The report endpoint of the example service takes 309 ms with its analytics in Python and 21 ms with them compiled by PArty" width="100%">
+</picture>
+
+[`examples/service/`](examples/service) is a FastAPI app with a SQLite
+database, built into one binary. Its analytics are five ordinary Python
+functions in [`analytics.py`](examples/service/analytics.py), compiled by PArty:
 
 ```python
 from party import accel
 
-fast = accel.load("hot.py")       # compiled on first use, cached in __pycache__
-fast.count_primes(300000)         # runs the compiled function
+fast = accel.load("analytics.py")              # compiled on first use
+fast.best_bundle(amounts, budget)              # runs as native code
 ```
 
-`party --shared hot.py` writes the same library as `hot.dylib`;
-`accel.load_library("hot.dylib")` loads it.
+The endpoints that talk to the database answer in 0.3 to 0.5 ms either way.
+The endpoint that computes drops from **309 ms to 21 ms**. Measured over HTTP
+by [`measure.py`](examples/service/measure.py); the full table is in
+[Performance](docs/performance.md#a-real-service).
 
-- **What is callable.** Every top-level function of the file whose name does
-  not start with `_`, if its parameters and result are `int`, `bool`, `float`,
-  `str`, or a list of one of those (or it returns nothing). A parameter
-  without an annotation is an `int`; anything else needs one (`s: str`). A
-  function that does not fit is still compiled and usable from the others;
-  calling it from Python raises an `AttributeError` that says why.
-- **Floats** cross too: `float` and `list[float]` parameters and results.
-- **Values are copied** at the boundary. A list passed in is not changed by
-  the compiled code; a list handed back is a new Python list.
-- **Exceptions** that leave the compiled code arrive as Python exceptions of
-  the same name (`ValueError`, `KeyError`, `ZeroDivisionError` ...). An
-  exception class defined in the file becomes a Python class of that name,
-  derived from its nearest built-in base class (`RuntimeError` if it has
-  none), and is available as an attribute: `except fast.Invalid:`.
-- **The file's top-level code** runs once, when the library is loaded, and its
-  module-level variables live on between calls.
-- **Threads.** Only one thread is inside a compiled module at a time.
+---
 
-Limits: integers are still 64-bit (`OverflowError` beyond that, also for
-arguments). Recursion deeper than 1 MB of stack raises `RecursionError`. When a call ends with an exception, the arguments passed to it are
-not freed. `sys.exit()` is refused in a shared build, `os.environ` is empty and
-`sys.argv` is an empty list there. A call costs about a third of a microsecond
-more than a Python call, and strings and lists are converted on the way in and
-out, so this pays off for functions that do real work per call.
+## What compiles
 
-`python3 tests/accel/run.py` calls every test function twice, compiled and in
-CPython, and compares the results.
+| | |
+|---|---|
+| **Values** | `int` `float` `bool` `str` `list` `dict` `tuple` `None`, instances of your classes |
+| **Control** | `if` `while` `for` `break` `continue` `with` `try` / `except` / `else` / `finally` `raise` `assert` |
+| **Functions** | defaults, keyword arguments, recursion, `lambda`, nested defs, functions as arguments and results |
+| **Classes** | fields, methods, single inheritance, `super()`, overriding, `__str__` `__eq__` `__lt__` `__add__` `__len__` and friends |
+| **Text** | f-strings with width and precision, slicing, 16 `str` methods, exact float printing |
+| **Containers** | comprehensions, `sorted` / `min` / `max` with `key=`, `map` `filter` `zip` `enumerate`, tuples as dict keys |
+| **Files** | `open` for text, `read` `readline` `write`, `with open(...) as f`, `print(..., file=f)` |
+| **Modules** | your own files, and PArty's versions of `math` `random` `os` `os.path` `sys` `time` `string` `bisect` `heapq` `keyword` |
+
+**Not yet:** generators, decorators, `*args`, big integers, sets, binary files,
+and anything whose type changes at run time. A program that uses them is
+rejected with the line and the reason, or built with `--hybrid`. The exact
+rules are in [Language](docs/language.md), and every known difference from
+CPython is in [Differences](docs/differences.md).
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pipeline-dark.svg">
+  <img src="docs/assets/pipeline-light.svg" alt="app.py is parsed, lowered to a typed IR, given registers, emitted as ARM64 assembly and linked into a binary" width="100%">
+</picture>
+
+- **Types are inferred while the code is lowered**, function by function, at the first call. Code that is never called is never compiled.
+- **Memory is reference counted**, and the counting code is generated by the compiler: reading a local borrows it, everything else owns what it holds.
+- **The runtime library is Python.** The allocator, strings, dicts, sorting and exceptions are written in the subset PArty compiles, and go through the same pipeline as your program.
+- **Exceptions cost nothing until one is raised.** `try` saves the stack state; raising restores it and jumps.
+
+More in [How it works](docs/how-it-works.md).
+
+---
+
+## Documentation
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | Install, first program, the command line |
+| [Language](docs/language.md) · [Standard library](docs/standard-library.md) | What you can write |
+| [Hybrid binaries](docs/hybrid.md) · [Accelerator](docs/accelerator.md) | Running programs that need all of Python |
+| [Performance](docs/performance.md) | Every measurement, and how to repeat it |
+| [Differences from Python](docs/differences.md) | Where a compiled program behaves differently |
+| [How it works](docs/how-it-works.md) · [Development](docs/development.md) | The compiler, the tests |
+| [Conversion status](docs/conversion.md) | How much of Python is converted, and what is next |
+
+## Status
+
+PArty is young. It compiles 21 of Python's 28 kinds of statement and 18 of its
+29 kinds of expression, and has its own version of 10 of the standard
+library's 192 modules. It runs on Apple silicon Macs only.
+[Conversion status](docs/conversion.md) keeps the count and the plan.
+
+---
+
+<p align="center">
+  <sub>Every number on this page comes from a script in this repository: <code>bench/run.py</code>, <code>examples/service/measure.py</code>, <code>tests/conformance.py</code>.</sub>
+</p>

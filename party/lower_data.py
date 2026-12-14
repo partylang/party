@@ -615,6 +615,13 @@ class DataMixin:
         recv = self.expr(n.func.value)
         t = self.known(recv, n.func.value)
         if isinstance(t, ObjT):
+            owner = t.cls
+            while owner is not None and not t.cls.find(name):   # obj.helper(...): a static or class method
+                lifted = self.funcs.get(f"{owner.name}__{name}")
+                if lifted is not None:
+                    self.release(recv)
+                    return self.call_template(lifted, self.bind_args(lifted, n), n)
+                owner = owner.base
             return self.object_method(recv, name, n)
         family = "str" if t is STR else "list" if isinstance(t, ListT) else "dict" if isinstance(t, DictT) \
             else "set" if isinstance(t, SetT) else ""

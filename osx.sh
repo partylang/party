@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the PArty installer for macOS.
 # Usage:
-#   ./osx.sh          - build and sign dist/PArty-<version>.pkg (nothing is uploaded)
+#   ./osx.sh          - build and sign dist/party-<version>.pkg (nothing is uploaded)
 #   ./osx.sh notarize - the same, then have Apple notarize it and staple the ticket
 #
 # The package installs:
@@ -34,7 +34,7 @@ step() { echo; echo "[osx.sh +$(( $(date +%s) - t0 ))s] $*"; echo "=============
 
 step "Building $APP_NAME v$VERSION"
 mkdir -p dist
-PKG_PATH="$SCRIPT_DIR/dist/$APP_NAME-$VERSION.pkg"
+PKG_PATH="$SCRIPT_DIR/dist/party-$VERSION.pkg"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 stage="$work/stage"; scripts="$work/scripts"; resources="$work/resources"; parts="$work/parts"

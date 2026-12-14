@@ -37,7 +37,7 @@ docs from that file.
 ## The macOS installer
 
 ```
-./osx.sh              # build and sign dist/PArty-<version>.pkg
+./osx.sh              # build and sign dist/party-<version>.pkg
 ./osx.sh notarize     # the same, then have Apple notarize it and staple the ticket
 ```
 

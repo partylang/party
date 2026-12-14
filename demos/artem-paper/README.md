@@ -16,12 +16,17 @@ binary does it **8.0× faster** (31.1 s against 3.9 s).
   <img src="figures/speed-light.svg" alt="Bar chart: each of the six experiments runs 5.1 to 9.7 times faster as a PArty binary than under CPython" width="100%">
 </picture>
 
+**[`demo.html`](demo.html) is the interactive version**: open it in a browser,
+move the guidance scale and watch the guided predictions fill the posterior.
+Every point in it was computed by the PArty binary.
+
 ```
 cd demos/artem-paper
 python3 vmg.py                  # CPython
 party vmg.py && ./vmg           # the same file as a native binary
 python3 measure.py              # run both, compare the output, time them
 python3 figures.py              # redraw the figures from that run
+python3 build_demo.py           # rebuild demo.html from that run
 ```
 
 ## What the paper says
@@ -270,5 +275,6 @@ overwrite memory.
 | [`vmg.py`](vmg.py) | The experiments. Plain Python, no imports beyond `math`, `random`, `sys`, `time`. |
 | [`measure.py`](measure.py) | Compiles it, runs both versions, compares their output, writes `results.json` and `output.txt`. |
 | [`figures.py`](figures.py) | Draws the three figures above from that run. |
+| [`demo.html`](demo.html) | The interactive page: one self-contained file. [`build_demo.py`](build_demo.py) makes it from [`demo.template.html`](demo.template.html) and the binary's point clouds. |
 | [`output.txt`](output.txt) | Everything the program prints. |
 | [`results.json`](results.json) | The timings. |

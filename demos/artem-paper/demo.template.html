@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variance matching demo</title>
+<meta name="claude:search" content="An interactive demo of the two-dimensional experiment from the paper Guidance as Variance Matching. Pick a weak and a strong model, move the guidance scale, and watch a cloud of guided predictions grow to fill the dashed posterior ellipse. It also compares three samplers and races a PArty-compiled binary against CPython on the same experiments. A research explainer with scatter plots and a speed comparison.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout idea: one column of numbered panels; each panel is a plot on the left and its controls and readouts on the right. */
+:root {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --ink: #16181d;
+  --muted: #5b6270;
+  --line: #dde1e7;
+  --weak: #257de0;
+  --strong: #f47230;
+  --guided: #00b894;
+  --sans: "IBM Plex Sans", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #101113; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030;
+    --weak: #338ced; --strong: #e76624; --guided: #00a888;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101113; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030;
+  --weak: #338ced; --strong: #e76624; --guided: #00a888;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--sans); }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 56px; display: flex; flex-direction: column; gap: 20px; }
+header { display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }
+h1 { font-size: 30px; line-height: 1.15; font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-size: 19px; line-height: 1.25; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+a { color: inherit; text-underline-offset: 3px; }
+.lede { color: var(--muted); }
+.source { font-size: 14px; color: var(--muted); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.step { font: 500 12px/1 var(--mono); color: var(--muted); letter-spacing: 0.06em; }
+.split { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+canvas { display: block; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--muted); }
+.legend label, .legend span { display: inline-flex; align-items: center; gap: 7px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dash { width: 22px; height: 0; border-top: 2px dashed var(--ink); flex: none; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label, .field > .label { font-size: 13px; font-weight: 500; color: var(--muted); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+select, button { font: 500 14px/1 var(--sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; }
+button { cursor: pointer; }
+button.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+button:hover, select:hover { border-color: var(--muted); }
+:focus-visible { outline: 2px solid var(--weak); outline-offset: 2px; }
+input[type="range"] { width: 100%; accent-color: var(--ink); }
+input[type="checkbox"] { accent-color: var(--ink); }
+.big { font: 500 30px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.readout { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--line); }
+.readout .caption { font-size: 13px; color: var(--muted); }
+.meter { position: relative; height: 10px; border-radius: 5px; background: var(--line); margin-top: 4px; }
+.meter .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--guided); }
+.meter .target { position: absolute; top: -5px; bottom: -5px; left: 50%; width: 2px; background: var(--ink); }
+.scale { display: flex; justify-content: space-between; font: 12px/1 var(--mono); color: var(--muted); }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.trio figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.trio figcaption { font-size: 14px; color: var(--muted); }
+.trio figcaption b { color: var(--ink); font-weight: 600; display: block; }
+.lane { display: grid; grid-template-columns: 110px minmax(0, 1fr) 92px; gap: 12px; align-items: center; }
+.lane .name { font-weight: 500; }
+.track { height: 22px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.track .bar { height: 100%; width: 0; border-radius: 6px 4px 4px 6px; }
+.lane .time { text-align: right; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 500; color: var(--muted); font-size: 13px; }
+td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+td:first-child { font-family: var(--sans); }
+pre { margin: 0; font: 13px/1.6 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+footer { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 760px) {
+  .split, .trio { grid-template-columns: minmax(0, 1fr); }
+  h1 { font-size: 25px; }
+  .lane { grid-template-columns: 80px minmax(0, 1fr) 76px; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Guidance as Variance Matching, in two dimensions</h1>
+  <p class="lede">A diffusion model predicts the average of every clean sample that could lie behind a noisy one. Guidance combines a weak and a strong prediction and pushes past the strong one. The paper shows what the right push is: the one that gives the guided predictions the spread of the true posterior.</p>
+  <p class="source">Paper: Backour, Lukoianov, Permenter, Jaakkola, Solomon, Sitzmann, <a href="https://arxiv.org/abs/2611.34801">arXiv:2611.34801</a> · <a href="https://ottogin.github.io/vmg/">project page</a>. Every point on this page was computed by a native binary that <a href="https://github.com/partylang/party">PArty</a> compiled from one plain Python file; the browser only draws the points and applies the guidance formula.</p>
+</header>
+
+<section class="panel" aria-labelledby="h-guidance">
+  <span class="step">1 · THE MECHANISM</span>
+  <h2 id="h-guidance">Move the guidance scale and watch the predictions fill the posterior</h2>
+  <div class="split">
+    <div class="side">
+      <canvas id="plot" width="1200" height="660" role="img" aria-label="Scatter plot of model predictions around the posterior mean, with the posterior covariance as a dashed ellipse"></canvas>
+      <div class="legend">
+        <label><input type="checkbox" id="show-weak" checked><span class="dot" style="background:var(--weak)"></span>weak models</label>
+        <label><input type="checkbox" id="show-strong" checked><span class="dot" style="background:var(--strong)"></span>strong models</label>
+        <span><span class="dot" style="background:var(--guided)"></span>guided: weak + w · (strong − weak)</span>
+        <span><span class="dash"></span>exact posterior covariance (1 standard deviation)</span>
+      </div>
+      <p class="source">One noisy input at noise level 0.4. Each dot is the prediction of one model, trained on its own random set of points; 512 models per setting.</p>
+    </div>
+    <div class="side">
+      <div class="field">
+        <label for="weak-size">Weak model: training points</label>
+        <select id="weak-size"></select>
+      </div>
+      <div class="field">
+        <label for="strong-size">Strong model: training points</label>
+        <select id="strong-size"></select>
+      </div>
+      <div class="field">
+        <label for="scale">Guidance scale w</label>
+        <div class="row"><span class="big" id="scale-value">1.00</span><button class="primary" id="set-matched" type="button">Set w to w*</button><button id="set-one" type="button">No guidance</button></div>
+        <input type="range" id="scale" min="-8" max="14" step="0.01" value="1">
+        <div class="scale"><span>−8</span><span>0 weak</span><span>1 strong</span><span>14</span></div>
+      </div>
+      <div class="readout">
+        <span class="caption">Spread of the guided predictions, as a share of the posterior's</span>
+        <span class="big" id="spread">0.00</span>
+        <div class="meter" aria-hidden="true"><div class="fill" id="spread-fill"></div><div class="target"></div></div>
+        <div class="scale"><span>0</span><span>1 = matched</span><span>2</span></div>
+      </div>
+      <div class="readout">
+        <span class="caption">Variance-matched scale for this pair (the paper's equation 14)</span>
+        <span class="num" id="matched">w* = 0.00</span>
+        <span class="caption" id="explain"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="h-samplers">
+  <span class="step">2 · WHY IT MATTERS</span>
+  <h2 id="h-samplers">A sampler that knows the posterior's covariance needs fewer steps</h2>
+  <p class="lede">Three samplers with the exact posterior, stopped after only 8 steps. The data is ten clusters on an ellipse. The score is the squared distance to the data distribution (MMD): lower is better, and exact data scores about 0.0003.</p>
+  <div class="trio">
+    <figure><canvas id="sampler-0" width="640" height="400" role="img" aria-label="Samples of the mean-only sampler after 8 steps"></canvas><figcaption><b>Posterior mean only (DDIM)</b><span class="num" id="mmd-0"></span></figcaption></figure>
+    <figure><canvas id="sampler-1" width="640" height="400" role="img" aria-label="Samples of the mean plus covariance sampler after 8 steps"></canvas><figcaption><b>Mean + covariance</b><span class="num" id="mmd-1"></span></figcaption></figure>
+    <figure><canvas id="sampler-2" width="640" height="400" role="img" aria-label="Samples of the full posterior sampler after 8 steps"></canvas><figcaption><b>Full posterior</b><span class="num" id="mmd-2"></span> (at the noise floor)</figcaption></figure>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="h-race">
+  <span class="step">3 · THE SAME FILE, COMPILED</span>
+  <h2 id="h-race">The six experiments: CPython against the PArty binary</h2>
+  <p class="lede" id="race-lede"></p>
+  <div class="side">
+    <div class="lane"><span class="name">PArty</span><div class="track"><div class="bar" id="bar-party" style="background:var(--strong)"></div></div><span class="num time" id="time-party">0.0 s</span></div>
+    <div class="lane"><span class="name">CPython</span><div class="track"><div class="bar" id="bar-python" style="background:var(--muted)"></div></div><span class="num time" id="time-python">0.0 s</span></div>
+    <div class="row"><button class="primary" id="race" type="button">Run the race in real time</button><button id="race-fast" type="button">Run it 5× faster</button><span class="source" id="race-note"></span></div>
+  </div>
+  <div class="table">
+    <table>
+      <thead><tr><th>Experiment</th><th>CPython</th><th>PArty</th><th>Speedup</th><th>Output</th></tr></thead>
+      <tbody id="timing-rows"></tbody>
+    </table>
+  </div>
+</section>
+
+<footer>
+  <p>Run it yourself, from the repository:</p>
+  <pre>cd demos/artem-paper
+python3 vmg.py                 # CPython
+party vmg.py &amp;&amp; ./vmg          # the same file as a native binary
+python3 measure.py             # run both, compare every line, time them
+python3 build_demo.py          # rebuild this page from that run</pre>
+  <p>The models here are the functions that the paper's small networks converge to: the exact posterior mean of each model's own training points. The paper reports its trained networks within 8% of that up to 512 training points. Full write-up and tables: <code>demos/artem-paper/README.md</code>.</p>
+</footer>
+</main>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function () {
+  "use strict";
+  var data = JSON.parse(document.getElementById("data").textContent);
+  var post = data.posterior;
+  var postVar = post.cov[0] + post.cov[2];
+  var sizes = Object.keys(data.clouds).map(Number).sort(function (a, b) { return a - b; });
+  var $ = function (id) { return document.getElementById(id); };
+  var token = function (name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); };
+
+  function moments(points) {
+    var n = points.length / 2, mx = 0, my = 0, i;
+    for (i = 0; i < n; i++) { mx += points[2 * i]; my += points[2 * i + 1]; }
+    mx /= n; my /= n;
+    var xx = 0, xy = 0, yy = 0, dx, dy;
+    for (i = 0; i < n; i++) {
+      dx = points[2 * i] - mx; dy = points[2 * i + 1] - my;
+      xx += dx * dx; xy += dx * dy; yy += dy * dy;
+    }
+    return { mean: [mx, my], cov: [xx / (n - 1), xy / (n - 1), yy / (n - 1)] };
+  }
+
+  // The paper's equation 14: w^2/m1 + (1-w)^2/m0 = 1, with m = posterior spread / model spread.
+  function matchedScale(weak, strong) {
+    var a = moments(weak).cov, b = moments(strong).cov;
+    var inv0 = (a[0] + a[2]) / postVar, inv1 = (b[0] + b[2]) / postVar;
+    var A = inv0 + inv1, disc = inv0 * inv0 - A * (inv0 - 1);
+    return disc < 0 ? 1 : (inv0 + Math.sqrt(disc)) / A;
+  }
+
+  function guided(weak, strong, w) {
+    var out = new Array(weak.length);
+    for (var i = 0; i < weak.length; i++) { out[i] = weak[i] + w * (strong[i] - weak[i]); }
+    return out;
+  }
+
+  function fit(canvas) {
+    var ratio = window.devicePixelRatio || 1, box = canvas.getBoundingClientRect();
+    var aspect = canvas.height / canvas.width;
+    var width = Math.max(200, Math.round(box.width));
+    canvas.width = width * ratio; canvas.height = Math.round(width * aspect) * ratio;
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return { ctx: ctx, width: width, height: Math.round(width * aspect) };
+  }
+
+  function scatter(ctx, points, map, color, radius, alpha) {
+    ctx.fillStyle = color; ctx.globalAlpha = alpha;
+    for (var i = 0; i < points.length; i += 2) {
+      var p = map(points[i], points[i + 1]);
+      ctx.beginPath(); ctx.arc(p[0], p[1], radius, 0, 6.2832); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function ellipse(ctx, mean, cov, map, scale, color, dashed) {
+    var mid = (cov[0] + cov[2]) / 2, diff = Math.hypot((cov[0] - cov[2]) / 2, cov[1]);
+    var angle = 0.5 * Math.atan2(2 * cov[1], cov[0] - cov[2]), c = map(mean[0], mean[1]);
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash(dashed ? [7, 6] : []);
+    ctx.beginPath();
+    ctx.ellipse(c[0], c[1], Math.sqrt(mid + diff) * scale, Math.sqrt(Math.max(mid - diff, 0)) * scale, -angle, 0, 6.2832);
+    ctx.stroke(); ctx.restore();
+  }
+
+  // ---- 1. the mechanism ----
+  var state = { weak: 64, strong: 512, w: 1 };
+  var canvasSize = {};
+  ["plot", "sampler-0", "sampler-1", "sampler-2"].forEach(function (id) {
+    canvasSize[id] = [$(id).width, $(id).height];
+  });
+  function fresh(id) { var c = $(id); c.width = canvasSize[id][0]; c.height = canvasSize[id][1]; return fit(c); }
+
+  function drawPlot() {
+    var view = fresh("plot"), ctx = view.ctx;
+    var scale = view.width / 3.6;
+    var map = function (x, y) { return [view.width / 2 + (x - post.mean[0]) * scale, view.height / 2 - (y - post.mean[1]) * scale]; };
+    var weak = data.clouds[state.weak], strong = data.clouds[state.strong];
+    var mix = guided(weak, strong, state.w);
+    ctx.clearRect(0, 0, view.width, view.height);
+    scatter(ctx, mix, map, token("--guided"), 2, 0.55);
+    if ($("show-weak").checked) { scatter(ctx, weak, map, token("--weak"), 1.8, 0.6); }
+    if ($("show-strong").checked) { scatter(ctx, strong, map, token("--strong"), 1.8, 0.7); }
+    ellipse(ctx, post.mean, post.cov, map, scale, token("--ink"), true);
+    var stats = moments(mix);
+    ellipse(ctx, stats.mean, stats.cov, map, scale, token("--guided"), false);
+    var c = map(post.mean[0], post.mean[1]);
+    ctx.strokeStyle = token("--ink"); ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(c[0] - 6, c[1] - 6); ctx.lineTo(c[0] + 6, c[1] + 6); ctx.moveTo(c[0] + 6, c[1] - 6); ctx.lineTo(c[0] - 6, c[1] + 6); ctx.stroke();
+
+    var share = (stats.cov[0] + stats.cov[2]) / postVar;
+    $("spread").textContent = share.toFixed(2) + " ×";
+    $("spread-fill").style.width = Math.min(share / 2, 1) * 100 + "%";
+    $("scale-value").textContent = state.w.toFixed(2);
+    var star = matchedScale(weak, strong);
+    $("matched").textContent = "w* = " + star.toFixed(2);
+    var text;
+    if (Math.abs(share - 1) < 0.08) { text = "Matched: the guided predictions have the posterior's spread, along its axis."; }
+    else if (share < 1) { text = "Too little spread: predictions of an average sit closer together than the posterior they average."; }
+    else { text = "Too much spread: the scale overshoots the posterior."; }
+    $("explain").textContent = text;
+  }
+
+  function fillSizes() {
+    sizes.forEach(function (n) {
+      [["weak-size", state.weak], ["strong-size", state.strong]].forEach(function (pair) {
+        var option = document.createElement("option");
+        option.value = n; option.textContent = n.toLocaleString("en-US") + " points"; option.selected = n === pair[1];
+        $(pair[0]).appendChild(option);
+      });
+    });
+  }
+  function setScale(w) { state.w = Math.max(-8, Math.min(14, w)); $("scale").value = state.w; drawPlot(); }
+  fillSizes();
+  $("weak-size").addEventListener("change", function () { state.weak = Number(this.value); drawPlot(); });
+  $("strong-size").addEventListener("change", function () { state.strong = Number(this.value); drawPlot(); });
+  $("scale").addEventListener("input", function () { state.w = Number(this.value); drawPlot(); });
+  $("set-matched").addEventListener("click", function () { setScale(matchedScale(data.clouds[state.weak], data.clouds[state.strong])); });
+  $("set-one").addEventListener("click", function () { setScale(1); });
+  $("show-weak").addEventListener("change", drawPlot);
+  $("show-strong").addEventListener("change", drawPlot);
+
+  // ---- 2. samplers ----
+  function drawSamplers() {
+    data.samplers.forEach(function (points, k) {
+      var view = fresh("sampler-" + k), ctx = view.ctx, scale = view.width / 5.6;
+      var map = function (x, y) { return [view.width / 2 + x * scale, view.height / 2 - y * scale]; };
+      ctx.clearRect(0, 0, view.width, view.height);
+      ctx.strokeStyle = token("--line"); ctx.lineWidth = 1.5;
+      for (var j = 0; j < 10; j++) {       // the ten clusters of the data: two standard deviations each
+        var c = map(2 * Math.cos(0.62832 * j), Math.sin(0.62832 * j));
+        ctx.beginPath(); ctx.arc(c[0], c[1], 0.3 * scale, 0, 6.2832); ctx.stroke();
+      }
+      scatter(ctx, points, map, token(["--weak", "--strong", "--guided"][k]), 1.6, 0.6);
+      $("mmd-" + k).textContent = "MMD² " + data.mmd_at_8_steps[k].toFixed(5);
+    });
+  }
+
+  // ---- 3. the race ----
+  var timing = data.timing, total = timing.total, running = null;
+  $("race-lede").textContent = "One file, vmg.py, run by CPython " + timing.python + " and as a native binary. Both print the same " +
+    data.lines + " lines, character for character. The binary takes " + total.party_seconds.toFixed(1) + " s, CPython " +
+    total.cpython_seconds.toFixed(1) + " s: " + total.speedup.toFixed(1) + " times faster.";
+  timing.experiments.forEach(function (row) {
+    var tr = document.createElement("tr");
+    [row.name, row.cpython_seconds.toFixed(2) + " s", row.party_seconds.toFixed(2) + " s", row.speedup.toFixed(1) + "×",
+     row.same_output ? "identical" : "different"].forEach(function (text) {
+      var td = document.createElement("td"); td.textContent = text; tr.appendChild(td);
+    });
+    $("timing-rows").appendChild(tr);
+  });
+  function showRace(seconds) {
+    var p = Math.min(seconds, total.party_seconds), c = Math.min(seconds, total.cpython_seconds);
+    $("bar-party").style.width = p / total.cpython_seconds * 100 + "%";    // both bars share one time axis
+    $("bar-python").style.width = c / total.cpython_seconds * 100 + "%";
+    $("time-party").textContent = p.toFixed(1) + " s" + (p >= total.party_seconds ? " ✓" : "");
+    $("time-python").textContent = c.toFixed(1) + " s" + (c >= total.cpython_seconds ? " ✓" : "");
+    if (seconds >= total.cpython_seconds) { $("race-note").textContent = "Both finished with the same output."; }
+    else if (seconds >= total.party_seconds) { $("race-note").textContent = "PArty is done. CPython is still computing."; }
+    else { $("race-note").textContent = ""; }
+  }
+  function race(speed) {
+    if (running) { cancelAnimationFrame(running); }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { showRace(total.cpython_seconds); return; }
+    var start = performance.now();
+    (function frame(now) {
+      var seconds = (now - start) / 1000 * speed;
+      showRace(seconds);
+      running = seconds < total.cpython_seconds ? requestAnimationFrame(frame) : null;
+    })(start);
+  }
+  $("race").addEventListener("click", function () { race(1); });
+  $("race-fast").addEventListener("click", function () { race(5); });
+  showRace(total.cpython_seconds);
+  $("race-note").textContent = "Both bars share one time axis: the length is the time the run took.";
+
+  // ---- start: at the matched scale, so the page is complete before anyone touches it ----
+  function drawAll() { drawPlot(); drawSamplers(); }
+  state.w = matchedScale(data.clouds[state.weak], data.clouds[state.strong]);
+  $("scale").value = state.w;
+  drawAll();
+  var pending = null;
+  window.addEventListener("resize", function () { clearTimeout(pending); pending = setTimeout(drawAll, 120); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+  new MutationObserver(drawAll).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
+</script>
+</body>
+</html>

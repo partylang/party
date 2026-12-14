@@ -34,6 +34,13 @@ cannot:
   checked further. A `|` pattern cannot bind names, and `**rest` in a mapping
   pattern is not supported. A class used with different type arguments
   (`Box[int]` and `Box[str]`) still has one type per field.
+- An `ExceptionGroup` has `message` and `exceptions`; `split()`, `subgroup()`
+  and nested groups are not there. In `except*`, an exception raised inside a
+  handler leaves the statement at once, where Python collects it with the
+  ones not yet handled.
+- A template string's `strings`, `interpolations` and `values` are lists, not
+  tuples, and all the values interpolated by a program's template strings
+  must have one type.
 - `print(obj)` for a class without `__str__` prints `<Name object>`.
 - `d.items()`, `zip(...)`, `reversed(...)`, `map(...)`, `filter(...)` and
   generator expressions build lists right away. A file is read in full at the first read. `__iter__` may

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.3%C3%97%20CPython-e76624?style=for-the-badge" alt="8.3 times the speed of CPython"></a>
-  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-55%20of%2055-2ea44f?style=for-the-badge" alt="55 of 55 tests pass"></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-57%20of%2057-2ea44f?style=for-the-badge" alt="57 of 57 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>

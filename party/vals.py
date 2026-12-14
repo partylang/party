@@ -1,5 +1,6 @@
 """Small shared pieces of the lowering stage."""
 import ast
+import copy
 import collections
 import os
 
@@ -83,6 +84,90 @@ class PrepareMatch(ast.NodeTransformer):
         for made in (assign, node.subject):
             ast.copy_location(made, node)
         return [ast.fix_missing_locations(assign), ast.fix_missing_locations(node)]
+
+
+def call(name, *args):
+    return ast.Call(ast.Name(name, ast.Load()), list(args), [])
+
+
+def name_of(text, store=False):
+    return ast.Name(text, ast.Store() if store else ast.Load())
+
+
+class ExceptStar(ast.NodeTransformer):
+    """try / except* becomes an ordinary try. An exception group that
+    arrives is taken apart: every except* clause gets the exceptions of its
+    type as a new group, and what no clause took is raised again. An
+    exception that is not a group is handled by the first clause of its type,
+    wrapped in a group of one."""
+
+    def visit_TryStar(self, node):
+        self.generic_visit(node)
+        uid = f"{node.lineno}_{node.col_offset}"
+        group, rest, hit, one, item = (f"{w}__{uid}" for w in ("group", "rest", "hit", "one", "item"))
+        whole = [ast.Assign([name_of(rest, True)], ast.Attribute(name_of(group), "exceptions", ast.Load()))]
+        naked = []
+        for h in node.handlers:
+            def chosen(negate, h=h):
+                test = call("isinstance", name_of(item), h.type)
+                if negate:
+                    test = ast.UnaryOp(ast.Not(), test)
+                loop = ast.comprehension(name_of(item, True), name_of(rest), [test], 0)
+                return ast.ListComp(name_of(item), [loop])
+
+            message = ast.Attribute(name_of(group), "message", ast.Load())
+            bind = [ast.Assign([name_of(h.name, True)], call("ExceptionGroup", message, name_of(hit)))] if h.name else []
+            whole += [ast.Assign([name_of(hit, True)], chosen(False)),
+                      ast.Assign([name_of(rest, True)], chosen(True)),
+                      ast.If(name_of(hit), bind + h.body, [])]
+            alone = ast.List([name_of(one)], ast.Load())
+            bind = [ast.Assign([name_of(h.name, True)], call("ExceptionGroup", ast.Constant(""), alone))] if h.name else []
+            naked.append(ast.ExceptHandler(h.type, one, bind + copy.deepcopy(h.body)))
+        again = call("ExceptionGroup", ast.Attribute(name_of(group), "message", ast.Load()), name_of(rest))
+        whole.append(ast.If(name_of(rest), [ast.Raise(again, None)], []))
+        handlers = [ast.ExceptHandler(name_of("ExceptionGroup"), group, whole)] + naked
+        made = ast.Try(node.body, handlers, node.orelse, node.finalbody)
+        return ast.fix_missing_locations(ast.copy_location(made, node))
+
+
+class TemplateStrings(ast.NodeTransformer):
+    """t"..." becomes Template([the text parts], [Interpolation(value, source, conversion, format spec), ...])."""
+
+    def visit_TemplateStr(self, node):
+        self.generic_visit(node)
+        strings, parts, text = [], [], ""
+        for value in node.values:
+            if isinstance(value, ast.Constant):
+                text += value.value
+                continue
+            strings.append(ast.Constant(text))
+            text = ""
+            conversion = ast.Constant(chr(value.conversion) if value.conversion != -1 else None)
+            spec = value.format_spec if value.format_spec is not None else ast.Constant("")
+            parts.append(call("Interpolation", value.value, ast.Constant(value.str), conversion, spec))
+        strings.append(ast.Constant(text))
+        made = call("Template", ast.List(strings, ast.Load()), ast.List(parts, ast.Load()))
+        return ast.fix_missing_locations(ast.copy_location(made, node))
+
+
+# Names that come from one of PArty's own modules without being imported.
+IMPLICIT = {"ExceptionGroup": "_groups", "Template": "_templates", "Interpolation": "_templates"}
+
+
+def prepare(tree):
+    """Everything that is done to a syntax tree before it is lowered."""
+    tree = Undecorate().visit(tree)
+    tree = PrepareMatch().visit(tree)
+    tree = ExceptStar().visit(tree)
+    if hasattr(ast, "TemplateStr"):
+        tree = TemplateStrings().visit(tree)
+    used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} & set(IMPLICIT)
+    own = {n.name for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
+    own |= {a.asname or a.name for n in tree.body if isinstance(n, ast.ImportFrom) for a in n.names}
+    for name in sorted(used - own, reverse=True):
+        bring = ast.ImportFrom(IMPLICIT[name], [ast.alias(name)], 0)
+        tree.body.insert(0, ast.fix_missing_locations(ast.copy_location(bring, tree.body[0])))
+    return without_nonlocals(tree)
 
 
 # ---- nonlocal -------------------------------------------------------------
@@ -197,7 +282,7 @@ class Module:
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main
-        self.tree = without_nonlocals(PrepareMatch().visit(Undecorate().visit(ast.parse(source, path))))
+        self.tree = prepare(ast.parse(source, path))
         self.lines = source.splitlines()
         self.filename = os.path.basename(path)
         self.prefix = "" if main else mangle(name).replace(".", "$") + "$"

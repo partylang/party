@@ -56,7 +56,9 @@ PArty compiles a subset of Python. No annotations are needed.
   overriding, `isinstance`, and `__str__ __repr__ __eq__ __lt__ __add__ __len__
   __getitem__ __contains__` and friends
 - **Exceptions:** `raise`, `try` / `except` / `else` / `finally`, the built-in
-  exception classes, and your own
+  exception classes, and your own; `except*` and `ExceptionGroup`
+- **Template strings:** `t"Hello {name}"` gives a `Template` with `strings`,
+  `interpolations` and `values`
 - **Imports:** `import m`, `import m as x`, `from m import a, b as c`, dotted
   names, for your own `.py` files next to the program and for the library
   modules below

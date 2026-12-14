@@ -80,6 +80,38 @@ def is_none(node):
     return isinstance(node, ast.Constant) and node.value is None
 
 
+# Runtime functions the host calls through entry points of their own: (name, parameters).
+HOST_ENTRIES = (("str_new", 1), ("list_new", 2), ("record_new", 2), ("dict_list", 2), ("host_lens", 1),
+                ("host_flat", 2), ("host_split", 2), ("host_zip", 3), ("host_column", 3), ("host_dict_flat", 2))
+
+
+def spec_name(spec):
+    """'list[int]', 'dict[str, float]' ...: how a type that crosses to the host is written."""
+    if isinstance(spec, str):
+        return spec
+    parts = spec[1:3] if spec[0] == "dict" else spec[1:]
+    return f"{spec[0]}[{', '.join(spec_name(s) for s in parts)}]"
+
+
+def bound_names(node):
+    """Every name that a function, or a function inside it, assigns, deletes or otherwise binds."""
+    names = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            names.add(n.id)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n is not node:
+            names.add(n.name)
+        elif isinstance(n, ast.alias):
+            names.add((n.asname or n.name).split(".")[0])
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            names.update(n.names)
+        elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name:
+            names.add(n.name)
+        elif isinstance(n, ast.MatchMapping) and n.rest:
+            names.add(n.rest)
+    return names
+
+
 class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
     def __init__(self, source, path, rt_tree, leak_check=False, shared=False):
         self.rt_tree = rt_tree
@@ -357,30 +389,70 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
     # (party/accel.py). The host calls entry points, never the compiled
     # functions themselves.
 
-    def boundary(self, typ):
-        """Name of a type that can cross between the host and compiled code, or None."""
+    def crossing(self, typ, into, top=True):
+        """How values of a type travel between the host and compiled code:
+        "int", "bool", "float", "str", "none", ["list", item], ["dict", key,
+        value, entry point that builds one] or ["tuple", field, ...]. A
+        CompileError says why a type cannot cross, if there is more to say
+        than its name. `into` is True for a parameter, False for a result."""
         t = resolve(typ)
-        if isinstance(t, ListT):
-            inner = resolve(t.elem)
-            return f"list[{show(inner)}]" if inner in (INT, BOOL, STR, FLOAT) else None
+        if t in (INT, BOOL, STR, FLOAT):
+            return t.name
         if t is NONE or (isinstance(t, Var) and t.nullable):
+            if into:
+                raise CompileError("" if top else "a value that is always None cannot be passed in")
             return "none"
-        return show(t) if t in (INT, BOOL, STR, FLOAT) else None
+        if isinstance(t, Var):
+            if top:
+                raise CompileError("")
+            return "int"    # the item type of a container nothing was ever put in: it is always empty
+        if isinstance(t, ListT):
+            return ["list", self.crossing(t.elem, into, False)]
+        if isinstance(t, DictT):
+            self.check_keys(t.key, None)
+            spec = ["dict", self.crossing(t.key, into, False), self.crossing(t.val, into, False), None]
+            if into:
+                spec[3] = self.dict_entry(t)[1:]
+            return spec
+        if isinstance(t, TupleT):
+            if len(t.elems) > 60:
+                raise CompileError("tuples of more than 60 items are not supported")
+            return ["tuple"] + [self.crossing(e, into, False) for e in t.elems]
+        raise CompileError("" if top else f"a {show(t)} cannot cross between Python and compiled code")
+
+    def dict_entry(self, t):
+        """Symbol of the entry point through which the host builds dicts of
+        this type: what the runtime needs to hash the keys is added there."""
+        made = self.__dict__.setdefault("dict_entries", {})
+        key = show(t)
+        if key not in made:
+            made[key] = f"_pyx__dict_{len(made)}"
+            flags = (1 if is_ref(t.key) else 0) + (2 if is_ref(t.val) else 0)
+            self.entry(made[key], self.rt_symbol("host_dict"), 3,
+                       more=lambda: [self.desc(t.key), self.const(flags)])
+        return made[key]
 
     def lower_exports(self):
         mod = self.cur = self.main
         self.entry("_pyx__init", "_pyinit_", 0)
-        # what the host needs to build and take apart strings and lists, and to read errors
-        self.entry("_pyx__str_new", self.rt_symbol("str_new"), 1)
-        self.entry("_pyx__list_new", self.rt_symbol("list_new"), 2)
+        # what the host needs to build and take apart strings and containers, and to read errors
+        for name, nparams in HOST_ENTRIES:
+            self.entry("_pyx__" + name.replace("host_", ""), self.rt_symbol(name), nparams)
         self.entry("_pyx__error_message", self.rt_symbol("host_error_message"), 0)
         for name in ("decref", "host_error_class", "host_error_clear"):
             self.rt_symbol(name)
+        compiled = []
         for name, tmpl in list(mod.funcs.items()):
             if name.startswith("_") or tmpl.module is not mod:
                 continue
             try:
-                self.export(name, tmpl)
+                compiled.append((name, tmpl, self.exportable(tmpl)))
+            except CompileError as e:
+                self.skipped[name] = f"line {e.lineno}: {e}"
+        # Only now is every type final: what a function returns can depend on code lowered after it.
+        for name, tmpl, info in compiled:
+            try:
+                self.export(name, tmpl, info)
             except CompileError as e:
                 self.skipped[name] = f"line {e.lineno}: {e}"
 
@@ -388,27 +460,48 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         self.demand(self.rt_funcs[name])
         return self.rt_funcs[name].symbol
 
-    def export(self, name, tmpl):
+    def exportable(self, tmpl):
+        """Compile a function for the parameter types it declares (a
+        parameter without an annotation is an int)."""
         types = [annotated if annotated is not None else INT for _, annotated in tmpl.params]
         for (pname, _), typ in zip(tmpl.params, types):
-            if self.boundary(typ) in (None, "none"):
-                raise CompileError(f"parameter '{pname}' is {show(typ)}, which cannot be passed in from Python yet",
-                                   tmpl.node)
+            try:
+                self.crossing(typ, True)
+            except CompileError as e:
+                detail = f": {e}" if str(e) else ""
+                raise CompileError(f"parameter '{pname}' is {show(typ)}, which cannot be passed in from Python "
+                                   f"yet{detail}", tmpl.node)
         info = self.instance(tmpl, types, tmpl.node)
         self.demand(info)
-        if self.boundary(info.ret) is None:
-            raise CompileError(f"the result is {show(info.ret)}, which cannot be passed back to Python yet",
-                               tmpl.node)
+        return info
+
+    def export(self, name, tmpl, info):
+        types = [typ for _, typ in info.params]
+        specs = [self.crossing(typ, True) for typ in types]
+        try:
+            ret = self.crossing(info.ret, False)
+        except CompileError as e:
+            detail = f": {e}" if str(e) else ""
+            raise CompileError(f"the result is {show(info.ret)}, which cannot be passed back to Python "
+                               f"yet{detail}", tmpl.node)
         symbol = "_pyx_" + mangle(name)
-        self.entry(symbol, info.symbol, len(types))
+        # If the call fails, the function never got to release its arguments.
+        # The entry point does it instead, for the parameters that still hold
+        # what was passed in, which is certain only if nothing assigns to them.
+        changed = bound_names(tmpl.node)
+        release = [i for i, ((pname, _), typ) in enumerate(zip(tmpl.params, types))
+                   if is_ref(typ) and pname not in changed]
+        self.entry(symbol, info.symbol, len(types), release=release)
         defaults = [ast.literal_eval(tmpl.defaults[pname]) for pname, _ in tmpl.params if pname in tmpl.defaults]
         self.exports[name] = {"symbol": symbol[1:], "params": [pname for pname, _ in tmpl.params],
-                              "types": [self.boundary(t) for t in types], "ret": self.boundary(info.ret),
-                              "defaults": defaults}
+                              "types": [spec_name(s) for s in specs], "ret": spec_name(ret),
+                              "specs": specs, "rspec": ret, "defaults": defaults}
 
-    def entry(self, symbol, target, nparams):
+    def entry(self, symbol, target, nparams, more=None, release=()):
         """An entry point for the host. It runs `target`; an exception that
-        would otherwise end the process is recorded for the host instead."""
+        would otherwise end the process is recorded for the host instead.
+        `more` makes arguments to pass after the host's own; `release` lists
+        the parameters to drop a reference to when the call fails."""
         outer = self.s
         fn = ir.Function(symbol, symbol[1:], exported=True)
         fn.stack_mark = 1 << 20     # the host's thread may not have much more
@@ -418,12 +511,14 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         failed, done = self.label(), self.label()
         self.emit("tryenter", srcs=[self.rt("try_push")], extra=failed)
         result = self.new(INT)
-        self.emit("call", result, fn.params, target)
+        self.emit("call", result, fn.params + (more() if more else []), target)
         self.rt("try_pop", typ=NONE)
         self.emit("mov", s.ret, [result])
         self.emit("jmp", extra=done)
         self.place(failed)
         self.rt("host_error", self.rt("exc_take"), typ=NONE)
+        for i in release:           # a function with `tryenter` keeps its values in memory: they are still there
+            self.rt("decref", fn.params[i], typ=NONE)
         self.emit("const", s.ret, extra=0)
         self.place(done)
         self.rt("flush", typ=NONE)      # what was printed must be out before the host prints again

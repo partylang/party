@@ -1960,7 +1960,9 @@ def host_error_class(depth):
 
 
 def host_error_message():
-    """str() of the pending exception, as a new string."""
+    """str() of the pending exception, as a new string; None if there is none."""
+    if host_err == 0:
+        return 0
     capture_begin()
     print_object(host_err, 0)
     return capture_end()
@@ -1970,6 +1972,239 @@ def host_error_clear():
     global host_err
     decref(host_err)
     host_err = 0
+
+
+# Containers cross to and from the host in bulk. A list of strings is one
+# long string plus a list of lengths, a list of lists is one flat list plus
+# lengths, a list of tuples is one list per field, and a dict is a list of
+# keys and a list of values. So the host only ever fills and reads lists of
+# plain words, which it can do with a single copy, and the functions below
+# do the rest. Those that build something take over the lists they are given.
+
+def host_lens(xs):
+    """The length of every string, list, tuple or dict in a list, as a list
+    of ints; -1 where the item is None."""
+    n = __load64(xs + LEN)
+    out = list_new(n, 1)
+    src = __load64(xs + ITEMS)
+    dst = __load64(out + ITEMS)
+    i = 0
+    while i < n:
+        item = __load64(src + i * 8)
+        size = -1
+        if item != 0:
+            size = __load64(item + LEN)
+        __store64(dst + i * 8, size)
+        i += 1
+    __store64(out + LEN, n)
+    return out
+
+
+def host_flat(xs, how):
+    """The lists (how 0) or the strings (1) in a list, joined into one new
+    list or string. Items that are None add nothing. With how 2 the strings
+    are joined with a NUL character between them, which the host can take
+    apart faster than it can cut at given lengths; the result is None if
+    that would not give the same strings back: the list is empty, or an
+    item is None or has a NUL in it."""
+    n = __load64(xs + LEN)
+    src = __load64(xs + ITEMS)
+    total = 0
+    i = 0
+    while i < n:
+        item = __load64(src + i * 8)
+        if item != 0:
+            total += __load64(item + LEN)
+        if how == 2:
+            if item == 0:
+                return 0
+            p = item + CHARS
+            end = p + __load64(item + LEN) * 4
+            while p < end:
+                if __load32(p) == 0:
+                    return 0
+                p += 4
+        i += 1
+    i = 0
+    if how == 2:
+        if n == 0:
+            return 0
+        total += n - 1
+    if how != 0:
+        out = str_new(total)
+        at = out + CHARS
+        while i < n:
+            item = __load64(src + i * 8)
+            if item != 0:
+                m = __load64(item + LEN)
+                copy32(at, item + CHARS, m)
+                at += m * 4
+            i += 1
+            if how == 2 and i < n:
+                __store32(at, 0)
+                at += 4
+        return out
+    out = list_new(total, 1)
+    while i < n:
+        item = __load64(src + i * 8)
+        if item != 0:
+            list_extend(out, __load64(item + ITEMS), __load64(item + LEN), __load64(item + KIND))
+        i += 1
+    return out
+
+
+def host_split(flat, lens):
+    """The opposite of host_flat: cut a string or a list into pieces of the
+    given lengths, which must add up to its length. Takes over both. Without
+    lens (None), cut a string at its NUL characters."""
+    if lens == 0:
+        out = list_new(0, 2)
+        start = flat + CHARS
+        end = start + __load64(flat + LEN) * 4
+        p = start
+        while p <= end:
+            stop = 0
+            if p == end:
+                stop = 1
+            elif __load32(p) == 0:
+                stop = 1
+            if stop == 1:
+                m = (p - start) // 4
+                piece = str_new(m)
+                copy32(piece + CHARS, start, m)
+                list_append(out, piece, 2)
+                start = p + 4
+            p += 4
+        decref(flat)
+        return out
+    n = __load64(lens + LEN)
+    sizes = __load64(lens + ITEMS)
+    out = list_new(n, 2)
+    dst = __load64(out + ITEMS)
+    kind = __load64(flat + KIND)
+    src = flat + CHARS
+    if kind != 0:
+        src = __load64(flat + ITEMS)
+    i = 0
+    while i < n:
+        m = __load64(sizes + i * 8)
+        if kind == 0:
+            piece = str_new(m)
+            copy32(piece + CHARS, src, m)
+            src += m * 4
+        else:
+            piece = list_new(m, kind)
+            copy64(__load64(piece + ITEMS), src, m)     # the items move: no new references
+            __store64(piece + LEN, m)
+            src += m * 8
+        __store64(dst + i * 8, piece)
+        i += 1
+        __store64(out + LEN, i)
+    if kind != 0:
+        __store64(flat + LEN, 0)
+    decref(flat)
+    decref(lens)
+    return out
+
+
+def host_zip(cols, n, mask):
+    """A list of n tuples from a list of columns: one list of n items per
+    field. Takes over cols and what the columns hold."""
+    k = __load64(cols + LEN)
+    out = list_new(n, 2)
+    dst = __load64(out + ITEMS)
+    i = 0
+    while i < n:
+        __store64(dst + i * 8, record_new(k, mask))
+        i += 1
+        __store64(out + LEN, i)
+    j = 0
+    while j < k:
+        col = __load64(__load64(cols + ITEMS) + j * 8)
+        src = __load64(col + ITEMS)
+        i = 0
+        while i < n:
+            __store64(__load64(dst + i * 8) + FIELDS + j * 8, __load64(src + i * 8))
+            i += 1
+        __store64(col + LEN, 0)
+        j += 1
+    decref(cols)
+    return out
+
+
+def host_column(xs, i, kind):
+    """Field i of every tuple in a list, as a new list of the given kind.
+    Items that are None are left out."""
+    n = __load64(xs + LEN)
+    out = list_new(n, kind)
+    src = __load64(xs + ITEMS)
+    dst = __load64(out + ITEMS)
+    count = 0
+    j = 0
+    while j < n:
+        rec = __load64(src + j * 8)
+        if rec != 0:
+            v = __load64(rec + FIELDS + i * 8)
+            if kind == 2:
+                incref(v)
+            __store64(dst + count * 8, v)
+            count += 1
+        j += 1
+    __store64(out + LEN, count)
+    return out
+
+
+def host_dict_fill(d, keys, vals, n, kd, flags):
+    """Store n keys and values, read from memory, in a dict. Their references move into it."""
+    i = 0
+    while i < n:
+        dict_set(d, __load64(keys + i * 8), __load64(vals + i * 8), kd, flags)
+        i += 1
+
+
+def host_dict(keys, vals, lens, kd, flags):
+    """A dict from a list of keys and a list of values. With lens (a list of
+    ints) the result is a list of dicts instead, with that many entries
+    each. Takes over all three lists."""
+    ks = __load64(keys + ITEMS)
+    vs = __load64(vals + ITEMS)
+    if lens == 0:
+        out = dict_new()
+        host_dict_fill(out, ks, vs, __load64(keys + LEN), kd, flags)
+    else:
+        n = __load64(lens + LEN)
+        out = list_new(n, 2)
+        i = 0
+        while i < n:
+            m = __load64(__load64(lens + ITEMS) + i * 8)
+            d = dict_new()
+            list_append(out, d, 2)
+            host_dict_fill(d, ks, vs, m, kd, flags)
+            ks += m * 8
+            vs += m * 8
+            i += 1
+        decref(lens)
+    __store64(keys + LEN, 0)
+    __store64(vals + LEN, 0)
+    decref(keys)
+    decref(vals)
+    return out
+
+
+def host_dict_flat(xs, what):
+    """The keys (what 0) or the values (1) of every dict in a list, one dict
+    after the other, as a new list. Items that are None add nothing."""
+    n = __load64(xs + LEN)
+    out = list_new(0, 1)
+    i = 0
+    while i < n:
+        d = __load64(__load64(xs + ITEMS) + i * 8)
+        if d != 0:
+            part = dict_list(d, what)
+            list_extend(out, __load64(part + ITEMS), __load64(part + LEN), __load64(part + KIND))
+            decref(part)
+        i += 1
+    return out
 
 
 # ---- floats -------------------------------------------------------------

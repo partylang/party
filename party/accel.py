@@ -24,6 +24,7 @@ import ast
 import builtins
 import ctypes
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -42,10 +43,8 @@ from .typesys import CompileError
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.join(HERE, "rt.py")
 INT_MIN, INT_MAX = -2 ** 63, 2 ** 63 - 1
-LEN, CHARS, ITEMS = 16, 24, 32      # object layout, see rt.py
+LEN, CHARS, ITEMS, FIELDS = 16, 24, 32, 32     # object layout, see rt.py
 word = ctypes.c_int64
-# Without the interpreter lock (free-threaded Python) calls have to be serialised here.
-NEEDS_LOCK = hasattr(sys, "_is_gil_enabled") and not sys._is_gil_enabled()
 
 
 class AccelError(Exception):
@@ -169,11 +168,15 @@ def cache_dir(path):
 # ---- loading ------------------------------------------------------------
 
 _loaded = {}
+_loading = threading.Lock()
 
 
-def load(path):
+def load(path, nogil=False):
     """Compile a Python file (unless an up-to-date library is cached) and
-    return its compiled functions as attributes of a module-like object."""
+    return its compiled functions as attributes of a module-like object.
+
+    With nogil=True other Python threads keep running while a compiled
+    function runs. The module itself still does one call at a time."""
     path = os.path.abspath(path)
     try:
         with open(path, "rb") as f:
@@ -184,7 +187,7 @@ def load(path):
     stem = os.path.splitext(os.path.basename(path))[0]
     lib_path = os.path.join(cache_dir(path), f"{stem}.party-{key}.dylib")
     if lib_path in _loaded:
-        return _loaded[lib_path]
+        return load_library(lib_path, nogil)
     fresh = False
     if os.path.isfile(lib_path) and os.path.isfile(lib_path + ".json"):
         try:
@@ -197,18 +200,56 @@ def load(path):
         _, manifest = build(path, lib_path)
         with open(lib_path + ".json", "w") as f:
             json.dump(manifest, f)
-    return load_library(lib_path)
+    return load_library(lib_path, nogil)
 
 
-def load_library(lib_path):
+def load_library(lib_path, nogil=False):
     """Load a library that `party --shared` built."""
     lib_path = os.path.abspath(lib_path)
-    if lib_path not in _loaded:
-        _loaded[lib_path] = CompiledModule(lib_path)
-    return _loaded[lib_path]
+    with _loading:
+        if lib_path not in _loaded:
+            _loaded[lib_path] = CompiledModule(lib_path, nogil)
+        module = _loaded[lib_path]
+    if module._nogil != bool(nogil):
+        # Both ways of calling would share one runtime but not one lock.
+        raise AccelError(f"{lib_path} is already loaded with nogil={module._nogil}; "
+                         "a library is loaded one way in a process")
+    return module
 
 
-def int_in(mod, value, name, owned):
+# ---- values across the boundary -----------------------------------------
+# The manifest describes the type of every parameter and result as "int",
+# "bool", "float", "str", "none", ["list", item], ["dict", key, value, entry
+# point] or ["tuple", field, ...]. From that, four kinds of converters are
+# put together when a library is loaded:
+#
+#   writer         a Python value -> a word: the number itself, or a new
+#                  object in the compiled code's memory that the caller owns
+#   column writer  the items of a Python sequence -> a new native list
+#   reader         a word -> a Python value; the object is left alone
+#   column reader  a native list -> a Python list of its items
+#
+# The column converters never go through the items one by one in Python.
+# Numbers are copied as a block. Everything else is first turned into
+# columns of something simpler (see the notes in rt.py): strings and nested
+# lists become one flat sequence plus the lengths, tuples one column per
+# field, dicts a column of keys and a column of values. So a list[list[float]]
+# or a dict[str, tuple[int, str]] costs a handful of calls whatever its size.
+
+def peek(address):
+    return word.from_address(address).value
+
+
+def poke(address, value):
+    word.from_address(address).value = value
+
+
+def heap(spec):
+    """Is a value of this type an object (that has to be released), not a plain number?"""
+    return spec not in ("int", "bool", "float")
+
+
+def int_in(value, name):
     if not isinstance(value, int):
         raise TypeError(f"{name} must be an int, not {type(value).__name__}")
     if not INT_MIN <= value <= INT_MAX:
@@ -216,111 +257,345 @@ def int_in(mod, value, name, owned):
     return int(value)
 
 
-def bool_in(mod, value, name, owned):
+def bool_in(value, name):
     if not isinstance(value, int):
         raise TypeError(f"{name} must be a bool, not {type(value).__name__}")
     return 1 if value else 0
 
 
-def float_in(mod, value, name, owned):
+def float_in(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{name} must be a float, not {type(value).__name__}")
     return struct.unpack("<q", struct.pack("<d", float(value)))[0]    # a float travels as its 64 bits
 
 
-def float_out(mod, bits):
+def float_out(bits):
     return struct.unpack("<d", struct.pack("<q", bits))[0]
 
 
-def str_in(mod, value, name, owned):
-    if not isinstance(value, str):
-        raise TypeError(f"{name} must be a str, not {type(value).__name__}")
-    p = mod._new_str(value)
-    owned.append(p)
-    return p
+def only(seq, exact, accepted, where, what):
+    """Check that a sequence holds nothing but `accepted`. Looking at the set
+    of types settles the usual case without a Python-level loop."""
+    if not set(map(type, seq)) <= exact:
+        for item in seq:
+            if not isinstance(item, accepted) or (isinstance(item, bool) and bool not in exact):
+                raise TypeError(f"{where} must hold only {what}, not {type(item).__name__}")
 
 
-def list_in(elem):
-    def convert(mod, value, name, owned):
-        if not isinstance(value, (list, tuple)):
-            raise TypeError(f"{name} must be a list, not {type(value).__name__}")
-        n = len(value)
-        if elem == "str":
-            for item in value:
-                if not isinstance(item, str):
-                    raise TypeError(f"{name} must hold only str, not {type(item).__name__}")
-        elif elem == "float":
-            for item in value:
-                if isinstance(item, bool) or not isinstance(item, (int, float)):
-                    raise TypeError(f"{name} must hold only float, not {type(item).__name__}")
-            numbers = array.array("d", value)
-        else:
+def changed(where):
+    return RuntimeError(f"{where} changed while it was being passed to compiled code")
+
+
+def pieces(flat, lens):
+    """Cut a str or a list into consecutive parts of the given lengths; -1 stands for a None."""
+    missing = bool(lens) and min(lens) < 0
+    ends = list(itertools.accumulate(map(max, lens, itertools.repeat(0)) if missing else lens))
+    out = list(map(flat.__getitem__, map(slice, [0] + ends[:-1], ends)))
+    if missing:
+        for i, n in enumerate(lens):
+            if n < 0:
+                out[i] = None
+    return out
+
+
+def restore(items, lens):
+    """Put each None back where a native list had one: `items` are the other
+    items, in order, and -1 among the lengths marks a None."""
+    if not lens or min(lens) >= 0:
+        return items
+    rest = iter(items)
+    return [None if n < 0 else next(rest) for n in lens]
+
+
+def writer(mod, spec):
+    """write(value, name) -> word, for one parameter type. `name` says what
+    the value is, for error messages."""
+    checked, decref = mod._checked, mod._decref
+    if isinstance(spec, str):
+        if spec == "str":
+            def write(value, name):
+                if not isinstance(value, str):
+                    raise TypeError(f"{name} must be a str, not {type(value).__name__}")
+                return mod._new_str(value)
+            return write
+        return {"int": int_in, "bool": bool_in, "float": float_in}[spec]
+    if spec[0] == "list":
+        column = column_writer(mod, spec[1])
+
+        def write(value, name):
+            if not isinstance(value, (list, tuple)):
+                raise TypeError(f"{name} must be a list, not {type(value).__name__}")
+            return column(value, name)
+    elif spec[0] == "dict":
+        keys, values = column_writer(mod, spec[1]), column_writer(mod, spec[2])
+        make = mod._raw(spec[3], 3)
+
+        def write(value, name):
+            if not isinstance(value, dict):
+                raise TypeError(f"{name} must be a dict, not {type(value).__name__}")
+            k = keys(value.keys(), f"the keys of {name}")
             try:
-                numbers = array.array("q", [1 if item else 0 for item in value] if elem == "bool" else value)
+                v = values(value.values(), f"the values of {name}")
+                if peek(k + LEN) != peek(v + LEN):
+                    decref(v)
+                    raise changed(name)
+            except BaseException:
+                decref(k)
+                raise
+            return checked(make(k, v, 0))       # takes over both lists
+    else:
+        fields = [writer(mod, s) for s in spec[1:]]
+        held = [heap(s) for s in spec[1:]]
+        count = len(fields)
+        mask = sum(1 << i for i, h in enumerate(held) if h)
+        layout = f"<{count}q"
+
+        def write(value, name):
+            if not isinstance(value, tuple):
+                raise TypeError(f"{name} must be a tuple, not {type(value).__name__}")
+            if len(value) != count:
+                raise TypeError(f"{name} must be a tuple of {count} items, not of {len(value)}")
+            words = []
+            try:
+                for i, (field, item) in enumerate(zip(fields, value)):
+                    words.append(field(item, f"item {i} of {name}"))
+                p = checked(mod._record_new(count, mask))
+            except BaseException:
+                for w, h in zip(words, held):
+                    if h:
+                        decref(w)
+                raise
+            if count:
+                ctypes.memmove(p + FIELDS, struct.pack(layout, *words), 8 * count)
+            return p
+    return write
+
+
+def column_writer(mod, spec):
+    """write(seq, where) -> a new native list of the items of `seq`, which
+    can be anything that has a length and can be gone through more than once.
+    `where` names the container, for error messages."""
+    checked, decref, new_list = mod._checked, mod._decref, mod._new_list
+    if spec == "int":
+        def write(seq, where):
+            try:
+                return new_list(array.array("q", seq))
             except TypeError:
-                raise TypeError(f"{name} must hold only {elem}") from None
+                raise TypeError(f"{where} must hold only int") from None
             except OverflowError:
-                raise OverflowError(f"an item of {name} does not fit in 64 bits") from None
-        p = mod._checked(mod._list_new(n, 2 if elem == "str" else 1))
-        owned.append(p)
-        items = word.from_address(p + ITEMS).value
-        if elem == "str":
-            for i, item in enumerate(value):
-                word.from_address(items + 8 * i).value = mod._new_str(item)
-                word.from_address(p + LEN).value = i + 1    # so that what is there is freed if this stops halfway
-        elif n:
-            ctypes.memmove(items, numbers.buffer_info()[0], 8 * n)
-            word.from_address(p + LEN).value = n
-        return p
-    return convert
+                raise OverflowError(f"an item of {where} does not fit in 64 bits") from None
+    elif spec == "bool":
+        def write(seq, where):
+            if set(map(type, seq)) <= EXACT_BOOL:
+                return new_list(array.array("q", seq))
+            only(seq, EXACT_BOOL, int, where, "bool")
+            return new_list(array.array("q", map(bool, seq)))
+    elif spec == "float":
+        def write(seq, where):
+            only(seq, EXACT_NUMBER, (int, float), where, "float")
+            try:
+                return new_list(array.array("d", seq))
+            except TypeError:
+                raise TypeError(f"{where} must hold only float") from None
+    elif spec == "str":
+        def write(seq, where):
+            try:
+                # One long string, cut apart again on the other side at the
+                # NULs. join() also checks that everything is a str.
+                text = "\0".join(seq)
+                if text.count("\0") == len(seq) - 1:
+                    return checked(mod._split_at(mod._new_str(text), 0))
+                text = "".join(seq)     # a string has a NUL in it (or there are none): pass the lengths
+            except TypeError:
+                only(seq, EXACT_STR, str, where, "str")
+                raise
+            lens = array.array("q", map(len, seq))
+            if sum(lens) != len(text):
+                raise changed(where)
+            return mod._split(mod._new_str(text), lens)
+    elif spec[0] == "list":
+        inner = column_writer(mod, spec[1])
+
+        def write(seq, where):
+            only(seq, EXACT_LIST, (list, tuple), where, "lists")
+            flat = list(itertools.chain.from_iterable(seq))
+            lens = array.array("q", map(len, seq))
+            if sum(lens) != len(flat):
+                raise changed(where)
+            return mod._split(inner(flat, f"the lists in {where}"), lens)
+    elif spec[0] == "tuple":
+        columns = [column_writer(mod, s) for s in spec[1:]]
+        count = len(columns)
+        mask = sum(1 << i for i, s in enumerate(spec[1:]) if heap(s))
+
+        def write(seq, where):
+            only(seq, EXACT_TUPLE, tuple, where, "tuples")
+            rows = tuple(seq)
+            if not set(map(len, rows)) <= {count}:
+                raise TypeError(f"{where} must hold only tuples of {count} items")
+            cols = list(zip(*rows)) if rows else [()] * count
+            if len(cols) != count:
+                raise changed(where)
+            built = []
+            try:
+                for i, (column, col) in enumerate(zip(columns, cols)):
+                    built.append(column(col, f"item {i} of the tuples in {where}"))
+                table = new_list(array.array("q", built), 2)    # owns the columns from here on
+            except BaseException:
+                for p in built:
+                    decref(p)
+                raise
+            return checked(mod._zip(table, len(rows), mask))
+    else:
+        keys, values = column_writer(mod, spec[1]), column_writer(mod, spec[2])
+        make = mod._raw(spec[3], 3)
+
+        def write(seq, where):
+            only(seq, EXACT_DICT, dict, where, "dicts")
+            dicts = tuple(seq)
+            lens = array.array("q", map(len, dicts))
+            ks = list(itertools.chain.from_iterable(dicts))
+            vs = list(itertools.chain.from_iterable(map(dict.values, dicts)))
+            if not len(ks) == len(vs) == sum(lens):
+                raise changed(where)
+            built = []
+            try:
+                built.append(keys(ks, f"the keys of the dicts in {where}"))
+                built.append(values(vs, f"the values of the dicts in {where}"))
+                built.append(new_list(lens))
+            except BaseException:
+                for p in built:
+                    decref(p)
+                raise
+            return checked(make(*built))        # takes over the three lists
+    return write
 
 
-def str_out(mod, p):
-    if not p:
-        return None
-    text = mod._read_str(p)
-    mod._decref(p)
-    return text
+EXACT_BOOL, EXACT_NUMBER, EXACT_STR = {bool}, {float, int}, {str}
+EXACT_LIST, EXACT_TUPLE, EXACT_DICT = {list, tuple}, {tuple}, {dict}
 
 
-def list_out(elem):
-    def convert(mod, p):
-        if not p:
-            return None
-        n = word.from_address(p + LEN).value
-        items = word.from_address(p + ITEMS).value
-        if elem == "str":
-            out = []
-            for i in range(n):
-                item = word.from_address(items + 8 * i).value
-                out.append(mod._read_str(item) if item else None)
-        else:
-            numbers = array.array("d" if elem == "float" else "q")
-            if n:
-                numbers.frombytes(ctypes.string_at(items, 8 * n))
-            out = [bool(x) for x in numbers] if elem == "bool" else numbers.tolist()
-        mod._decref(p)
-        return out
-    return convert
+def reader(mod, spec):
+    """read(word) -> the Python value. A missing object (a null pointer) is None."""
+    checked, decref = mod._checked, mod._decref
+    if isinstance(spec, str):
+        if spec == "str":
+            return lambda p: mod._read_str(p) if p else None
+        return {"int": None, "bool": bool, "float": float_out, "none": lambda p: None}[spec]
+    if spec[0] == "list":
+        column = column_reader(mod, spec[1])
+        return lambda p: column(p) if p else None
+    if spec[0] == "dict":
+        keys, values = column_reader(mod, spec[1]), column_reader(mod, spec[2])
+
+        def read(p):
+            if not p:
+                return None
+            columns = []
+            for what, column in ((0, keys), (1, values)):
+                items = checked(mod._dict_list(p, what))
+                try:
+                    columns.append(column(items))
+                finally:
+                    decref(items)
+            return dict(zip(*columns))
+    else:
+        # ints and floats come straight out of the record; the rest goes through its reader
+        fields = [None if s in ("int", "float") else reader(mod, s) for s in spec[1:]]
+        layout = "<" + "".join("d" if s == "float" else "q" for s in spec[1:])
+        size = 8 * len(fields)
+
+        def read(p):
+            if not p:
+                return None
+            raw = struct.unpack(layout, ctypes.string_at(p + FIELDS, size))
+            return tuple([w if field is None else field(w) for field, w in zip(fields, raw)])
+    return read
 
 
-INTO = {"int": int_in, "bool": bool_in, "str": str_in, "float": float_in,
-        "list[int]": list_in("int"), "list[bool]": list_in("bool"), "list[str]": list_in("str"),
-        "list[float]": list_in("float")}
-BACK = {"int": lambda mod, r: r, "bool": lambda mod, r: bool(r), "none": lambda mod, r: None, "str": str_out,
-        "float": float_out,
-        "list[int]": list_out("int"), "list[bool]": list_out("bool"), "list[str]": list_out("str"),
-        "list[float]": list_out("float")}
+def column_reader(mod, spec):
+    """read(p) -> the items of the native list p as a Python list."""
+    checked, decref, items_of, lens_of = mod._checked, mod._decref, mod._items, mod._lens
+    if spec == "int":
+        return items_of
+    if spec == "bool":
+        return lambda p: list(map(bool, items_of(p)))
+    if spec == "float":
+        return lambda p: items_of(p, "d")
+    if spec == "none":
+        return lambda p: [None] * peek(p + LEN)
+    if spec == "str":
+        def read(p):
+            if not peek(p + LEN):
+                return []
+            flat = checked(mod._flat(p, 2))     # joined with NULs, if that can be taken apart again
+            if flat:
+                try:
+                    return mod._read_str(flat).split("\0")
+                finally:
+                    decref(flat)
+            lens = lens_of(p)
+            flat = checked(mod._flat(p, 1))
+            try:
+                text = mod._read_str(flat)
+            finally:
+                decref(flat)
+            return pieces(text, lens)
+    elif spec[0] == "list":
+        inner = column_reader(mod, spec[1])
+
+        def read(p):
+            lens = lens_of(p)
+            flat = checked(mod._flat(p, 0))
+            try:
+                items = inner(flat)
+            finally:
+                decref(flat)
+            return pieces(items, lens)
+    elif spec[0] == "tuple":
+        columns = [(i, 2 if heap(s) else 1, column_reader(mod, s)) for i, s in enumerate(spec[1:])]
+
+        def read(p):
+            cols = []
+            for i, kind, column in columns:
+                col = checked(mod._column(p, i, kind))      # without the tuples that are None
+                try:
+                    cols.append(column(col))
+                finally:
+                    decref(col)
+            if cols and len(cols[0]) == peek(p + LEN):
+                return list(zip(*cols))
+            lens = lens_of(p)
+            return restore(list(zip(*cols)) if cols else [()] * sum(n >= 0 for n in lens), lens)
+    else:
+        keys, values = column_reader(mod, spec[1]), column_reader(mod, spec[2])
+
+        def read(p):
+            lens = lens_of(p)
+            columns = []
+            for what, column in ((0, keys), (1, values)):
+                flat = checked(mod._dict_flat(p, what))
+                try:
+                    columns.append(iter(column(flat)))
+                finally:
+                    decref(flat)
+            ks, vs = columns
+            return [None if n < 0 else dict(zip(itertools.islice(ks, n), itertools.islice(vs, n))) for n in lens]
+    return read
 
 
 class CompiledModule:
     """The functions of one compiled file. Use `load` to get one."""
 
-    def __init__(self, lib_path):
-        # PyDLL keeps the interpreter lock during calls: the PArty runtime is
-        # not thread-safe, so only one thread may be inside it at a time.
+    def __init__(self, lib_path, nogil=False):
+        # The PArty runtime is not thread-safe: only one thread may be inside
+        # it at a time, which the module's lock sees to (see _wrap). PyDLL
+        # also keeps the interpreter lock during a call; with nogil the calls
+        # go through CDLL, which lets go of it, so other threads run Python
+        # code meanwhile.
+        self._nogil = bool(nogil)
         try:
-            lib = self._lib = ctypes.PyDLL(lib_path)
+            lib = self._lib = (ctypes.CDLL if nogil else ctypes.PyDLL)(lib_path)
             start = ctypes.addressof(ctypes.c_char.in_dll(lib, "party_manifest"))
             manifest = json.loads(ctypes.string_at(start))
         except (OSError, ValueError) as e:
@@ -330,14 +605,30 @@ class CompiledModule:
         self._manifest = manifest
         self._pending = word.in_dll(lib, "rtg_host_err")
         self._live = word.in_dll(lib, "rtg_live")       # heap blocks in use, for leak tests
+        if not hasattr(lib, "pyx__dict_flat") or any("specs" not in f for f in manifest["functions"].values()):
+            raise AccelError(f"{lib_path} was built by an older PArty; build it again")
         self._str_new = self._raw("pyx__str_new", 1)
         self._list_new = self._raw("pyx__list_new", 2)
+        self._record_new = self._raw("pyx__record_new", 2)
+        self._dict_list = self._raw("pyx__dict_list", 2)
+        self._lens_of = self._raw("pyx__lens", 1)
+        self._flat = self._raw("pyx__flat", 2)
+        self._split_at = self._raw("pyx__split", 2)
+        self._zip = self._raw("pyx__zip", 3)
+        self._column = self._raw("pyx__column", 3)
+        self._dict_flat = self._raw("pyx__dict_flat", 2)
         self._message = self._raw("pyx__error_message", 0)
         self._decref = self._raw("rt_decref", 1)
         self._class = self._raw("rt_host_error_class", 1)
         self._clear = self._raw("rt_host_error_clear", 0)
         self._exceptions = {}
-        self._lock = threading.Lock()
+        # One call at a time, from converting its arguments to reading its
+        # result or its exception: each of those steps enters the compiled
+        # code, and the exception waits in a place there is only one of.
+        # Re-entrant, because converting an argument can run Python code (a
+        # __len__, a finalizer) that calls into the module again; between two
+        # entries into the compiled code that is safe.
+        self._lock = threading.RLock()
         for name, names in manifest["exceptions"].items():
             setattr(self, name, self._exception_class(names))
         self._checked(self._raw("pyx__init", 0)())      # the file's top-level code
@@ -361,12 +652,15 @@ class CompiledModule:
         return fn
 
     def _checked(self, result):
-        if self._pending.value:
+        """The result of an entry point that is not a compiled function of
+        the file. A call that fails returns 0, so only then is there an
+        exception to look for."""
+        if not result and self._pending.value:
             raise self._error()
         return result
 
     def _read_str(self, p):
-        n = word.from_address(p + LEN).value
+        n = peek(p + LEN)
         return ctypes.string_at(p + CHARS, n * 4).decode("utf-32-le", "surrogatepass")
 
     def _new_str(self, text):
@@ -375,6 +669,41 @@ class CompiledModule:
         if data:
             ctypes.memmove(p + CHARS, data, len(data))
         return p
+
+    def _new_list(self, numbers, kind=1):
+        """A new native list of the 8-byte items of an array. With kind 2
+        they are objects, which the list owns from then on."""
+        n = len(numbers)
+        p = self._checked(self._list_new(n, kind))
+        if n:
+            ctypes.memmove(peek(p + ITEMS), numbers.buffer_info()[0], 8 * n)
+            poke(p + LEN, n)
+        return p
+
+    def _items(self, p, code="q"):
+        """The items of a native list of ints, or of floats (code "d"), as a Python list."""
+        n = peek(p + LEN)
+        if not n:
+            return []
+        return memoryview(ctypes.string_at(peek(p + ITEMS), 8 * n)).cast(code).tolist()
+
+    def _lens(self, p):
+        """The length of every object in a native list; -1 for a None."""
+        sizes = self._checked(self._lens_of(p))
+        try:
+            return self._items(sizes)
+        finally:
+            self._decref(sizes)
+
+    def _split(self, flat, lens):
+        """A native list of the pieces of `flat`, a native str or list that
+        is taken over, with the lengths in the array `lens`."""
+        try:
+            sizes = self._new_list(lens)
+        except BaseException:
+            self._decref(flat)
+            raise
+        return self._checked(self._split_at(flat, sizes))
 
     def _exception_class(self, names):
         """The Python exception class for a compiled one, given its name and its bases' names."""
@@ -418,35 +747,42 @@ class CompiledModule:
     def _wrap(self, name, spec):
         fn = self._raw(spec["symbol"], len(spec["params"]))
         params, defaults = spec["params"], spec["defaults"]
-        into = [INTO[t] for t in spec["types"]]
-        back = BACK[spec["ret"]]
+        into = [writer(self, s) for s in spec["specs"]]
+        held = [heap(s) for s in spec["specs"]]
+        read = reader(self, spec["rspec"])
+        release = heap(spec["rspec"])
         flush_first = self._manifest["prints"]
-        pending = self._pending
+        pending, decref = self._pending, self._decref
+        lock = self._lock
 
         def call(*args, **kwargs):
             if kwargs or len(args) != len(params):
                 args = bind(name, params, defaults, args, kwargs)
-            owned, words = [], []
-            try:
-                for convert, value, pname in zip(into, args, params):
-                    words.append(convert(self, value, pname, owned))
-            except BaseException:
-                for p in owned:     # nothing was handed over yet
-                    self._decref(p)
-                raise
-            if flush_first:         # keep the host's output and the compiled code's in order
-                sys.stdout.flush()
-            result = fn(*words)     # the compiled function takes over its arguments
-            if pending.value:
-                raise self._error()
-            return back(self, result)
-
-        if NEEDS_LOCK:
-            unlocked = call
-
-            def call(*args, **kwargs):
-                with self._lock:
-                    return unlocked(*args, **kwargs)
+            with lock:      # until the result, or the exception, has been read
+                words = []
+                try:
+                    for write, value, pname in zip(into, args, params):
+                        words.append(write(value, pname))
+                except BaseException:
+                    for p, h in zip(words, held):   # nothing was handed over yet
+                        if h:
+                            decref(p)
+                    raise
+                if flush_first:         # keep the host's output and the compiled code's in order
+                    sys.stdout.flush()
+                result = fn(*words)     # the compiled function takes over its arguments
+                if not result:          # what a call that raised returns
+                    if pending.value:
+                        raise self._error()
+                    return read(0) if read is not None else 0
+                if read is None:
+                    return result
+                if not release:
+                    return read(result)
+                try:
+                    return read(result)
+                finally:
+                    decref(result)
 
         call.__name__ = call.__qualname__ = name
         annotated = ", ".join(f"{p}: {t}" for p, t in zip(params, spec["types"]))

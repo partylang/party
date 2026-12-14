@@ -16,8 +16,8 @@ STR_METHODS = {
     "startswith": ("str_startswith", 1, [], BOOL), "endswith": ("str_endswith", 1, [], BOOL),
     "find": ("str_find", 1, [0], INT), "count": ("str_count", 1, [], INT),
     "replace": ("str_replace", 2, [], STR), "join": ("str_join", 0, [], STR),
-    "isdigit": ("str_is", 0, [0], BOOL), "isalpha": ("str_is", 0, [1], BOOL),
-    "isspace": ("str_is", 0, [2], BOOL), "isalnum": ("str_is", 0, [3], BOOL),
+    "isdigit": ("str_isdigit", 0, [], BOOL), "isalpha": ("str_isalpha", 0, [], BOOL),
+    "isspace": ("str_isspace", 0, [], BOOL), "isalnum": ("str_isalnum", 0, [], BOOL),
 }
 SPEC = re.compile(r"(?:(.)?([<>^]))?(0)?(\d+)?(?:\.(\d+))?([dsf])?")
 

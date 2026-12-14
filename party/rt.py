@@ -43,6 +43,10 @@ on, so the results are the same to the last digit. Intrinsics for that:
     __dc(name, f, args...)  ... first argument a float
     __dd(name, f[, g])      ... float arguments and result
     __feq(a, b)  __flt(a, b)    compare two floats
+    __ranges("alpha")           address of a table of code point ranges: where str.isalpha (or
+                                "digit": isdigit, "alnum": isalnum, "printable": isprintable)
+                                is true beyond ASCII, taken
+                                from the Python that runs the compiler
 
 Class records are [name][parent][flags][__str__][__repr__][__eq__][methods...];
 flag bit 0 marks an exception class.
@@ -499,10 +503,35 @@ def print_repr(s):
         elif c == 9:
             out_char(92)
             out_char(116)
+        elif c < 32 or c == 127:
+            print_escape(c)
+        elif c >= 128 and in_ranges(__ranges("printable"), c) == 0:
+            print_escape(c)
         else:
             out_char(c)
         p += 4
     out_char(quote)
+
+
+def print_escape(c):
+    """A character repr() does not show as itself: \\xhh, \\uhhhh or \\Uhhhhhhhh."""
+    out_char(92)
+    digits = 8
+    if c < 256:
+        out_char(120)
+        digits = 2
+    elif c < 65536:
+        out_char(117)
+        digits = 4
+    else:
+        out_char(85)
+    while digits > 0:
+        digits -= 1
+        nibble = (c >> (digits * 4)) % 16
+        if nibble < 10:
+            out_char(48 + nibble)
+        else:
+            out_char(87 + nibble)
 
 
 def print_sep(first):
@@ -1017,24 +1046,62 @@ def str_case(s, upper):
     return p
 
 
-def str_is(s, what):
-    """what: 0 digits, 1 letters, 2 whitespace, 3 letters or digits."""
+def in_ranges(table, c):
+    """Is code point c in a table from __ranges: pairs of first and last code point, sorted?"""
+    lo = 0
+    hi = __load64(table + LEN) // 2
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if c < __load32(table + CHARS + mid * 8):
+            hi = mid
+        elif c > __load32(table + CHARS + mid * 8 + 4):
+            lo = mid + 1
+        else:
+            return 1
+    return 0
+
+
+def str_all(s, table, digits, letters):
+    """Is s non-empty and every character of the wanted kind? ASCII is decided
+    here; for the rest of Unicode the table says what CPython says."""
     n = __load64(s + LEN)
     if n == 0:
         return 0
     i = 0
     while i < n:
         c = __load32(s + CHARS + i * 4)
-        digit = 1 if c >= 48 and c <= 57 else 0
-        letter = 1 if (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c >= 192 else 0
-        ok = digit
-        if what == 1:
-            ok = letter
-        elif what == 2:
-            ok = is_space(c)
-        elif what == 3:
-            ok = digit + letter
+        ok = 0
+        if c >= 128:
+            ok = in_ranges(table, c)
+        elif c >= 48 and c <= 57:
+            ok = digits
+        elif (c >= 65 and c <= 90) or (c >= 97 and c <= 122):
+            ok = letters
         if ok == 0:
+            return 0
+        i += 1
+    return 1
+
+
+def str_isdigit(s):
+    return str_all(s, __ranges("digit"), 1, 0)
+
+
+def str_isalpha(s):
+    return str_all(s, __ranges("alpha"), 0, 1)
+
+
+def str_isalnum(s):
+    return str_all(s, __ranges("alnum"), 1, 1)
+
+
+def str_isspace(s):
+    n = __load64(s + LEN)
+    if n == 0:
+        return 0
+    i = 0
+    while i < n:
+        if is_space(__load32(s + CHARS + i * 4)) == 0:
             return 0
         i += 1
     return 1

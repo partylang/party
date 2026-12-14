@@ -6,7 +6,7 @@
 The speed chart is drawn from bench/results.json (written by
 `python3 bench/run.py --json bench/results.json`), so the pictures always
 show measured numbers. The service numbers come from
-examples/service/measure.py and are recorded in SERVICE below.
+demos/shop/measure.py and are recorded in SERVICE below.
 """
 import json
 import os
@@ -28,7 +28,7 @@ THEMES = {
 }
 
 # Median milliseconds of the shop service's report endpoint over HTTP, from
-# examples/service/measure.py (binary built with `party --hybrid`).
+# demos/shop/measure.py (binary built with `party --hybrid`).
 SERVICE = [("analytics in Python", 309.1), ("analytics compiled by PArty", 21.0)]
 
 

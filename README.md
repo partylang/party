@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.0%C3%97%20CPython-e76624?style=for-the-badge" alt="8.0 times the speed of CPython"></a>
-  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-42%20of%2042-2ea44f?style=for-the-badge" alt="42 of 42 tests pass"></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-43%20of%2043-2ea44f?style=for-the-badge" alt="43 of 43 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>
@@ -95,9 +95,9 @@ python3 bench/run.py        # measure it yourself
   <img src="docs/assets/service-light.svg" alt="The report endpoint of the example service takes 309 ms with its analytics in Python and 21 ms with them compiled by PArty" width="100%">
 </picture>
 
-[`examples/service/`](examples/service) is a FastAPI app with a SQLite
+[`demos/shop/`](demos/shop) is a FastAPI app with a SQLite
 database, built into one binary. Its analytics are five ordinary Python
-functions in [`analytics.py`](examples/service/analytics.py), compiled by PArty:
+functions in [`analytics.py`](demos/shop/analytics.py), compiled by PArty:
 
 ```python
 from party import accel
@@ -108,8 +108,22 @@ fast.best_bundle(amounts, budget)              # runs as native code
 
 The endpoints that talk to the database answer in 0.3 to 0.5 ms either way.
 The endpoint that computes drops from **309 ms to 21 ms**. Measured over HTTP
-by [`measure.py`](examples/service/measure.py); the full table is in
+by [`measure.py`](demos/shop/measure.py); the full table is in
 [Performance](docs/performance.md#a-real-service).
+
+## Demos
+
+[`demos/`](demos) has six programs that run with one command each: a compiled
+command-line tool, the accelerator, and Flask, Django and FastAPI apps built
+as single binaries.
+
+```
+cd demos
+./run.sh flask
+```
+
+The Flask app does not mention PArty. Built with `party --hybrid`, its prime
+counting route drops from 246 ms to 13 ms. [How to run them](demos/README.md).
 
 ---
 
@@ -156,6 +170,7 @@ More in [How it works](docs/how-it-works.md).
 | [Language](docs/language.md) · [Standard library](docs/standard-library.md) | What you can write |
 | [Hybrid binaries](docs/hybrid.md) · [Accelerator](docs/accelerator.md) | Running programs that need all of Python |
 | [Performance](docs/performance.md) | Every measurement, and how to repeat it |
+| [Demos](demos/README.md) | Flask, Django, FastAPI, a command-line tool and the accelerator, one command each |
 | [Differences from Python](docs/differences.md) | Where a compiled program behaves differently |
 | [How it works](docs/how-it-works.md) · [Development](docs/development.md) | The compiler, the tests |
 | [Conversion status](docs/conversion.md) | How much of Python is converted, and what is next |
@@ -170,5 +185,5 @@ library's 192 modules. It runs on Apple silicon Macs only.
 ---
 
 <p align="center">
-  <sub>Every number on this page comes from a script in this repository: <code>bench/run.py</code>, <code>examples/service/measure.py</code>, <code>tests/conformance.py</code>.</sub>
+  <sub>Every number on this page comes from a script in this repository: <code>bench/run.py</code>, <code>demos/shop/measure.py</code>, <code>tests/conformance.py</code>.</sub>
 </p>

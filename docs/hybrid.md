@@ -12,17 +12,17 @@ generators, decorators ...) still becomes a binary: it carries the program's sou
 runs it on CPython, which it links instead of compiling. `party` says which of
 the two happened.
 
-- Everything CPython runs, such a binary runs: `examples/web/` has a Django
+- Everything CPython runs, such a binary runs: `demos/django/` and `demos/fastapi/` have a Django
   project (models, ORM, templates, routing) and a FastAPI app (pydantic
   validation) that work this way, both through their test clients and serving
   HTTP.
-- `examples/service/` is a complete service built this way: a FastAPI app with
+- `demos/shop/` is a complete service built this way: a FastAPI app with
   a SQLite database, whose compute-heavy functions (`analytics.py`) are
   compiled by PArty and called through `party.accel` (see [Accelerator](accelerator.md)).
   From a virtual environment with `fastapi`, `uvicorn`, `httpx` and `party`
-  installed: `party --hybrid examples/service/service.py -o shop`, then
+  installed: `party --hybrid demos/shop/service.py -o shop`, then
   `./shop` for a walk-through of every endpoint or `./shop serve` to serve on
-  port 8770. `python examples/service/measure.py` times every endpoint over
+  port 8770. `python demos/shop/measure.py` times every endpoint over
   HTTP, as plain Python and as the binary: the endpoints that only talk to
   the database answer in 0.3 to 0.5 ms either way, and the report endpoint
   takes 309 ms with its analytics in Python and 21 ms compiled.
@@ -50,5 +50,5 @@ the two happened.
 
 ## Measured
 
-The shop service in `examples/service/` (FastAPI + SQLite), as plain Python and
+The shop service in `demos/shop/` (FastAPI + SQLite), as plain Python and
 as a hybrid binary, is in [Performance](performance.md#a-real-service).

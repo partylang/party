@@ -43,7 +43,29 @@ FLOAT_OPS = {ast.Add: "fadd", ast.Sub: "fsub", ast.Mult: "fmul", ast.Div: "fdiv"
 NUMBER = (INT, BOOL, FLOAT)
 INTRINSICS = {"__load64": 8, "__load32": 4, "__load8": 1, "__store64": 8, "__store32": 4, "__store8": 1,
               "__syscall": 0, "__addr": 0, "__exc": 0, "__call1": 0, "__call2": 0, "__umul": 0, "__unwind": 0,
-              "__c": 0, "__cd": 0, "__dc": 0, "__dd": 0, "__feq": 0, "__flt": 0}
+              "__c": 0, "__cd": 0, "__dc": 0, "__dd": 0, "__feq": 0, "__flt": 0, "__ranges": 0}
+RANGES = {}     # tables for __ranges, made once per run of the compiler
+
+
+def unicode_ranges(kind):
+    """Where str.isalpha / isdigit / isalnum is true beyond ASCII, as a string
+    of (first, last) code point pairs. Asking this Python makes compiled
+    programs agree with it exactly."""
+    if kind not in RANGES:
+        test = {"alpha": str.isalpha, "digit": str.isdigit, "alnum": str.isalnum,
+                "printable": str.isprintable}[kind]
+        out, start = [], None
+        for c in range(128, 0x110000):
+            hit = not 0xD800 <= c <= 0xDFFF and test(chr(c))
+            if hit and start is None:
+                start = c
+            elif not hit and start is not None:
+                out.append(chr(start) + chr(c - 1))
+                start = None
+        if start is not None:
+            out.append(chr(start) + chr(0x10FFFF))
+        RANGES[kind] = "".join(out)
+    return RANGES[kind]
 EXCEPTIONS = [("Exception", None), ("ArithmeticError", "Exception"), ("ZeroDivisionError", "ArithmeticError"),
               ("OverflowError", "ArithmeticError"), ("LookupError", "Exception"), ("IndexError", "LookupError"),
               ("KeyError", "LookupError"), ("ValueError", "Exception"), ("TypeError", "Exception"),
@@ -1419,6 +1441,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
             return Val(self.expr(args[0]).reg, INT)
         if name == "__exc":
             return Val(self.cls_addr(self.classes[args[0].value]), INT)
+        if name == "__ranges":
+            return Val(self.str_lit(unicode_ranges(args[0].value)), INT)
         dst = self.new(INT)
         if name == "__syscall":
             regs = [self.expr(a).reg for a in args[1:]]

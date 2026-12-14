@@ -16,7 +16,7 @@ compiler or the library changes.
 | Standard library modules with a PArty version | 10 of 192, most partial | 192 |
 | Value types | `int float bool str list dict tuple None` and class instances | adds `bytes set complex` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
-| Tests passing (`python3 tests/run.py`) | 42 of 42 | all |
+| Tests passing (`python3 tests/run.py`) | 43 of 43 | all |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 185 of 185 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (float n-body: 11.4x) | |
 
@@ -29,7 +29,7 @@ real library code needs those.
 | Way | What it is | State |
 |---|---|---|
 | Compiled (`party app.py`) | The whole program becomes assembly. No interpreter, no C. | Works for the subset in the README |
-| Hybrid (`party --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`examples/web/`, `examples/service/`) |
+| Hybrid (`party --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`demos/django/` and `demos/fastapi/`, `demos/shop/`) |
 | Accelerator (`party --shared`, `party.accel`) | Functions compiled by PArty, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str` and lists of those. Exceptions arrive as Python exceptions |
 
 The three are joined for the main file of a program: `party --hybrid` compiles
@@ -46,12 +46,12 @@ a program imports, and for methods.
 | Reading and writing text files, directories | Yes | Yes | |
 | Number crunching with ints and floats, `math`, `random` | Yes, 8x faster on average | Yes; computing functions of the main file are compiled automatically | Yes |
 | Classes, exceptions, your own modules | Yes | Yes | Inside the compiled file |
-| A web service (FastAPI, Django, Flask ...) | No: needs sockets and the frameworks | Yes: `examples/service/`, `examples/web/` | Yes: the service's hot functions |
-| A database (SQLite, and any driver installed for CPython) | No: needs `sqlite3` or sockets | Yes: `examples/service/` uses SQLite | Pass query results in as lists of numbers or strings |
+| A web service (FastAPI, Django, Flask ...) | No: needs sockets and the frameworks | Yes: `demos/shop/`, `demos/django/` and `demos/fastapi/` | Yes: the service's hot functions |
+| A database (SQLite, and any driver installed for CPython) | No: needs `sqlite3` or sockets | Yes: `demos/shop/` uses SQLite | Pass query results in as lists of numbers or strings |
 | JSON, regular expressions, dates, HTTP clients | No | Yes | |
 | Anything with third-party packages | No | Yes, if installed where `party` runs | |
 
-The full service in `examples/service/` shows the three working together: a
+The full service in `demos/shop/` shows the three working together: a
 FastAPI app with a SQLite database, built into one binary with `party
 --hybrid`, whose analytics (`analytics.py`) are compiled by PArty and called
 through `party.accel`. Measured on a report over 400 orders: 307 ms with the
@@ -61,7 +61,7 @@ compiled.
 
 ### The shop service, measured
 
-`python examples/service/measure.py` starts the service as plain Python and as
+`python demos/shop/measure.py` starts the service as plain Python and as
 the hybrid binary, fills each with the same 1200 orders over HTTP, and times
 every endpoint (one client, one connection; median of 200 to 1200 requests):
 
@@ -176,3 +176,5 @@ Accelerator limits, measured or known:
 - **2026-12-14** Renamed from PAss to PArty: the command is `party`, the package `party`, the repository `partylang/party`.
 - **2026-12-14** New landing README with pictures drawn from the benchmark results (`docs/assets/build.py`), and the reference text moved into a documentation set under `docs/`.
 - **2026-12-14** `osx.sh` builds a signed macOS installer package (`dist/party-0.1.0.pkg`): the `party` command in `/usr/local/bin`, the compiler in `/usr/local/lib/party`. Signed with a Developer ID and notarized by Apple; its package identifier is `org.partylang.party`.
+- **2026-12-14** `demos/`: six runnable demos with `demos/run.sh` (compiled command-line tool, accelerator, Flask, Django, FastAPI, the shop). The Flask demo's computing functions are compiled automatically. `examples/web` and `examples/service` moved there.
+- **2026-12-14** `str.isalpha`, `isdigit`, `isalnum` and `repr()` of strings now agree with CPython for all of Unicode (tables taken from the Python that runs the compiler); found by the word-count demo.

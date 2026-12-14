@@ -58,10 +58,10 @@ Reading the table:
 </picture>
 
 ```
-python examples/service/measure.py
+python demos/shop/measure.py
 ```
 
-`examples/service/` is a FastAPI service with a SQLite database. The script
+`demos/shop/` is a FastAPI service with a SQLite database. The script
 starts it as plain Python and as the binary from `party --hybrid`, fills each
 with the same 1200 orders over HTTP, and times every endpoint (one client, one
 connection, medians):

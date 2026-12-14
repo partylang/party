@@ -53,7 +53,8 @@ PArty compiles a subset of Python. No annotations are needed.
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with
   `key=`, `map`, `filter`
 - **Classes:** fields, methods, `__init__`, single inheritance, `super()`,
-  overriding, `isinstance`, and `__str__ __repr__ __eq__ __lt__ __add__ __len__
+  overriding, `isinstance` (which also narrows the variable inside the branch
+  it guards), and `__str__ __repr__ __eq__ __lt__ __add__ __len__
   __getitem__ __contains__` and friends
 - **Exceptions:** `raise`, `try` / `except` / `else` / `finally`, the built-in
   exception classes, and your own; `except*` and `ExceptionGroup`

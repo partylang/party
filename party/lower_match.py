@@ -168,7 +168,11 @@ class MatchMixin:
     def builtin___cast(self, n):
         """The value, known to be an instance of the class: only made after an isinstance test."""
         v = self.expr(n.args[0])
-        return Val(v.reg, ObjT(self.classes[n.args[1].id], fixed=True), owned=v.owned)
+        cls = self.classes.get(n.args[1].id)
+        t = resolve(v.type)
+        if cls is None or not isinstance(t, ObjT) or not is_subclass(cls, t.cls):
+            return v        # not a class of the program, or nothing narrower than what is known already
+        return Val(v.reg, ObjT(cls, fixed=True), owned=v.owned)
 
     # ---- type aliases ---------------------------------------------------
 

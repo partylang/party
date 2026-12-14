@@ -150,15 +150,72 @@ class TemplateStrings(ast.NodeTransformer):
         return ast.fix_missing_locations(ast.copy_location(made, node))
 
 
+def narrowed_by(test):
+    """{variable: class name} that holds whenever `test` is true: isinstance(x, C), alone or joined by `and`."""
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+        found = {}
+        for value in test.values:
+            found.update(narrowed_by(value))
+        return found
+    if isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.func.id == "isinstance" \
+            and len(test.args) == 2 and all(isinstance(a, ast.Name) for a in test.args):
+        return {test.args[0].id: test.args[1].id}
+    return {}
+
+
+class AsClass(ast.NodeTransformer):
+    def __init__(self, known):
+        self.known = known
+
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Load) and node.id in self.known:
+            made = call("__cast", node, name_of(self.known[node.id]))
+            return ast.fix_missing_locations(ast.copy_location(made, node))
+        return node
+
+
+class Narrow(ast.NodeTransformer):
+    """After `if isinstance(x, Circle):`, x is a Circle in the branch: its
+    fields and methods are those of Circle, not only those of the class the
+    variable was declared or inferred as."""
+
+    def within(self, test, nodes):
+        known = narrowed_by(test)
+        stored = {n.id for st in nodes for n in ast.walk(st) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+        known = {name: cls for name, cls in known.items() if name not in stored}
+        return [AsClass(known).visit(st) for st in nodes] if known else nodes
+
+    def visit_If(self, node):
+        self.generic_visit(node)
+        node.body = self.within(node.test, node.body)
+        return node
+
+    def visit_IfExp(self, node):
+        self.generic_visit(node)
+        node.body = self.within(node.test, [node.body])[0]
+        return node
+
+    def visit_BoolOp(self, node):
+        self.generic_visit(node)
+        if isinstance(node.op, ast.And):    # isinstance(x, C) and x.field > 0
+            for i in range(1, len(node.values)):
+                before = ast.BoolOp(ast.And(), node.values[:i]) if i > 1 else node.values[0]
+                node.values[i] = self.within(before, [node.values[i]])[0]
+        return node
+
+
 # Names that come from one of PArty's own modules without being imported.
 IMPLICIT = {"ExceptionGroup": "_groups", "Template": "_templates", "Interpolation": "_templates"}
 
 
 def prepare(tree):
     """Everything that is done to a syntax tree before it is lowered."""
+    # `from __future__ import ...` asks for what this Python does anyway
+    tree.body = [st for st in tree.body if not (isinstance(st, ast.ImportFrom) and st.module == "__future__")]
     tree = Undecorate().visit(tree)
     tree = PrepareMatch().visit(tree)
     tree = ExceptStar().visit(tree)
+    tree = Narrow().visit(tree)
     if hasattr(ast, "TemplateStr"):
         tree = TemplateStrings().visit(tree)
     used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} & set(IMPLICIT)

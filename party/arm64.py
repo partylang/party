@@ -6,9 +6,15 @@ Register use:
     x11-x15   allocatable, lost across calls
     x16, x17  reload registers for values that live on the stack
     x19-x28   allocatable, preserved across calls
+
+The body of a generator (see ir.py) has x28 point at the generator object for
+as long as it runs. Its prologue ends by jumping to where the last `yield`
+left off; the word in front of its first instruction says how many words of
+the object it uses for parameters and kept values.
 """
 
 from .ir import Imm
+from .vals import G_FRAME, G_PC, G_STATE
 
 SIMPLE = {"and": "and", "orr": "orr", "eor": "eor"}
 SIZES = {8: ("ldr", "str", "x"), 4: ("ldr", "str", "w"), 1: ("ldrb", "strb", "w")}
@@ -22,6 +28,9 @@ class FunctionEmitter:
     def __init__(self, fn, alloc, uid):
         self.fn, self.uid = fn, uid
         self.loc, self.saved, self.nslots = alloc.loc, alloc.saved, alloc.nslots
+        self.kept = alloc.kept
+        # in a generator, an exception handler has lost x28 like every other register
+        self.handlers = {ins.extra for ins in fn.code if ins.op == "tryenter"} if fn.gen is not None else ()
         self.lines = []
         self.nlabels = 0
         self.overflows = False
@@ -59,6 +68,12 @@ class FunctionEmitter:
         return "[x10]"
 
     def slot(self, where):
+        if where[0] == "gslot":     # in the generator object, behind its parameters
+            offset = G_FRAME + 8 * (self.fn.gen + where[1])
+            if offset <= 32760:
+                return f"[x28, #{offset}]"
+            self.imm("x10", offset)
+            return "[x28, x10]"
         return self.frame_mem(8 * (len(self.saved) + where[1] + 1))
 
     def src(self, v, scratch):
@@ -101,7 +116,10 @@ class FunctionEmitter:
 
     def run(self):
         fn = self.fn
+        gen = fn.gen is not None
         self.lines += ["", "    .p2align 2"]
+        if gen:
+            self.lines += ["    .p2align 3", f"    .quad {fn.gen + self.kept}"]
         if fn.exported:
             self.lines.append(f"    .globl {fn.symbol}")
         self.lines.append(f"{fn.symbol}:" + ("" if fn.exported else f"    // {fn.name}"))
@@ -126,8 +144,25 @@ class FunctionEmitter:
             self.o(f"str {reg}, {self.frame_mem(8 * (k + 1))}")
         for i, p in enumerate(fn.params):
             self.from_result(p, f"x{i}")
+        if gen:
+            # Go on behind the last `yield`, or at the top the first time.
+            # Until the next `yield` says otherwise the generator counts as
+            # finished: asking it again (it raised, say) leads straight out.
+            self.o("mov x28, x0")
+            if self.handlers:
+                self.o(f"str x28, {self.frame_mem(8 * (len(self.saved) + 1))}")
+            self.o(f"ldr x9, [x28, #{G_PC}]")
+            self.o(f"adr x10, Lgend{self.uid}")
+            self.o(f"str x10, [x28, #{G_PC}]")
+            self.o("mov x10, #1")
+            self.o(f"str x10, [x28, #{G_STATE}]")
+            self.o(f"cbz x9, Lgtop{self.uid}")
+            self.o("br x9")
+            self.lines.append(f"Lgtop{self.uid}:")
         for ins in fn.code:
             self.ins(ins)
+        if gen:
+            self.lines.append(f"Lgend{self.uid}:")
         for k, reg in enumerate(self.saved):
             self.o(f"ldr {reg}, {self.frame_mem(8 * (k + 1))}")
         self.o("mov sp, x29")
@@ -151,6 +186,8 @@ class FunctionEmitter:
             o("// " + e)
         elif op == "label":
             self.lines.append(e + ":")
+            if e in self.handlers:
+                o(f"ldr x28, {self.frame_mem(8 * (len(self.saved) + 1))}")
         elif op == "jmp":
             o(f"b {e}")
         elif op == "const":
@@ -337,6 +374,17 @@ class FunctionEmitter:
             o(f"mov sp, {sp}")
             o(f"mov x29, {fp}")
             o(f"br {pc}")
+        elif op == "yield":
+            back = self.label()
+            self.to_arg(s[0], "x0")
+            o(f"adr x9, {back}")
+            o(f"str x9, [x28, #{G_PC}]")
+            o(f"str xzr, [x28, #{G_STATE}]")
+            o(f"b Lgend{self.uid}")
+            self.lines.append(back + ":")
+        elif op == "genself":
+            o(f"mov {self.dst(ins.dst)}, x28")
+            self.done(ins.dst)
         elif op == "syscall":
             for i, v in enumerate(s if e is not None else s[:-1]):
                 self.to_arg(v, f"x{i}")

@@ -3,6 +3,11 @@
 Values that must survive a call get a callee-saved register; everything else
 prefers a caller-saved one. When registers run out, the value whose lifetime
 ends last is kept on the stack instead.
+
+The body of a generator (see ir.py) returns at every `yield` and is entered
+again behind it, with the registers and the stack frame of that later call.
+So what is live across a `yield` gets a slot in the generator object instead,
+which x28 points at for the whole body.
 """
 from .ir import CALLS, NO_RETURN, VReg
 
@@ -11,15 +16,17 @@ CALLEE_SAVED = ["x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "
 
 
 class Allocation:
-    def __init__(self, loc, saved, nslots):
-        self.loc = loc          # VReg -> register name, or ("slot", n)
+    def __init__(self, loc, saved, nslots, kept=0):
+        self.loc = loc          # VReg -> register name, ("slot", n), or ("gslot", n) in a generator object
         self.saved = saved      # callee-saved registers the function uses
         self.nslots = nslots
+        self.kept = kept        # slots used in the generator object
 
 
 def allocate(fn):
     code = fn.code
-    if fn.has_try:
+    gen = fn.gen is not None
+    if fn.has_try and not gen:
         # An exception arrives with every register lost, so all values of a
         # function that catches one live in memory.
         loc = {}
@@ -52,6 +59,11 @@ def allocate(fn):
             pass        # it raises: nothing has to survive it
         elif ins.op != "ret" and i + 1 < n:
             succ[i] = (i + 1,)
+    if fn.has_try:
+        # (A generator.) Anything may raise, and then a handler runs next:
+        # what a handler reads is needed wherever an exception could start.
+        handlers = tuple(labels[ins.extra] for ins in code if ins.op == "tryenter")
+        succ = [s + handlers for s in succ]
 
     live_in, live_out = [0] * n, [0] * n
     changed = True
@@ -71,8 +83,10 @@ def allocate(fn):
     for p in fn.params:
         if p in bits:
             start[p] = end[p] = -1
-    crossing = 0
+    crossing = across_yield = 0
     for i, ins in enumerate(code):
+        if ins.op == "yield":
+            across_yield |= live_out[i]
         mask = live_in[i] | live_out[i] | use[i] | define[i]
         while mask:
             low = mask & -mask
@@ -83,10 +97,31 @@ def allocate(fn):
         if ins.op in CALLS:
             crossing |= live_out[i] & ~define[i]
 
+    if fn.has_try:
+        # A generator that catches exceptions: every value in memory, as
+        # above. In the generator object if it is needed after a `yield`,
+        # else on the stack, whose slot 0 is where a handler finds x28 again.
+        loc, nslots, kept = {}, 1, 0
+        for v in vregs:
+            if across_yield & bits[v]:
+                loc[v] = ("gslot", kept)
+                kept += 1
+            else:
+                loc[v] = ("slot", nslots)
+                nslots += 1
+        return Allocation(loc, list(CALLEE_SAVED), nslots, kept)
+
     free = {False: list(CALLER_SAVED), True: list(CALLEE_SAVED)}
     callee = set(CALLEE_SAVED)
-    loc, active, saved, nslots = {}, [], set(), 0
+    loc, active, saved, nslots, kept = {}, [], set(), 0, 0
+    if gen:
+        free[True].remove("x28")
+        saved.add("x28")
     for v in sorted(start, key=lambda v: (start[v], v.id)):
+        if across_yield & bits[v]:
+            loc[v] = ("gslot", kept)
+            kept += 1
+            continue
         for a in [a for a in active if end[a] < start[v]]:
             active.remove(a)
             free[loc[a] in callee].append(loc[a])
@@ -110,4 +145,4 @@ def allocate(fn):
         active.append(v)
         if reg in callee:
             saved.add(reg)
-    return Allocation(loc, sorted(saved, key=lambda r: int(r[1:])), nslots)
+    return Allocation(loc, sorted(saved, key=lambda r: int(r[1:])), nslots, kept)

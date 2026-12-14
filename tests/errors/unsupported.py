@@ -1,6 +1,6 @@
-# error: Yield expressions are not supported
-def numbers():
-    yield 1
+# error: **kwargs and keyword-only parameters are not supported
+def describe(**options):
+    return len(options)
 
 
-numbers()
+print(describe(size=1))

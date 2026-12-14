@@ -19,6 +19,7 @@ Heap objects start with a reference count and a kind:
     list    [count][1 or 2][length][capacity][pointer to 8-byte items]
     record  [count][3][slots][mask][slots, 8 bytes each ...]
     dict    [count][4][length][flags][entries][used][capacity][index][index size]
+    generator [count][9][state][body][resume point][mode][passed in][drop][result][parameters, kept values ...]
 
 A list of kind 2 holds heap objects. A record is a tuple or a class instance;
 bit i of its mask says that slot i is a heap object, and slot 0 of an
@@ -27,6 +28,15 @@ value) in insertion order and finds them through an index table; bits 0 and
 1 of its flags say that keys and values are heap objects. A negative
 reference count marks an immortal object, such as a string literal. The
 value None is a null pointer.
+
+A generator's body is compiled code that is called once for every value. It
+keeps what it needs between two calls in the generator object, and records
+there where to go on (see party/ir.py). Its state is 0 while it can still be
+asked for a value and 1 once it is finished (or running); the mode says why
+it is being woken: 0 for next(), 1 to make it return (close(), or nobody
+refers to it any more), 2 to raise the exception in "passed in" where it
+waits (throw()), 3 for send(), whose value is in "passed in". "result" is what
+its `return` gave, for the `yield from` that ran it.
 
 Type descriptors, which tell the generic functions how to print, compare and
 hash a value, are tables made by the compiler: [0] int, [1] bool, [2] str,
@@ -65,6 +75,14 @@ USED = 40
 DCAP = 48
 INDEX = 56
 ISIZE = 64
+G_STATE = 16        # generator
+G_BODY = 24
+G_PC = 32
+G_MODE = 40
+G_SENT = 48
+G_DROP = 56
+G_RESULT = 64
+G_FRAME = 72
 C_PARENT = 8        # class record
 C_FLAGS = 16
 C_STR = 24
@@ -210,6 +228,8 @@ def release_contents(p, kind):
             entry += 24
         free(__load64(p + ENTRIES))
         free(__load64(p + INDEX))
+    elif kind == 9:
+        __call1(__load64(p + G_DROP), p)    # gen_finish or gen_drop: only programs with generators contain them
 
 
 def copy64(dst, src, n):
@@ -336,6 +356,71 @@ def raise_new(cls, msg, where):
     __store64(exc + FIELDS, cls)
     __store64(exc + MESSAGE, msg)
     throw(exc, where)
+
+
+# ---- generators -----------------------------------------------------------
+
+def gen_new(body, drop):
+    """The object behind a call of a generator function. The word in front
+    of the body's code says how much room its values need."""
+    p = alloc(G_FRAME + __load64(body - 8) * 8)
+    __store64(p, 1)
+    __store64(p + KIND, 9)
+    __store64(p + G_STATE, 0)
+    __store64(p + G_BODY, body)
+    __store64(p + G_PC, 0)
+    __store64(p + G_MODE, 0)
+    __store64(p + G_SENT, 0)
+    __store64(p + G_DROP, drop)
+    __store64(p + G_RESULT, 0)
+    return p
+
+
+def gen_finish(g):
+    """close(), and what happens when the last reference to a generator goes:
+    if it has not started or waits at a `yield`, it is woken up to return
+    from there, which runs its `finally` blocks and releases what it holds."""
+    if __load64(g + G_STATE) == 0:
+        __store64(g + G_MODE, 1)
+        __call1(__load64(g + G_BODY), g)
+
+
+def gen_drop(g):
+    """What the last reference going means for a generator whose `return`
+    value is a heap object: it may still hold one that nobody took."""
+    gen_finish(g)
+    decref(__load64(g + G_RESULT))
+
+
+def gen_woken(g):
+    """A generator runs this at a `yield` it was not woken from by next().
+    For throw() the exception is raised here, inside the generator. The
+    result is 1 if the generator has to return, 0 if a value was sent."""
+    mode = __load64(g + G_MODE)
+    if mode == 1:
+        return 1
+    __store64(g + G_MODE, 0)
+    if mode == 2:
+        exc = __load64(g + G_SENT)
+        __store64(g + G_SENT, 0)
+        throw(exc, 0)
+    return 0
+
+
+def try_detach(n):
+    """A generator stops at a `yield` inside n `try` blocks: their handler
+    records are its own business, not that of the code it returns to."""
+    global exc_top
+    while n > 0:
+        exc_top = __load64(exc_top + 24)
+        n -= 1
+
+
+def try_attach(rec):
+    """... and when it goes on, they are the innermost handlers again."""
+    global exc_top
+    __store64(rec + 24, exc_top)
+    exc_top = rec
 
 
 def stack_mark(limit):

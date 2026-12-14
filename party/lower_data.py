@@ -3,8 +3,8 @@ subscripts, methods of built-in types and built-in functions."""
 import ast
 import re
 
-from .typesys import (BOOL, FLOAT, INT, NONE, STR, CompileError, DictT, ListT, ObjT, SetT, TupleT, Var, accept, is_ref,
-                      maybe_ref, resolve, show, unify)
+from .typesys import (BOOL, FLOAT, INT, NONE, STR, CompileError, DictT, GenT, ListT, ObjT, SetT, TupleT, Var, accept,
+                      is_ref, maybe_ref, resolve, show, unify)
 from .vals import FIELDS, ITEMS, LEN, Val, target_names
 
 BIG = 2 ** 62
@@ -382,6 +382,7 @@ class DataMixin:
 
     def unpack(self, target, val):
         """a, b = val"""
+        val = self.drained(val, target)     # a generator gives all it has
         t = self.known(val, target)
         count = len(target.elts)
         self.not_none(val)
@@ -460,6 +461,8 @@ class DataMixin:
         t = self.known(box, right)
         if isinstance(t, ObjT):
             return self.invoke(box, "__contains__", [item], n).reg
+        if isinstance(t, GenT):
+            return self.gen_contains(item, box, t, n)
         self.not_none(box)
         result = self.new(INT)
         if t is STR and unify(item.type, STR):
@@ -624,13 +627,15 @@ class DataMixin:
                 owner = owner.base
             return self.object_method(recv, name, n)
         family = "str" if t is STR else "list" if isinstance(t, ListT) else "dict" if isinstance(t, DictT) \
-            else "set" if isinstance(t, SetT) else ""
+            else "set" if isinstance(t, SetT) else "gen" if isinstance(t, GenT) else ""
         handler = getattr(self, f"m_{family}_{name}", None)
         if handler is None and not (family == "str" and name in STR_METHODS):
             raise CompileError(f"{show(t)} has no supported method '{name}'", n)
         if n.keywords and (family, name) != ("list", "sort"):
             raise CompileError("keyword arguments are not supported here", n)
         self.not_none(recv, "attr")
+        if family == "str" and name == "join":
+            self.keep_lists(n)      # ", ".join(str(x) for x in xs) builds the list at once
         args = [self.expr(a) for a in n.args]
         result = handler(recv, t, args, n) if handler else self.str_method(recv, name, args, n)
         for v in [recv] + args:
@@ -645,6 +650,7 @@ class DataMixin:
         fn, count, extra, ret = STR_METHODS[name]
         if name == "join":
             self.arity(n, args, 1)
+            args[0] = self.drained(args[0], n)
             if not unify(args[0].type, ListT(STR)):
                 raise CompileError("join() needs a list of str", n)
         else:
@@ -727,6 +733,7 @@ class DataMixin:
 
     def m_list_extend(self, recv, t, args, n):
         self.arity(n, args, 1)
+        args[0] = self.drained(args[0], n)
         if not unify(t, args[0].type):
             raise CompileError(f"cannot extend {show(t)} with {show(args[0].type)}", n)
         self.rt("list_extend_list", recv.reg, args[0].reg, typ=NONE)
@@ -824,13 +831,15 @@ class DataMixin:
             typ = ListT(INT)
             return Val(self.rt("list_range", start, stop, step, typ=typ), typ, owned=True)
         v = self.expr(node)
-        if isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.List)):
+        if isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.List)) and not isinstance(resolve(v.type), GenT):
             return v
         return self.listed(v, node)
 
     def listed(self, v, node):
         """A new list holding the items of an iterable value. Releases the value."""
         t = self.known(v, node)
+        if isinstance(t, GenT):
+            return self.drained(v, node)
         if not isinstance(t, ObjT):
             self.not_none(v)
         if t is STR:
@@ -936,7 +945,7 @@ class DataMixin:
         t = self.known(v, n)
         if isinstance(t, ObjT):
             return self.invoke(v, "__len__", [], n)
-        if not is_ref(t):
+        if not is_ref(t) or isinstance(t, GenT):
             raise CompileError(f"{show(t)} has no len()", n)
         self.not_none(v)
         reg = self.load(v.reg, LEN)
@@ -1030,6 +1039,7 @@ class DataMixin:
             return self.call_template(self.helper("min_by" if sign < 0 else "max_by", n), [v, fn], n)
         if len(n.args) == 1 and not n.keywords:     # min(list)
             v = self.new_list(n.args[0]) if isinstance(n.args[0], ast.GeneratorExp) else self.expr(n.args[0])
+            v = self.drained(v, n)
             t = self.known(v, n)
             if isinstance(t, (SetT, DictT, TupleT)):
                 v = self.listed(v, n)
@@ -1066,6 +1076,8 @@ class DataMixin:
             raise CompileError(f"{n.func.id}() takes one argument", n)
         v = self.expr(n.args[0])
         t = self.known(v, n)
+        if isinstance(t, GenT):     # the caller asks it for one value after the other
+            return v, t
         if isinstance(t, (SetT, DictT, TupleT)):    # their items, as a list
             v = self.listed(v, n)
             t = resolve(v.type)
@@ -1078,6 +1090,8 @@ class DataMixin:
         if n.keywords:
             raise CompileError("sum() takes no keyword arguments", n)
         v, t = self.list_arg(n)
+        if isinstance(t, GenT):
+            return self.gen_reduce("sum", [v], n)
         if resolve(t.elem) is FLOAT:
             return self.prelude("sum_floats", [v], n)
         self.numeric(Val(None, t.elem), n, "a list of ints or floats")
@@ -1089,6 +1103,8 @@ class DataMixin:
         if n.keywords:
             raise CompileError(f"{n.func.id}() takes no keyword arguments", n)
         v, t = self.list_arg(n, BOOL)
+        if isinstance(t, GenT):     # stops at the first value that decides
+            return self.gen_reduce(n.func.id, [v], n)
         result = self.new(BOOL)
         found = self.rt("list_find", v.reg, self.const(wanted), self.desc(BOOL))
         self.emit("cseti", result, [found], (cond, 0))
@@ -1266,6 +1282,8 @@ class DataMixin:
     def builtin_zip(self, n):
         a, b = self.args(n, 2)
         ta, tb = self.known(a, n), self.known(b, n)
+        if isinstance(ta, GenT) or isinstance(tb, GenT):
+            return self.gen_reduce("zip", [a, b], n)
         if not isinstance(ta, ListT) or not isinstance(tb, ListT):
             raise CompileError("zip() takes two lists", n)
         typ = ListT(TupleT([ta.elem, tb.elem]))

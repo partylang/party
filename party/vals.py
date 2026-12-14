@@ -8,6 +8,8 @@ from .typesys import INT, mangle
 
 # Object layout, see rt.py.
 LEN, ITEMS, FIELDS, MESSAGE, C_SLOTS = 16, 32, 32, 40, 48
+# A generator: [count][9][state][body][resume point][mode][passed in][drop][result][parameters and kept values ...]
+G_STATE, G_BODY, G_PC, G_MODE, G_SENT, G_DROP, G_RESULT, G_FRAME = 16, 24, 32, 40, 48, 56, 64, 72
 
 
 class Val:
@@ -27,6 +29,7 @@ class FuncInfo:
         self.symbol, self.rt, self.cls = symbol, rt, cls
         self.module = None
         self.tmpl = None
+        self.gen = False            # a generator function: calling it makes a generator, `ret` is its GenT
         self.state = "new"
 
 
@@ -43,6 +46,7 @@ class Template:
         self.module = None          # where it was defined: names are looked up there
         self.captures = []          # for a lambda or nested def: outer variables it uses, passed as leading parameters
         self.nested_name = None     # for a nested def: its own name, so it can call itself
+        self.gen = False            # the body contains `yield`: a generator function
         self.vararg = False         # the last parameter is *args: it gets the extra arguments as a tuple
         self.instances = []
 
@@ -468,6 +472,7 @@ class Scope:
         self.hidden = []        # heap objects held by for loops
         self.loops = []         # (continue label, break label, number of enclosing trys)
         self.tries = []         # enclosing try blocks: their `finally` body, or None
+        self.try_recs = []      # ... and for each its (handler record, handler label): a `yield` sets them aside
         self.handling = []      # exceptions being handled, for a bare `raise`
         self.ret = fn.new(info.ret if info else INT)
         self.exit = None

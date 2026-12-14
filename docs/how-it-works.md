@@ -38,6 +38,16 @@ source.py
 - **Exceptions.** `try` saves the stack state in a handler record; raising
   restores it and jumps. Calls cost nothing extra. Functions that contain `try`
   keep their values in memory, since registers do not survive the jump.
+- **Generators.** A function with `yield` becomes two: one that makes a
+  generator object holding the arguments, and its body, which is called once
+  for every value. `yield` returns from the body after noting in the object
+  where to go on; the next call jumps back in there. The values needed across
+  a `yield` (found by the liveness analysis that register allocation does
+  anyway) live in the object instead of in registers. Asking for a value is
+  an ordinary call, about 1.5 ns. A generator that is dropped or closed is
+  woken once more to return from where it waits, which runs its `finally`
+  blocks and frees what it holds. Functions without `yield` are compiled
+  exactly as before.
 - **Modules.** Each imported file is compiled into the same binary. Its
   top-level code becomes an init function that runs once, at the first import
   statement that executes.

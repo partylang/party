@@ -27,6 +27,14 @@ than once; control flow is labels and jumps.
     ccall  d, args       extra = (symbol, number of leading float arguments, result is a float): a C library function
     tryenter rec         extra = handler label: save the stack state in an exception record
     unwind  sp, fp, pc   restore the stack state and jump: how an exception reaches its handler
+    yield   a            in the body of a generator: note where to go on, and return a to whoever asked
+    genself d            ... the generator object this body runs for
+
+The body of a generator function is a function of its own (`Function.gen`),
+called once for every value the generator is asked for. A `yield` returns from
+it; the next call jumps back in behind that `yield`. The values that are still
+needed then are kept in the generator object instead of in registers or on the
+stack: see regalloc.py and the prologue in arm64.py.
 """
 
 
@@ -84,6 +92,7 @@ class Function:
         self.has_try = False    # exceptions land here: values must survive in memory
         self.stack_check = False    # raise RecursionError instead of running off the stack
         self.stack_mark = 0         # an entry point: allow this many bytes of stack below it
+        self.gen = None             # the body of a generator: how many parameters the generator object holds
         self.params = []
         self.code = []
         self.nregs = 0
@@ -99,14 +108,14 @@ class Function:
 
 CALLS = ("call", "callr", "syscall", "ccall")
 CHECKED = ("add", "sub", "mul", "lsl", "asr", "addi", "subi", "neg", "floordiv", "mod")
-PURE = ("const", "addr", "mov", "loadg", "load", "cset", "cseti")
+PURE = ("const", "addr", "mov", "loadg", "load", "cset", "cseti", "genself")
 
 
 # What may stand between taking a reference and giving it back for the pair
 # to be dropped (see `borrow`): nothing that can free an object or run other code.
 QUIET = frozenset("""comment const addr mov neg mvn add sub mul lsl asr and orr eor floordiv mod addi subi andi asri
     cset cseti br bri jmp label load loadidx loadg store storeidx incref nonnull umul
-    fadd fsub fmul fdiv fsqrt itof frint fcset fbr""".split())
+    fadd fsub fmul fdiv fsqrt itof frint fcset fbr genself""".split())
 NO_RETURN = ("_rt_raise_new",)
 JUMPS = {"jmp": lambda e: e, "br": lambda e: e[-1], "bri": lambda e: e[-1], "fbr": lambda e: e[-1],
          "tryenter": lambda e: e}

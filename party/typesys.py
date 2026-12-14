@@ -55,6 +55,16 @@ class FnT(Type):
         self.captures = list(captures)      # [(name, type)]
 
 
+class GenT(Type):
+    """A generator: it gives values of type `elem`, one at a time. `sent` is
+    the type of what send() passes into it, `ret` of what its `return` hands
+    to a `yield from`. Which generator function made it is not part of the
+    type, so different ones can share a variable."""
+
+    def __init__(self, elem, sent, ret):
+        self.elem, self.sent, self.ret = elem, sent, ret
+
+
 class Var(Type):
     """A type that is not known yet, e.g. the element type of `[]`. A
     nullable one is the type of `None`: it can only become a heap type."""
@@ -139,6 +149,8 @@ def children(t):
         return t.elems
     if isinstance(t, FnT):
         return [c for _, c in t.captures]
+    if isinstance(t, GenT):
+        return [t.elem, t.sent, t.ret]
     return []
 
 
@@ -151,6 +163,8 @@ def rebuild(t, kids):
         return DictT(kids[0], kids[1])
     if isinstance(t, FnT):
         return FnT(t.tmpl, [(name, kid) for (name, _), kid in zip(t.captures, kids)])
+    if isinstance(t, GenT):
+        return GenT(kids[0], kids[1], kids[2])
     return TupleT(kids)
 
 
@@ -160,7 +174,7 @@ def occurs(var, t):
 
 
 def is_heap(t):
-    return t is STR or isinstance(t, (ListT, DictT, SetT, TupleT, ObjT)) or (isinstance(t, FnT) and bool(t.captures))
+    return t is STR or isinstance(t, (ListT, DictT, SetT, TupleT, ObjT, GenT)) or (isinstance(t, FnT) and bool(t.captures))
 
 
 def is_subclass(a, b):
@@ -263,9 +277,19 @@ def fits(a, b):
     """Could a and b be the same type? Unknown parts match anything."""
     a, b = resolve(a), resolve(b)
     if isinstance(a, Var) or isinstance(b, Var):
-        return True
+        var, other = (a, b) if isinstance(a, Var) else (b, a)
+        # ... but what is only known to be None so far cannot turn out to be a number
+        return not var.nullable or isinstance(other, Var) or other is NONE or is_heap(other)
     if isinstance(a, ObjT) and isinstance(b, ObjT):
         return a.cls is b.cls
+    if isinstance(a, GenT) and isinstance(b, GenT):
+        # What two generators are sent and what they return stays apart
+        # while it is unknown: a function compiled for one must not decide it
+        # for the other.
+        for x, y in ((resolve(a.sent), resolve(b.sent)), (resolve(a.ret), resolve(b.ret))):
+            if x is not y and (isinstance(x, Var) or isinstance(y, Var) or not fits(x, y)):
+                return False
+        return fits(a.elem, b.elem)
     if type(a) is not type(b) or isinstance(a, Prim):
         return a is b
     if isinstance(a, FnT) and a.tmpl is not b.tmpl:
@@ -306,6 +330,8 @@ def show(t):
         return t.cls.name
     if isinstance(t, FnT):
         return "function " + t.tmpl.name
+    if isinstance(t, GenT):
+        return f"generator[{show(t.elem)}]"
     if isinstance(t, Var):
         return "None" if t.nullable else "unknown"
     return t.name

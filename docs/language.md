@@ -52,7 +52,8 @@ PArty compiles a subset of Python. No annotations are needed.
   and with arguments: `@cache`, `@scaled(10)`); `lambda`, defs inside functions, and functions passed
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with
   `key=`, `map`, `filter`
-- **Classes:** fields, methods, `__init__`, single inheritance, `super()`,
+- **Classes:** fields, methods, `__init__`, class constants (`LIMIT = 3` in the
+  class body), `@property`, `@staticmethod`, `@classmethod`, single inheritance, `super()`,
   overriding, `isinstance` (which also narrows the variable inside the branch
   it guards), and `__str__ __repr__ __eq__ __lt__ __add__ __len__
   __getitem__ __contains__` and friends

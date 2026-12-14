@@ -16,7 +16,7 @@ compiler or the library changes.
 | Standard library modules with a PArty version | 11 of 192, most partial | 192 |
 | Value types | `int float bool str list dict set tuple None` and class instances | adds `bytes complex frozenset` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
-| Tests passing (`python3 tests/run.py`) | 58 of 58 | all |
+| Tests passing (`python3 tests/run.py`) | 59 of 59 | all |
 | CPython's own language tests, run by a PArty binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,528 tests, same results as python | all |
 | Syntax by usage: statements and expressions in CPython's library that are of kinds PArty compiles | 99.82% (what is left: async/await and generators) | 100% |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
@@ -159,7 +159,7 @@ Accelerator limits, measured or known:
 ## Next
 
 1. Generators.
-2. `**kwargs`, decorators on methods (`@staticmethod`, `@property`), and containers that hold different functions.
+2. `**kwargs`, property setters, and containers that hold different functions.
 3. Automatic compilation in hybrid binaries: also for imported modules and for methods.
 4. Accelerator: class instances across the boundary; containers in the functions that hybrid binaries compile automatically; free what a function built before it raised.
 5. Bytes and binary files.
@@ -202,3 +202,4 @@ Accelerator limits, measured or known:
 - **2026-12-14** `except*` with `ExceptionGroup`, and template strings (`t"..."`), both as rewrites of the syntax tree onto small classes in `party/lib`. Statement kinds 25 of 28, expression kinds 26 of 29: what is left is async/await and generators. Tests: 57 of 57.
 - **2026-12-14** `party app.py` now builds every Python program: to assembly when the whole program compiles, otherwise as a hybrid binary (what `--hybrid` asked for before). `--strict` refuses a program that is not compiled whole. Tests, benchmarks and the compiled demos use `--strict`.
 - **2026-12-14** `isinstance(x, C)` narrows `x` to `C` inside the branch it guards (`if`, `elif`, `and`, conditional expressions), so fields and methods of a subclass can be used there. `from __future__ import ...` is accepted. Tests: 58 of 58.
+- **2026-12-14** Classes: constants in the class body, `@staticmethod`, `@classmethod` (lifted to module level by a rewrite of the syntax tree) and `@property`. Tests: 59 of 59.

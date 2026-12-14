@@ -41,6 +41,10 @@ cannot:
 - A template string's `strings`, `interpolations` and `values` are lists, not
   tuples, and all the values interpolated by a program's template strings
   must have one type.
+- A constant in a class body, a `@staticmethod` and a `@classmethod` are
+  module-level things named after the class. In a class method `cls` is the
+  class the method was written in, also when it is called on a subclass.
+  `@property` has no setter. Other decorators on methods are not supported.
 - `print(obj)` for a class without `__str__` prints `<Name object>`.
 - `d.items()`, `zip(...)`, `reversed(...)`, `map(...)`, `filter(...)` and
   generator expressions build lists right away. A file is read in full at the first read. `__iter__` may

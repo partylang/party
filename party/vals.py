@@ -246,7 +246,7 @@ def lift_class_level(tree):
             if target is not None and target not in fields and not target.startswith("__"):
                 made = ast.Assign([name_of(f"{st.name}__{target}", True)], Renamed(dict(table)).visit(value))
                 table[target] = f"{st.name}__{target}"
-            elif decorated_as(item, "staticmethod") or decorated_as(item, "classmethod"):
+            elif decorated_as(item, "staticmethod") or (decorated_as(item, "classmethod") and item.args.args):
                 args, fn_body = item.args, item.body
                 if decorated_as(item, "classmethod"):   # cls is this class
                     args = copy.copy(args)

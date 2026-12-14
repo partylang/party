@@ -18,7 +18,7 @@ case "$MODE" in build|notarize) ;; *) echo "osx.sh: unknown mode '$MODE' (build 
 export NOTARY_TOOL_KEYCHAIN_PROFILE="${NOTARY_TOOL_KEYCHAIN_PROFILE:-ciign}"
 INSTALLER_IDENTITY="${INSTALLER_IDENTITY:-Developer ID Installer: CIIGN LLC (VB3DPD2466)}"
 APP_NAME="PArty"
-BUNDLE_ID="dev.partylang.party"
+BUNDLE_ID="org.partylang.party"
 PREFIX="/usr/local"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -132,7 +132,7 @@ cat > "$work/distribution.xml" <<DIST
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
     <title>$APP_NAME</title>
-    <organization>dev.partylang</organization>
+    <organization>org.partylang</organization>
     <domains enable_localSystem="true"/>
     <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
     <welcome file="welcome.html" mime-type="text/html"/>

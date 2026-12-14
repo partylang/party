@@ -1,7 +1,14 @@
 # Demos
 
-Seven programs that show the three ways to use PArty. Each one runs with
-one command.
+Seven programs that show the three ways to use PArty, each run with one
+command, and a playground for trying your own code:
+
+```
+python3 demos/playground/server.py      # then open http://127.0.0.1:8777
+```
+
+The [playground](playground/README.md) runs any Python program under CPython
+and as a PArty binary side by side and shows both times.
 
 ```
 cd demos

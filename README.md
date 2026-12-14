@@ -124,6 +124,10 @@ by [`measure.py`](demos/shop/measure.py); the full table is in
 
 ## Demos
 
+**Try your own code:** `python3 demos/playground/server.py` opens a
+[playground](demos/playground/README.md) that runs any Python program under
+CPython and as a PArty binary, side by side.
+
 [`demos/`](demos) has seven programs that run with one command each: a compiled
 command-line tool, the accelerator, Flask, Django and FastAPI apps built as
 single binaries, and [a research paper's experiments](demos/artem-paper/README.md)

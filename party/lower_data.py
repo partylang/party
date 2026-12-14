@@ -49,9 +49,19 @@ class DataMixin:
     # ---- literals and comprehensions ------------------------------------
 
     def expr_Tuple(self, n):
-        if any(isinstance(e, ast.Starred) for e in n.elts) or len(n.elts) > 60:
-            raise CompileError("this tuple is not supported", n)
-        return self.make_tuple([self.expr(e) for e in n.elts], n)
+        vals = []
+        for e in n.elts:
+            if isinstance(e, ast.Starred):      # (*t, x): the items of a tuple, whose length is known
+                packed = self.expr(e.value)
+                t = self.known(packed, e)
+                if not isinstance(t, TupleT):
+                    raise CompileError(f"only a tuple can be spread with * inside a tuple, not {show(t)} "
+                                       "(the number of items must be known when compiling)", e)
+                vals += [self.field(packed.reg, i, typ) for i, typ in enumerate(t.elems)]
+                self.release(packed)
+            else:
+                vals.append(self.expr(e))
+        return self.make_tuple(vals, n)
 
     def make_tuple(self, vals, n):
         """A tuple of these values. Takes them over."""
@@ -68,6 +78,19 @@ class DataMixin:
         return Val(rec, typ, owned=True)
 
     def expr_List(self, n):
+        if any(isinstance(e, ast.Starred) for e in n.elts):     # [*a, x, *b]: the pieces, joined
+            acc, run = None, []
+            for e in n.elts + [None]:
+                if e is not None and not isinstance(e, ast.Starred):
+                    run.append(e)
+                    continue
+                pieces = [self.expr_List(ast.copy_location(ast.List(run, ast.Load()), n))] if run else []
+                if e is not None:
+                    pieces.append(self.new_list(e.value))
+                for piece in pieces:
+                    acc = piece if acc is None else self.binop(n, ast.Add, acc, piece)
+                run = []
+            return acc
         elem = Var()
         typ = ListT(elem)
         count = len(n.elts)
@@ -89,9 +112,15 @@ class DataMixin:
         typ = SetT(Var())
         s = self.rt("dict_new", typ=typ)
         for e in n.elts:
-            if isinstance(e, ast.Starred):
-                raise CompileError("* inside a set is not supported", e)
-            self.set_store(s, typ, self.expr(e), e)
+            if isinstance(e, ast.Starred):      # {*a, x}: every item of a
+                items = self.new_list(e.value)
+                if not accept(typ.elem, resolve(items.type).elem):
+                    raise CompileError(f"cannot put the items of {show(items.type)} into {show(typ)}", e)
+                self.check_keys(typ.elem, e, "be in a set")
+                self.rt("set_add_all", s, items.reg, self.desc(typ.elem), self.isref(typ.elem), typ=NONE)
+                self.release(items)
+            else:
+                self.set_store(s, typ, self.expr(e), e)
         return Val(s, typ, owned=True)
 
     def set_store(self, s, typ, item, node):
@@ -127,9 +156,17 @@ class DataMixin:
         typ = DictT(Var(), Var())
         d = self.rt("dict_new", typ=typ)
         for k, v in zip(n.keys, n.values):
-            if k is None:
-                raise CompileError("** inside a dict is not supported", n)
-            self.dict_store(d, typ, self.expr(k), self.expr(v), n)
+            if k is None:       # {**other}: every entry of other
+                other = self.expr(v)
+                if not isinstance(self.known(other, v), DictT) or not unify(typ, other.type):
+                    raise CompileError(f"cannot put the entries of {show(other.type)} into {show(typ)}", v)
+                self.not_none(other)
+                self.check_keys(typ.key, v)
+                flags = self.lazy(lambda: (1 if is_ref(typ.key) else 0) + (2 if is_ref(typ.val) else 0))
+                self.rt("dict_merge", d, other.reg, self.desc(typ.key), flags, typ=NONE)
+                self.release(other)
+            else:
+                self.dict_store(d, typ, self.expr(k), self.expr(v), n)
         return Val(d, typ, owned=True)
 
     def dict_store(self, d, typ, key, val, node):
@@ -347,9 +384,12 @@ class DataMixin:
         """a, b = val"""
         t = self.known(val, target)
         count = len(target.elts)
-        if any(isinstance(e, ast.Starred) for e in target.elts):
-            raise CompileError("starred assignment is not supported", target)
         self.not_none(val)
+        stars = [i for i, e in enumerate(target.elts) if isinstance(e, ast.Starred)]
+        if stars:
+            self.unpack_star(target, val, t, stars[0])
+            self.release(val)
+            return
         if isinstance(t, TupleT):
             if len(t.elems) != count:
                 raise CompileError(f"cannot unpack {len(t.elems)} values into {count} names", target)
@@ -366,6 +406,40 @@ class DataMixin:
         else:
             raise CompileError(f"cannot unpack {show(t)}", target)
         self.release(val)
+
+    def unpack_star(self, target, val, t, star):
+        """first, *middle, last = val"""
+        elts = target.elts
+        after = len(elts) - star - 1
+        if isinstance(t, TupleT):
+            n = len(t.elems)
+            if n < len(elts) - 1:
+                raise CompileError(f"cannot unpack {n} values into at least {len(elts) - 1} names", target)
+            for i in list(range(star)) + list(range(n - after, n)):
+                self.assign(elts[i if i < star else i - n + len(elts)], self.field(val.reg, i, t.elems[i]))
+            middle = self.listed(self.make_tuple([self.field(val.reg, i, t.elems[i]) for i in range(star, n - after)],
+                                                 target), target)
+            self.assign(elts[star].value, middle)
+            return
+        if not isinstance(t, ListT):
+            raise CompileError(f"cannot unpack {show(t)}", target)
+        length = self.rt("unpack_least", val.reg, self.const(len(elts) - 1))
+        for i, e in enumerate(elts):
+            if i == star:
+                continue
+            at = self.const(i)
+            if i > star:        # counted from the end
+                at = self.new(INT)
+                self.emit("subi", at, [length], len(elts) - i)
+            item = Val(self.new(t.elem), t.elem)
+            self.emit("loadidx", item.reg, [self.load(val.reg, ITEMS), at])
+            self.own(item)
+            item.owned = True
+            self.assign(e, item)
+        upto = self.new(INT)
+        self.emit("subi", upto, [length], after)
+        rest = self.rt("list_slice", val.reg, self.const(star), upto, typ=t)
+        self.assign(elts[star].value, Val(rest, t, owned=True))
 
     def contains(self, n, left, right):
         """Register that is non-zero iff `left in right`."""

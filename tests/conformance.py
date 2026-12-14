@@ -3,16 +3,15 @@ syntax kinds, standard library modules PArty has its own version of, and
 standard library source files that compile as they are."""
 import ast, collections, os, sys, sysconfig
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(20000)
 from party.cli import RUNTIME
 from party.lower import Lowerer
 from party.typesys import CompileError
 
 # 1. syntax: statement and expression kinds that have a lowering method.
-# These are compiled too, without a method of their own:
-ELSEWHERE = {"Nonlocal": "rewritten into cells before lowering (party/vals.py)",
-             "FormattedValue": "the {...} of an f-string, in expr_JoinedStr",
-             "Slice": "the a:b of a subscript, in expr_Subscript"}
+# conformance_kinds.py lists the ones compiled without a method of their own.
+from conformance_kinds import ELSEWHERE  # noqa: E402
 
 
 def kinds(base):

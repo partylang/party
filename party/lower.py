@@ -22,6 +22,7 @@ import struct
 from . import ir
 from .lower_class import ClassMixin
 from .lower_data import DataMixin
+from .lower_match import MatchMixin
 from .lower_fn import WRAPPED, FnMixin
 from .lower_mod import ModuleMixin
 from .typesys import (BOOL, FLOAT, FnT, INT, NONE, STR, ClassInfo, CompileError, DictT, ListT, ObjT, SetT, TupleT, Var, accept,
@@ -113,7 +114,7 @@ def bound_names(node):
     return names
 
 
-class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
+class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin):
     def __init__(self, source, path, rt_tree, leak_check=False, shared=False):
         self.rt_tree = rt_tree
         self.leak_check = leak_check
@@ -188,9 +189,15 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         args = a.posonlyargs + a.args
         if len(args) + (1 if a.vararg else 0) > 8:
             raise CompileError("functions can take at most 8 parameters", node)
+        # def f[T](x: T): an annotation that names a type parameter says nothing about the type
+        open_names = {tp.name for tp in getattr(node, "type_params", [])} | getattr(self, "class_type_params", set())
+
+        def is_open(annotation):
+            return bool(open_names & {x.id for x in ast.walk(annotation) if isinstance(x, ast.Name)})
+
         params = []
         for p in args:
-            typ = self.annotation(p.annotation) if p.annotation else None
+            typ = self.annotation(p.annotation) if p.annotation and not is_open(p.annotation) else None
             if typ is NONE:
                 raise CompileError(f"parameter '{p.arg}' cannot be None", p)
             params.append((p.arg, typ))
@@ -202,7 +209,7 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
         for d in defaults.values():
             if not (isinstance(d, ast.Constant) or (isinstance(d, ast.UnaryOp) and isinstance(d.operand, ast.Constant))):
                 raise CompileError("default values must be literals", d)
-        ret = self.annotation(node.returns) if node.returns is not None else None
+        ret = self.annotation(node.returns) if node.returns is not None and not is_open(node.returns) else None
         if a.vararg:    # *args: one more parameter, a tuple of whatever each call passes
             params.append((a.vararg.arg, None))
         tmpl = Template(node, params, ret, defaults, cls)
@@ -213,6 +220,9 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
     def annotation(self, node):
         if isinstance(node, ast.Constant) and node.value is None:
             return NONE
+        alias = self.alias_annotation(node)     # type Pair = tuple[int, int]
+        if alias is not None:
+            return self.annotation(alias)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in self.classes:
             return ObjT(self.classes[node.value], fixed=True)
         if isinstance(node, ast.Name):
@@ -339,6 +349,8 @@ class Lowerer(DataMixin, ClassMixin, ModuleMixin, FnMixin):
                 self.declare_class(st)
             elif isinstance(st, ast.FunctionDef):
                 self.funcs[st.name] = self.template(st)
+            elif isinstance(st, ast.TypeAlias):
+                self.stmt_TypeAlias(st)     # the annotations of the functions below may use it
             elif isinstance(st, (ast.Import, ast.ImportFrom)):
                 self.bind_import(st)    # classes and functions below may refer to what it brings in
             for lam in ast.walk(st):    # a module-level lambda reads module variables from memory

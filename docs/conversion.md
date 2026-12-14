@@ -11,12 +11,14 @@ compiler or the library changes.
 
 | Measure | Today | Goal |
 |---|---|---|
-| Statement kinds compiled | 22 of 28 | 28 |
-| Expression kinds compiled | 23 of 29 | 29 |
+| Statement kinds compiled | 24 of 28 | 28 |
+| Expression kinds compiled | 24 of 29 | 29 |
 | Standard library modules with a PArty version | 11 of 192, most partial | 192 |
 | Value types | `int float bool str list dict set tuple None` and class instances | adds `bytes complex frozenset` and big integers |
 | CPython's own library files that compile unchanged | 36 of 635 (the trivial ones) | 635 |
-| Tests passing (`python3 tests/run.py`) | 52 of 52 | all |
+| Tests passing (`python3 tests/run.py`) | 55 of 55 | all |
+| CPython's own language tests, run by a PArty binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,500 tests, same results as python | all |
+| Syntax by usage: statements and expressions in CPython's library that are of kinds PArty compiles | 99.72% before today's additions; re-measured by `evals/run.py cpython` | 100% |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
@@ -195,3 +197,5 @@ Accelerator limits, measured or known:
 - **2026-12-14** Format specs in f-strings: sign, `#`, `,` and `_` separators, `=` alignment, and the presentations `e E g G % F x X o b`, with CPython's exact digits. `round(x, places)` for floats and ints. `strip`/`lstrip`/`rstrip` with characters. The walrus operator `:=`. Tests: 50 of 50; expression kinds 21 of 29.
 - **2026-12-14** `*args` (a tuple, compiled per combination of argument types), `f(*a_tuple)` in calls, and decorators: plain, stacked, with arguments, on nested defs. `functools` with `cache`, `lru_cache`, `wraps`, `reduce`. Tuples whose items have one type can be iterated. Fixed: two nested defs with the same name in different functions got the same symbol. Tests: 51 of 51.
 - **2026-12-14** `nonlocal`: a variable that an inner function changes is moved into a one-item list both functions hold (a rewrite of the syntax tree in `party/vals.py`). Tests: 52 of 52.
+- **2026-12-14** `tests/cpython/suite.py`: CPython's own test suite as a yardstick. A PArty binary runs 75 of its language test modules with the same results as python, and every statement and expression in CPython's library is counted by kind to give the share PArty compiles. It is the `cpython` evaluation in `evals/run.py`.
+- **2026-12-14** `match` statements (all pattern kinds; guards), starred assignment and unpacking in list, tuple, set and dict displays, `type` aliases and type parameters. Statement kinds 24 of 28, expression kinds 24 of 29; what is left is async/await, `except*`, generators (in progress) and template strings. Tests: 55 of 55.

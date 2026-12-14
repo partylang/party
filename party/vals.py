@@ -71,6 +71,20 @@ class Undecorate(ast.NodeTransformer):
         return [plain, assign]
 
 
+class PrepareMatch(ast.NodeTransformer):
+    """`match subject:` first puts the subject in a variable, so that the
+    patterns can look at it as often as they need."""
+
+    def visit_Match(self, node):
+        self.generic_visit(node)
+        name = f"match__{node.lineno}_{node.col_offset}"
+        assign = ast.Assign([ast.Name(name, ast.Store())], node.subject)
+        node.subject = ast.Name(name, ast.Load())
+        for made in (assign, node.subject):
+            ast.copy_location(made, node)
+        return [ast.fix_missing_locations(assign), ast.fix_missing_locations(node)]
+
+
 # ---- nonlocal -------------------------------------------------------------
 # A variable that an inner function changes with `nonlocal` cannot be copied
 # into that function, the way other outer variables are. It is moved into a
@@ -183,7 +197,7 @@ class Module:
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main
-        self.tree = without_nonlocals(Undecorate().visit(ast.parse(source, path)))
+        self.tree = without_nonlocals(PrepareMatch().visit(Undecorate().visit(ast.parse(source, path))))
         self.lines = source.splitlines()
         self.filename = os.path.basename(path)
         self.prefix = "" if main else mangle(name).replace(".", "$") + "$"
@@ -243,6 +257,8 @@ def stored_names(stmts):
         elif isinstance(n, ast.ExceptHandler) and n.name:
             names.add(n.name)
         elif isinstance(n, ast.FunctionDef):    # a nested def is a local variable holding a function
+            names.add(n.name)
+        elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:    # names a pattern binds
             names.add(n.name)
         elif isinstance(n, ast.Global):
             declared_global.update(n.names)

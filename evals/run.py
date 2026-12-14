@@ -2,7 +2,7 @@
 """Every evaluation of PArty, with one command.
 
     python3 evals/run.py                  all of them (about four minutes)
-    python3 evals/run.py --quick          only the correctness ones (under a minute)
+    python3 evals/run.py --quick          without the speed measurements (about two minutes)
     python3 evals/run.py tests bench      only these
     python3 evals/run.py --list           what there is
     python3 evals/run.py --setup          first make demos/.venv, which three of them need
@@ -118,6 +118,21 @@ def conformance():
     return numbers
 
 
+def cpython():
+    """CPython's own test suite: its language tests run by a PArty binary, and syntax kinds by usage"""
+    done = run([sys.executable, os.path.join("tests", "cpython", "suite.py")])
+    line = [l for l in done.stdout.splitlines() if l.startswith("RESULT ")]
+    if not line:
+        raise Fail("no result: " + (done.stderr or done.stdout).strip()[-300:])
+    data = json.loads(line[-1][7:])
+    share = 100 * data["syntax_compiled"] / data["syntax_total"]
+    data["headline"] = (f"{data['same']} of {data['modules']} test modules same as python ({data['tests']} tests); "
+                        f"{share:.2f}% of syntax by usage compiles")
+    if data["same"] != data["modules"]:
+        raise Fail(data["headline"] + "; different: " + ", ".join(data["different"]))
+    return data
+
+
 # ---- speed ------------------------------------------------------------------
 
 def bench():
@@ -164,6 +179,7 @@ def shop():
 
 EVALS = [("tests", "correctness", tests), ("accelerator", "correctness", accelerator),
          ("frameworks", "correctness", frameworks), ("conformance", "coverage", conformance),
+         ("cpython", "coverage", cpython),
          ("bench", "speed", bench), ("paper", "speed", paper), ("shop", "speed", shop)]
 
 

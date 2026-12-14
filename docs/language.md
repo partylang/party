@@ -34,6 +34,13 @@ PArty compiles a subset of Python. No annotations are needed.
   `for` and given to `sum`, `sorted`, `list` ...
 - **Comprehensions:** list, dict and set comprehensions, generator expressions as
   arguments
+- **Pattern matching:** `match` with literal, capture, wildcard, `|`, sequence
+  (with `*rest`), mapping and class patterns (`Point(x=0, y=y)`, positional
+  through `__match_args__`, `int()`, `str() as s`), and guards
+- **Starred forms:** `first, *rest = xs`, `[*a, *b]`, `(*t, x)`, `{*a, *b}`,
+  `{**d, "k": v}`
+- **Type syntax:** `type Pair = tuple[int, int]`, generic aliases, and type
+  parameters on functions and classes (`def first[T](xs: list[T]) -> T`)
 - **Statements:** assignment in all its forms, `if`, `while`, `for` (over
   `range`, `enumerate`, lists, strings, dicts, files), `break`, `continue`,
   `del`, `assert`, `global`, `nonlocal`, `with`

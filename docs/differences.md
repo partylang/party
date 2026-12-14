@@ -29,6 +29,11 @@ cannot:
   when compiling. `**kwargs` and decorators on methods are not supported.
   `functools.wraps` changes nothing (compiled functions have no `__name__`),
   and `functools.lru_cache` never drops an entry.
+- In `match`, what the subject's type already decides is decided when
+  compiling: a case that can never match is left out, and its patterns are not
+  checked further. A `|` pattern cannot bind names, and `**rest` in a mapping
+  pattern is not supported. A class used with different type arguments
+  (`Box[int]` and `Box[str]`) still has one type per field.
 - `print(obj)` for a class without `__str__` prints `<Name object>`.
 - `d.items()`, `zip(...)`, `reversed(...)`, `map(...)`, `filter(...)` and
   generator expressions build lists right away. A file is read in full at the first read. `__iter__` may

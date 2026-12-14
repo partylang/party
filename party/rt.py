@@ -1611,6 +1611,20 @@ def list_zip(a, b):
     return out
 
 
+def unpack_least(xs, least):
+    """a, *b = xs needs at least `least` items."""
+    n = __load64(xs + LEN)
+    if n < least:
+        capture_begin()
+        print_str(__addr("not enough values to unpack (expected at least "))
+        print_int(least)
+        print_str(__addr(", got "))
+        print_int(n)
+        capture_put(41)
+        raise_new(__exc("ValueError"), capture_end(), 0)
+    return n
+
+
 def unpack_check(xs, n):
     if __load64(xs + LEN) != n:
         raise_new(__exc("ValueError"), __addr("wrong number of values to unpack"), 0)
@@ -1839,9 +1853,29 @@ def tuple_list(t, kind):
 # A set is a dict that only has keys: every value is 0. It keeps the order in
 # which its items were added.
 
+def dict_merge(d, other, kd, flags):
+    """d.update(other): every entry of other is put into d."""
+    p = __load64(other + ENTRIES)
+    end = p + __load64(other + USED) * 24
+    while p < end:
+        if __load64(p) != -1:
+            key = __load64(p + 8)
+            val = __load64(p + 16)
+            if flags % 2 == 1:
+                incref(key)
+            if flags >= 2:
+                incref(val)
+            dict_set(d, key, val, kd, flags)
+        p += 24
+
+
 def set_from(xs, kd, isref):
     """A new set with the items of a list."""
-    s = dict_new()
+    return set_add_all(dict_new(), xs, kd, isref)
+
+
+def set_add_all(s, xs, kd, isref):
+    """Add the items of a list to set s; gives s back."""
     p = __load64(xs + ITEMS)
     end = p + __load64(xs + LEN) * 8
     while p < end:

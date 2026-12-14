@@ -5,7 +5,8 @@ __pycache__/
 # build output
 build/
 dist/*
-!dist/*.pkg        # the signed and notarized installer is kept in the repository
+# the signed and notarized installer is kept in the repository
+!dist/*.pkg
 *.egg-info/
 *.dylib
 *.s

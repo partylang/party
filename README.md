@@ -208,13 +208,25 @@ More in [How it works](docs/how-it-works.md).
 
 ## Status
 
-Party is young. It compiles 21 of Python's 28 kinds of statement and 18 of its
-29 kinds of expression, and has its own version of 10 of the standard
-library's 192 modules. It runs on Apple silicon Macs only.
+Party is young. It compiles every kind of statement and expression in Python's
+grammar, but it has its own version of only 12 of the standard library's 192
+modules, fixes one type per variable, and has no big integers. It runs on
+Apple silicon Macs only.
 [Conversion status](docs/conversion.md) keeps the count and the plan.
+
+## Licence
+
+Party is open source under the [MIT licence](LICENSE).
+
+Copyright © 2026 [Camouflage Networks, Inc.](https://camouflagenetworks.com/party)
+Party is a Camouflage Networks project.
 
 ---
 
 <p align="center">
   <sub>Every number on this page comes from a script in this repository: <code>bench/run.py</code>, <code>demos/shop/measure.py</code>, <code>tests/conformance.py</code>.</sub>
+</p>
+
+<p align="center">
+  <sub>© 2026 <a href="https://camouflagenetworks.com">Camouflage Networks, Inc.</a> · MIT licence</sub>
 </p>

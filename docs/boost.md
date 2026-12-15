@@ -146,6 +146,60 @@ under 100 microseconds: a function that looks at forty numbers of eight
 thousand is cheaper in Python than the hand-over is. A function with no loop
 at all is left alone.
 
+## Methods
+
+A method that loops is compiled too, when it is first called on an object:
+
+```python
+class KMeans:
+    def __init__(self, points, k):
+        self.centres = points[:k].copy()
+        self.labels = np.zeros(len(points), dtype=np.int64)
+        self.k = k
+        self.inertia = 0.0
+
+    def fit(self, points, rounds):
+        for _ in range(rounds):
+            self.assign(points)
+            self.update(points)
+        return self.inertia
+```
+
+```
+[party] models.py: compiled KMeans.fit for an object with float, float64[:, :], int, int64[:] (0.33 s)
+```
+
+An object lives in Python, and compiled code cannot reach into it. So Party
+takes what the method uses of the object out of it, runs the compiled method
+on that, and puts back what changed when the call has ended well. When it
+raises, the object is as it was and the Python method runs. The methods of
+the object that the method calls (`assign` and `update` above) are compiled
+with it and work on the same things.
+
+**What can be taken out of an object:** its ints, floats, bools and strings
+(NumPy's `float64` and `int64` numbers too), its lists of those and lists of
+such lists, and its NumPy arrays. An attribute that the method gives a NumPy
+number holds a NumPy number afterwards, as in Python.
+
+**What a method may do with the object:** read and set those attributes,
+change its lists and arrays in place, call its other methods, use the
+constants written in the class.
+
+**What leaves a method to CPython:** giving the object a new attribute, or
+one of its lists or arrays a new value (`self.items = []`); handing the
+object itself, or one of its lists, to anything else; attributes that are
+other objects, dicts, sets or empty lists; a NumPy number put into one of
+the object's lists; properties and `__slots__`; a subclass of the class the
+method is written in; more than eight things in all (what is taken out of
+the object and the method's own arguments).
+
+**What it costs.** Taking things out and putting them back is paid on every
+call: a few microseconds, and a copy of each list and array. A method called
+a million times on a small object would be slower for it, so the first calls
+are timed both ways, as for arrays, and the faster is kept; and a method
+that Python keeps answering stops being looked at for a thousand calls at a
+time. The gain is where the loop is inside the method.
+
 ## The project, and the processes it starts
 
 The project is the folder of the program. `--root` names another:
@@ -174,7 +228,7 @@ the module or Party changes, so a second start reports `0.00 s`.
 
 ## What to expect
 
-Measured on the eleven projects in [`demos/projects/`](../demos/projects/README.md),
+Measured on the twelve projects in [`demos/projects/`](../demos/projects/README.md),
 each run on plain Python and boosted, on Python 3.10 to 3.15 and several
 versions of each framework: [`demos/projects/RESULTS.md`](../demos/projects/RESULTS.md)
 has every row. In every one the boosted program gave the same answers.
@@ -215,4 +269,5 @@ Where it does not help, or costs a little:
 `python3 tests/boost/run.py` checks the module itself,
 `python3 tests/auto/run.py` calls thirty everyday shapes of function compiled
 and interpreted and compares the results, and `python tests/arrays/run.py`
-(with a Python that has NumPy) does the same for functions over arrays.
+and `python tests/methods/run.py` (with a Python that has NumPy) do the same
+for functions over arrays and for methods.

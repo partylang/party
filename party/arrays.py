@@ -198,6 +198,14 @@ class Module:
         self.instances = {}
         self.classes = {}
         self.plain = None
+        # Functions that methods.py makes out of methods: the lists they take in place of the object's
+        # attributes may be changed, and into the ones that hold its numbers no NumPy number may go.
+        self.writable = {}          # function name -> names of such parameters
+        self.packed = {}            # function name -> the ones that hold its bools and strings
+        # An attribute that is an int or a float may hold a NumPy number or one of Python's, and a method
+        # may put either into it. Which it is, for each, is kept in a list of ints beside the numbers.
+        self.tagged = {}            # function name -> the parameters that hold such attributes
+        self.tags = {}              # function name -> ({(parameter, index): index of its tag}, the parameter the tags are in)
 
     def is_array(self, node):
         """Is this annotation a NumPy array?"""
@@ -247,8 +255,9 @@ class Module:
     def takes(self, fn):
         """For each parameter: "array", "open" (it does not say: an array or a number, whatever it is
         called with), the type it declares, or None for a type Party cannot pass."""
-        return ["open" if p.annotation is None else "array" if self.is_array(p.annotation) else auto.type_name(p.annotation)
-                for p in fn.args.args]
+        state = self.writable.get(fn.name, ())
+        return ["open" if p.annotation is None else "array" if self.is_array(p.annotation) else
+                ast.unparse(p.annotation) if p.arg in state else auto.type_name(p.annotation) for p in fn.args.args]
 
     def plain_functions(self):
         """{name: what it calls} for the other functions of the file that Party can compile as they are."""
@@ -335,7 +344,7 @@ class Module:
                 continue
             seen.add(item.name)
             parts.append(ast.unparse(item.fn))
-            for used in sorted(item.uses, key=str):
+            for used in sorted(item.uses, key=lambda u: u.name if isinstance(u, Instance) else u):      # the same order every run: the text decides whether it is compiled again
                 if isinstance(used, Instance):
                     todo.append(used)
                 elif used in HELPERS:
@@ -377,6 +386,11 @@ class Scope:
         self.types = None           # name -> "int", "float" or "bool"; "?" when it is not one thing
         self.given = {}             # the same for the parameters that are numbers
         self.kinds = kinds
+        self.items = {}             # a parameter that is a list of numbers -> "int", "float" or "bool"
+        for p in fn.args.args:
+            said = auto.type_name(p.annotation) or ""
+            if said.startswith("list[") and said[5:-1] in NUMBERS:
+                self.items[p.arg] = said[5:-1]
         for p, kind in zip(fn.args.args, kinds):
             said = kind if kind not in WORDS else None
             said = ATOM_TYPES.get(said, said) or auto.type_name(p.annotation)
@@ -541,6 +555,8 @@ class Scope:
         if isinstance(node, ast.Subscript):
             if isinstance(node.value, ast.Attribute) and node.value.attr == "shape" and self.kind(node.value.value):
                 return "int"
+            if isinstance(node.value, ast.Name) and node.value.id in self.items and not isinstance(node.slice, ast.Slice):
+                return self.items[node.value.id]        # an item of a list parameter that says what it holds
             name = node.value
             parts = index_parts(node)
             if isinstance(name, ast.Subscript):
@@ -615,10 +631,11 @@ class Scope:
         elif isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple) and len(target.elts) == len(value.elts):
             for t, v in zip(target.elts, value.elts):
                 self.note(t, v)
-        elif isinstance(target, ast.Tuple):
+        elif isinstance(target, ast.Tuple):     # rows, columns = g.shape: ints; anything else taken apart: not known
+            shape = isinstance(value, ast.Attribute) and value.attr == "shape" and bool(self.kind(value.value))
             for t in target.elts:
                 if isinstance(t, ast.Name):
-                    self.say(t.id, None)
+                    self.say(t.id, "int" if shape else None)
 
     def say(self, name, said):
         if name in self.arrays or name in self.given:
@@ -664,9 +681,10 @@ class Classes:
         for p in fn.args.args:
             if p.arg not in arrays:
                 self.names.setdefault(p.arg, P)
-                if (auto.type_name(p.annotation) or "").startswith("list"):
-                    self.depth[p.arg] = 1
-                    self.cells[("name", p.arg)] = P
+                said = auto.type_name(p.annotation) or (ast.unparse(p.annotation) if p.annotation is not None else "")
+                if said.startswith("list"):
+                    self.depth[p.arg] = said.count("list[")
+                    self.cells[("name", p.arg)] = E if p.arg in module.tagged.get(fn.name, ()) else P
 
     def root(self, c):
         while c in self.parent:
@@ -1492,7 +1510,7 @@ class Rewriter(ast.NodeTransformer):
                 self.before[id(at)] = node
         for at, node in zip(ast.walk(new), ast.walk(fn)):
             self.origin_of[id(at)] = node
-        if self.tagged:
+        if self.tagged or fn.name in self.module.tags:
             self.shadowed = self.shadows()
         new.name = inst.name
         new.returns = None
@@ -1509,7 +1527,7 @@ class Rewriter(ast.NodeTransformer):
         known.update((used.name if isinstance(used, Instance) else used, None) for used in inst.uses)
         known[inst.name] = None
         known["__party_single"] = None          # the compiler's own: round to a float32
-        why, _ = auto.problem(new, known, self.module.constants, True, arrays=set(scope.arrays))
+        why, _ = auto.problem(new, known, self.module.constants, True, arrays=set(scope.arrays) | self.module.writable.get(fn.name, set()))
         if why:
             raise Refused(why)
         inst.fn = new
@@ -1520,6 +1538,9 @@ class Rewriter(ast.NodeTransformer):
         scope = self.scope
         look = self.look = Classes(self.module, self.original, scope.arrays, {}, scope)
         look.run()
+        for name in self.module.packed.get(self.original.name, ()):
+            if look.inside(("name", name)) in (N, E):
+                raise Refused("it puts a NumPy number into an attribute of the object (write float(...) or int(...) around it)")
         returns = look.returns()
         kinds = set()
         for node, cls in zip(returns, look.returned() if self.strict else [P] * len(returns)):
@@ -1571,6 +1592,9 @@ class Rewriter(ast.NodeTransformer):
             if seen is not None:
                 seen.add(node.id)
             return ast.Name(node.id + "__np", ast.Load())
+        tag = self.tag_of(node)
+        if tag is not None:         # one of the object's numbers: its tag says which kind it is now
+            return ast.Subscript(ast.Name(tag[1], ast.Load()), ast.Constant(tag[0]), ast.Load())
         chosen = self.choice(node)
         if chosen is not None:          # one of two values, picked by a test that can be made again
             test, yes, no = chosen
@@ -1621,9 +1645,20 @@ class Rewriter(ast.NodeTransformer):
             return ast.Compare(second, [ast.Gt() if node.func.id == "max" else ast.Lt()], [first]), second, first
         return None
 
+    def tag_of(self, node):
+        """(index, parameter) of the tag of the attribute that `node` reads or sets, in a function made
+        of a method; None for anything else."""
+        tags = self.module.tags.get(self.original.name)
+        if tags and isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and isinstance(node.slice, ast.Constant):
+            at = tags[0].get((node.value.id, node.slice.value))
+            if at is not None:
+                return at, tags[1]
+        return None
+
     def shadows(self):
         """The names whose kind of number is followed: those that can be either, are only ever given a
-        value by a plain assignment, and that a returned value depends on."""
+        value by a plain assignment, and that a returned value, or one put into an attribute of an
+        object, depends on."""
         look, scope = self.look, self.scope
         sites, stores = {}, {}
         for node in auto.own(self.original):
@@ -1641,6 +1676,9 @@ class Rewriter(ast.NodeTransformer):
         needed, todo = set(), set()
         for node in look.returns():
             self.flag(node.value, todo)
+        for node in auto.own(self.original):
+            if isinstance(node, (ast.Assign, ast.AugAssign)) and any(self.tag_of(t) for t in (node.targets if isinstance(node, ast.Assign) else [node.target])):
+                self.flag(node.value, todo)
         while todo:
             name = todo.pop()
             if name not in needed:
@@ -1664,9 +1702,23 @@ class Rewriter(ast.NodeTransformer):
         right: before, because it may read what the assignment is about to change."""
         made = made if isinstance(made, list) else [made]
         before = self.before.get(id(node))
-        if not self.shadowed or before is None:
+        if before is None:
             return made
         first = []
+        for target in (before.targets if isinstance(before, ast.Assign) else [before.target]):
+            tag = self.tag_of(target)
+            if tag is not None:         # an attribute of an object gets a number: its tag says which kind
+                kind = self.flag(before.value)
+                mine = ast.Subscript(ast.Name(tag[1], ast.Load()), ast.Constant(tag[0]), ast.Load())
+                if isinstance(before, ast.AugAssign):
+                    if isinstance(kind, ast.Constant) and not kind.value:
+                        continue        # a plain number added to it: it stays what it was
+                    kind = kind if isinstance(kind, ast.Constant) else ast.BinOp(mine, ast.BitOr(), kind)
+                first.append(ast.Assign([ast.Subscript(ast.Name(tag[1], ast.Load()), ast.Constant(tag[0]), ast.Store())], kind))
+            elif isinstance(target, (ast.Tuple, ast.List)) and any(self.tag_of(t) for t in target.elts):
+                raise Refused("it sets attributes of the object several at a time")
+        if not self.shadowed:
+            return first + made
         if isinstance(before, ast.AugAssign):
             name = before.target.id if isinstance(before.target, ast.Name) else None
             if name in self.shadowed:
@@ -2225,6 +2277,7 @@ INT_MIN, INT_MAX = -2 ** 63, 2 ** 63 - 1
 SMALL = 256         # arrays of up to this many numbers in all: is handing them over worth it? Measured.
 TRIALS = 6          # calls that are timed for that, half of them compiled and half in Python
 QUICK = 0.0001      # larger arrays are measured too when a compiled call takes less than this many seconds
+RESTING = 20        # calls in a row that Python answered before a function is left alone for a while
 
 
 def dispatcher(plain, about, name, path, shown, folder, trial=True):
@@ -2295,8 +2348,19 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
             table[key] = fast
             return fast
 
+    rest = [0, 0]           # calls still to pass straight on to Python; calls in a row that ended there
+
     @functools.wraps(plain)
     def call(*args, **kwargs):
+        # Working out what the arguments are costs a microsecond, also when the answer is "Python".
+        # After twenty such calls in a row the next thousand go straight there.
+        if rest[0]:
+            rest[0] -= 1
+            return plain(*args, **kwargs)
+        if trial:
+            if rest[1] >= RESTING:
+                rest[0], rest[1] = 1000, 0
+            rest[1] += 1
         if not kwargs and len(args) == count:
             numpy = sys.modules.get("numpy")
             array = numpy.ndarray if numpy is not None else None
@@ -2387,6 +2451,7 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
                     try:
                         result = fast(args)
                         counts[0] += 1
+                        rest[1] = 0
                         return result
                     except Exception:       # overflow, a zero divisor, anything: Python and NumPy decide what happens
                         pass

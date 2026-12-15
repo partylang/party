@@ -175,7 +175,7 @@ Reading the tables:
 
 The same two projects on other versions (Django 4.2, 5.2 and 6.1; FastAPI
 0.110 and 0.168; Python 3.12 to 3.15) gave the same answers every time, at
-19× to 26× for Django and 15× to 19× for FastAPI:
+17× to 26× for Django and 14× to 18× for FastAPI:
 [`demos/projects/RESULTS.md`](../demos/projects/RESULTS.md), which also has
 Flask, a worker pool and the machine-learning programs below.
 
@@ -185,70 +185,78 @@ Flask, a worker pool and the machine-learning programs below.
 python3 demos/projects/ml.py
 ```
 
-Six programs in which a framework does one part of the work and Python
+Seven programs in which a framework does one part of the work and Python
 loops do another, each run on plain Python and boosted (`python -m
 party.boost`). Every program reports how long each of its stages took, so
 the two parts can be told apart. The times are medians of five runs of each
 kind, taken in turns, with Python 3.15.2 on Apple silicon; both ways print
 the same, which the script checks.
 
+**NumPy 2.5.5: three models written as classes** ([`class_models/`](../demos/projects/class_models/)). A k-means clustering of 30,000 points, a particle swarm of 120 particles and a Q-learning agent, each a class in [`models.py`](../demos/projects/class_models/models.py) with its state on the object (arrays, lists, numbers) and its loops in methods that call each other. Party compiles each method when it is first called, for what the object holds.
+
+| Stage | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| NumPy: the points, the grid, the random numbers | 13.3 ms | 12.3 ms | 1.1× |
+| The models: methods that loop | 2.46 s | 116.6 ms | **21.1×** |
+| The whole run, imports included | 2.52 s | 205.8 ms | 12.2× |
+
 **transformers 5.27.1: sampling, tagging, aligning** ([`hf_decode/`](../demos/projects/hf_decode/)). A GPT-2 and a BERT built with Hugging Face `transformers` (small ones, weights from a seed, nothing downloaded) hand back `float32` arrays. [`decode.py`](../demos/projects/hf_decode/decode.py) does what comes after the model: a repetition penalty, softmax and nucleus sampling for each of 48 tokens written; Viterbi over the tag scores of 24 sentences; dynamic time warping of 60 tokens against 400 audio frames, the way word timestamps are made.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| transformers: the models | 97.7 ms | 94.9 ms | 1.0× |
-| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 279.0 ms | 66.6 ms | **4.2×** |
-| The whole run, imports included | 2.10 s | 1.96 s | 1.1× |
+| transformers: the models | 90.7 ms | 87.2 ms | 1.0× |
+| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 259.2 ms | 60.9 ms | **4.3×** |
+| The whole run, imports included | 1.96 s | 1.79 s | 1.1× |
 
 **scikit-learn 1.10.0: a classifier and its report** ([`sklearn_report/`](../demos/projects/sklearn_report/)). scikit-learn makes 200,000 rows, fits a logistic regression on half and predicts the rest. [`metrics.py`](../demos/projects/sklearn_report/metrics.py) then computes the confusion matrix, top-k accuracy, calibration error, log loss and average precision as loops over the arrays scikit-learn handed back.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| scikit-learn: data, training, predicting | 208.0 ms | 207.4 ms | 1.0× |
-| The report: Python loops, and NumPy's sorting | 240.5 ms | 64.6 ms | **3.7×** |
-| The whole run, imports included | 1.06 s | 928.0 ms | 1.1× |
+| scikit-learn: data, training, predicting | 184.6 ms | 186.7 ms | 1.0× |
+| The report: Python loops, and NumPy's sorting | 205.8 ms | 57.5 ms | **3.6×** |
+| The whole run, imports included | 914.1 ms | 809.2 ms | 1.1× |
 
 **PyTorch 2.15.0: scoring a sequence model** ([`torch_wer/`](../demos/projects/torch_wer/)). PyTorch predicts a token for each of 600 frames of 300 utterances. [`scoring.py`](../demos/projects/torch_wer/scoring.py) merges the repeats, drops the blanks and counts the edit distance to what was said: the token error rate that speech models are judged by, as loops over `int64` arrays.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| PyTorch: the model's predictions | 56.9 ms | 57.1 ms | 1.0× |
-| Scoring: Python loops over the token ids | 1.77 s | 151.4 ms | **11.7×** |
-| The whole run, imports included | 2.42 s | 828.9 ms | 2.9× |
+| PyTorch: the model's predictions | 48.3 ms | 46.5 ms | 1.0× |
+| Scoring: Python loops over the token ids | 1.56 s | 135.8 ms | **11.5×** |
+| The whole run, imports included | 2.13 s | 738.0 ms | 2.9× |
 
 **NumPy 2.5.5: Q-learning** ([`numpy_qlearning/`](../demos/projects/numpy_qlearning/)). NumPy holds the grid, the table of values and the random numbers. [`learn.py`](../demos/projects/numpy_qlearning/learn.py) is the textbook algorithm, 60,000 episodes of it, reading and updating the table item by item.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: the grid, the table, the random numbers | 12.3 ms | 11.1 ms | 1.1× |
-| Learning: Python loops over the arrays | 3.19 s | 91.4 ms | **34.9×** |
-| The whole run, imports included | 3.25 s | 176.0 ms | 18.5× |
+| NumPy: the grid, the table, the random numbers | 12.3 ms | 10.9 ms | 1.1× |
+| Learning: Python loops over the arrays | 2.99 s | 90.9 ms | **32.9×** |
+| The whole run, imports included | 3.05 s | 172.1 ms | 17.7× |
 
 **MLX 0.32.5: a character model** ([`mlx_chars/`](../demos/projects/mlx_chars/)). [`data.py`](../demos/projects/mlx_chars/data.py) turns 1.5 million characters into ids, cuts them into half a million training rows and shuffles them, with loops that fill NumPy arrays. MLX trains a small network on the rows for 300 steps.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops fill the training rows | 1.55 s | 195.2 ms | **7.9×** |
-| MLX: training | 191.7 ms | 191.2 ms | 1.0× |
-| The whole run, imports included | 1.86 s | 536.2 ms | 3.5× |
+| Data: Python loops fill the training rows | 1.62 s | 196.1 ms | **8.3×** |
+| MLX: training | 191.3 ms | 192.6 ms | 1.0× |
+| The whole run, imports included | 1.94 s | 545.2 ms | 3.6× |
 
 **PyTorch 2.15.0: training on made data** ([`torch_train/`](../demos/projects/torch_train/)). [`features.py`](../demos/projects/torch_train/features.py) makes 76,800 labelled points in plain Python, with lists, and PyTorch trains on them for 30 epochs.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops make the labels | 272.1 ms | 15.9 ms | **17.1×** |
-| PyTorch: training | 789.7 ms | 809.1 ms | 1.0× |
-| The whole run, imports included | 1.67 s | 1.47 s | 1.1× |
+| Data: Python loops make the labels | 286.2 ms | 17.0 ms | **16.8×** |
+| PyTorch: training | 824.0 ms | 843.8 ms | 1.0× |
+| The whole run, imports included | 1.71 s | 1.51 s | 1.1× |
 
 Reading the tables:
 
-- **The stages that are Python loops are 3.7× to 34.9× faster.** Party compiles the
+- **The stages that are Python loops are 3.6× to 32.9× faster.** Party compiles the
   functions in them to assembly, for the arrays they are called with.
 - **The frameworks' own stages do not change.** Fitting, predicting and
   training already run in the frameworks' compiled code, on CPython either
   way. Party does not make PyTorch, scikit-learn, NumPy or MLX themselves
   faster.
-- **The whole run gains 1.1× to 18.5×**, depending on how much of it was Python
+- **The whole run gains 1.1× to 17.7×**, depending on how much of it was Python
   loops, with starting Python and importing the framework included. The
   Q-learning run is nearly all Python loops, so nearly all of it gets
   faster. The PyTorch training script gains least, training being nearly all
@@ -257,7 +265,7 @@ Reading the tables:
 - **The scikit-learn report gains less than its functions do.** Those are 5×
   to 21× faster one by one; the stage also sorts the scores with NumPy four
   times and formats the output, which is the same either way.
-- **The first boosted run is slower** (1.6 to 5.3 s here): Party compiles each
+- **The first boosted run is slower** (1.0 to 3.4 s here): Party compiles each
   function the first time it is called, a few tenths of a second each, and
   keeps the result on disk.
 - **Arrays of `float64`, `float32`, `int64`, `int32` and `uint8` are compiled.**

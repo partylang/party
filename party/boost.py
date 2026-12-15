@@ -12,7 +12,8 @@ in every other case, and whenever it raises, the Python function runs. So the
 program behaves as it would without Party, only faster where Party could help.
 
 A function that works on NumPy arrays is compiled when it is first called,
-for the kind of arrays it is called with (arrays.py).
+for the kind of arrays it is called with (arrays.py), and a method when it is
+first called on an object, for what the object holds (methods.py).
 
 The project is the folder of the program, or --root. Modules outside it (the
 standard library, site-packages, a virtual environment) are left alone, and
@@ -66,6 +67,11 @@ def boost(module, root):
         later = arrays.install(module, source, path, shown, cache_folder(path))
     except Exception:
         later = []
+    try:        # ... and so are the methods of its classes that loop (methods.py)
+        from . import methods
+        later = later + methods.install(module, source, path, shown, cache_folder(path))
+    except Exception:
+        pass
     try:
         from . import accel, auto, autorun
         plan = auto.plan(source)

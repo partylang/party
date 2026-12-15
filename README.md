@@ -109,7 +109,7 @@ python3 bench/run.py        # measure it yourself
 |---|---|---|
 | **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. What happens for programs inside [what Party compiles](docs/language.md); `--strict` insists on it. |
 | **Hybrid** | `party app.py` | What the same command does for every other Python program, Django and FastAPI included: one binary that runs on the CPython it links, with its functions that only compute compiled automatically. |
-| **Boosted** | `python -m party.boost app.py` | Your program on your Python, unchanged, with the computing functions of its own modules compiled as they are imported. For a Django or FastAPI project, a training script, anything that will never be one binary. |
+| **Boosted** | `python -m party.boost app.py` | Your program on your Python, unchanged, with the computing functions and methods of its own modules compiled. For a Django or FastAPI project, a training script, anything that will never be one binary. |
 | **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
 
 ## Frameworks
@@ -149,18 +149,22 @@ annotations.
 
 | The Python part of | Plain Python 3.15 | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: Q-learning on a grid, 60,000 episodes | 3.19 s | 91.4 ms | **34.9×** |
-| transformers: sampling, Viterbi and alignment over a model's `float32` output | 279.0 ms | 66.6 ms | **4.2×** |
-| MLX: making half a million training rows from text | 1.55 s | 195.2 ms | **7.9×** |
-| PyTorch: token error rate of 300 utterances | 1.77 s | 151.4 ms | **11.7×** |
-| PyTorch: making 76,800 labelled points | 272.1 ms | 15.9 ms | **17.1×** |
-| scikit-learn: a classifier's report over 100,000 rows | 240.5 ms | 64.6 ms | **3.7×** |
+| NumPy: Q-learning on a grid, 60,000 episodes | 2.99 s | 90.9 ms | **32.9×** |
+| NumPy: k-means, a particle swarm and an agent, written as classes | 2.46 s | 116.6 ms | **21.1×** |
+| transformers: sampling, Viterbi and alignment over a model's `float32` output | 259.2 ms | 60.9 ms | **4.3×** |
+| MLX: making half a million training rows from text | 1.62 s | 196.1 ms | **8.3×** |
+| PyTorch: token error rate of 300 utterances | 1.56 s | 135.8 ms | **11.5×** |
+| PyTorch: making 76,800 labelled points | 286.2 ms | 17.0 ms | **16.8×** |
+| scikit-learn: a classifier's report over 100,000 rows | 205.8 ms | 57.5 ms | **3.6×** |
 
 - **The frameworks' own work is unchanged**: fitting, predicting and training
-  take the same time. Whole programs, imports included, run 1.1× to 18.5×
+  take the same time. Whole programs, imports included, run 1.1× to 17.7×
   faster, depending on how much of them was Python loops.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.
+- **Classes included.** A method that loops is compiled when it is first called
+  on an object: what it uses of the object is taken out, and what it changed
+  is put back.
 - **`float32` included.** Arrays of `float64`, `float32`, `int64`, `int32` and
   `uint8` are compiled, with `float32` arithmetic rounded at every step the
   way NumPy does it, so results match to the last bit.

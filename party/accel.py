@@ -761,12 +761,14 @@ class CompiledModule:
             out = out.reshape(-1, int(float_out(first)) if kind[0] in "df" else first)
         return out if kind[0] in "dq" else out.astype({"f": np.float32, "i": np.int32, "B": np.uint8}[kind[0]])
 
-    def _array_caller(self, name, kinds, writes, result, flat=False):
+    def _array_caller(self, name, kinds, writes, result, flat=False, lists=()):
         """call(args) for a compiled function some of whose parameters are
         NumPy arrays: `kinds` has "d1", "q2" ... for those (float64, int64,
         float32, int32 or uint8, as d q f i B, and the dimensions) and None
         for the others. With `flat`, arrays of two dimensions travel as one
-        list (see _from_array). The compiled code works on copies; the arrays whose
+        list (see _from_array). The Python lists at the positions in `lists`
+        are given what the compiled code left in its copies of them, in place,
+        when the call has ended well. The compiled code works on copies; the arrays whose
         positions are in `writes` get the numbers back when the call has
         ended well, and are untouched when it raised. `result` says what to
         hand back: ("none",), ("plain",) for the value as it is, ("numpy",)
@@ -785,9 +787,11 @@ class CompiledModule:
         pending, decref, lock = self._pending, self._decref, self._lock
         flush_first = self._manifest["prints"]
         writes = sorted(writes)
+        back = [(i, reader(self, spec["specs"][i])) for i in sorted(lists)]
+        kept = sorted(set(writes) | set(lists))
 
         def call(args):
-            np = sys.modules["numpy"]
+            np = sys.modules.get("numpy")       # only needed where there are arrays
             with lock:
                 words = []
                 try:
@@ -798,7 +802,7 @@ class CompiledModule:
                         if h:
                             decref(p)
                     raise
-                for i in writes:        # the compiled function gives up what it is passed: keep these alive
+                for i in kept:          # the compiled function gives up what it is passed: keep these alive
                     poke(words[i], peek(words[i]) + 1)
                 if flush_first:
                     sys.stdout.flush()
@@ -808,8 +812,10 @@ class CompiledModule:
                         raise self._error()
                     for i in writes:
                         args[i][...] = self._to_array(words[i], kinds[i], flat).reshape(args[i].shape)
+                    for i, read_list in back:
+                        restore_list(args[i], read_list(words[i]))
                 finally:
-                    for i in writes:
+                    for i in kept:
                         decref(words[i])
                 if how == "none":
                     return None
@@ -923,6 +929,16 @@ class CompiledModule:
         annotated = ", ".join(f"{p}: {t}" for p, t in zip(params, spec["types"]))
         call.__doc__ = f"{name}({annotated}) -> {spec['ret']}\n\nCompiled by Party from {self.__name__}.py."
         return call
+
+
+def restore_list(mine, theirs):
+    """Makes the Python list `mine` hold what `theirs` holds, keeping the lists inside it that are
+    still in place, so that whoever else refers to them sees the change too."""
+    if len(mine) == len(theirs) and theirs and all(type(a) is list and type(b) is list for a, b in zip(mine, theirs)):
+        for a, b in zip(mine, theirs):
+            restore_list(a, b)
+    else:
+        mine[:] = theirs
 
 
 def bind(name, params, defaults, args, kwargs):

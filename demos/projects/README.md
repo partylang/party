@@ -1,6 +1,6 @@
 # Projects: real kinds of program, boosted
 
-Eleven small projects, each the shape of something people build, each with a
+Twelve small projects, each the shape of something people build, each with a
 module of plain Python that does the work. They answer one question: when a
 project is run with [`python -m party.boost`](../../docs/boost.md) (on Python,
 with Party compiling its own modules as they are imported), does it still do
@@ -19,8 +19,9 @@ exactly what it did, and how much faster is the part Party compiled?
 | [`numpy_qlearning/`](numpy_qlearning/) | reinforcement learning with NumPy | `train.py 60000 24` | `learn.py`: tabular Q-learning, loops over the table and the grid |
 | [`mlx_chars/`](mlx_chars/) | a character model trained with MLX | `train.py 1500000 300` | `data.py`: text to ids, training rows, shuffling, as loops that fill arrays |
 | [`hf_decode/`](hf_decode/) | a GPT-2 and a BERT from Hugging Face `transformers`, and the decoding around them | `run.py 48 24 400` | `decode.py`: repetition penalty, softmax, nucleus sampling, Viterbi and dynamic time warping, over the models' `float32` output |
+| [`class_models/`](class_models/) | k-means, a particle swarm and a Q-learning agent, each a class | `train.py 30000 120 20000` | `models.py`: the methods of the three classes, compiled when first called on an object |
 
-The last five are machine-learning programs: a framework does one part of
+The last six are machine-learning programs: a framework does one part of
 the work and Python loops over NumPy arrays do another. Party compiles those
 loops [when they are first called](../../docs/boost.md#numpy-arrays), for the
 arrays they are called with.
@@ -57,7 +58,7 @@ matrix makes.
 ## Machine learning, stage by stage
 
 ```
-python3 demos/projects/ml.py                # the five above and the PyTorch training script
+python3 demos/projects/ml.py                # the six above and the PyTorch training script
 ```
 
 Each of these programs says how long each of its stages took. `ml.py` runs

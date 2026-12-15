@@ -29,6 +29,7 @@ import matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 PROGRAMS = [
+    dict(name="NumPy: three models written as classes", folder="class_models", file="train.py", args=["30000", "120", "20000"], packages=["numpy"]),
     dict(name="transformers: sampling, tagging, aligning", folder="hf_decode", file="run.py", args=["48", "24", "400"], packages=["transformers", "torch", "numpy"]),
     dict(name="scikit-learn: a classifier's report", folder="sklearn_report", file="report.py", args=["200000"], packages=["scikit-learn"]),
     dict(name="PyTorch: scoring a sequence model", folder="torch_wer", file="score.py", args=["300", "600"], packages=["torch", "numpy"]),

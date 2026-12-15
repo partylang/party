@@ -103,12 +103,13 @@ python3 bench/run.py        # measure it yourself
 
 ---
 
-## Three ways to run your Python
+## Four ways to run your Python
 
 | | Command | What you get |
 |---|---|---|
 | **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. What happens for programs inside [what Party compiles](docs/language.md); `--strict` insists on it. |
 | **Hybrid** | `party app.py` | What the same command does for every other Python program, Django and FastAPI included: one binary that runs on the CPython it links, with its functions that only compute compiled automatically. |
+| **Boosted** | `python -m party.boost app.py` | Your program on your Python, unchanged, with the computing functions of its own modules compiled as they are imported. For a Django or FastAPI project, a training script, anything that will never be one binary. |
 | **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
 
 ## A real service
@@ -198,7 +199,7 @@ More in [How it works](docs/how-it-works.md).
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first program, the command line |
 | [Language](docs/language.md) · [Standard library](docs/standard-library.md) | What you can write |
-| [Hybrid binaries](docs/hybrid.md) · [Accelerator](docs/accelerator.md) | Running programs that need all of Python |
+| [Hybrid binaries](docs/hybrid.md) · [Boost](docs/boost.md) · [Accelerator](docs/accelerator.md) | Running programs that need all of Python |
 | [Performance](docs/performance.md) | Every measurement, and how to repeat it |
 | [Demos](demos/README.md) | Flask, Django, FastAPI, a command-line tool and the accelerator, one command each |
 | [Differences from Python](docs/differences.md) | Where a compiled program behaves differently |

@@ -10,6 +10,7 @@
 | Running real programs | |
 |---|---|
 | [Hybrid binaries](hybrid.md) | `party --hybrid`: programs outside the subset, Django and FastAPI included |
+| [Boost](boost.md) | `python -m party.boost`: a project runs on Python, its own modules compiled as they are imported |
 | [Accelerator](accelerator.md) | `party.accel`: compiled functions called from ordinary Python |
 | [Performance](performance.md) | Every measurement, and how to repeat it |
 

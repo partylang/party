@@ -12,6 +12,9 @@ leaving a function to CPython:
 - no try/with (an error Party raises where Python would not, such as integer
   overflow, must leave the function so that the Python version can take over)
 - only ASCII string literals, and no `is` between values
+- a function that returns a value returns one on every path: where Python
+  would give None by falling off the end (a search that finds nothing),
+  compiled code has no None to give
 
 At run time a compiled function is used only when the arguments have exactly
 the types it was compiled for, and if it raises anything the Python function
@@ -42,6 +45,42 @@ def type_name(node):
     return None
 
 
+def own(fn):
+    """The statements and expressions of `fn` itself, not of functions defined inside it."""
+    stack = list(ast.iter_child_nodes(fn))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def leaves(loop):
+    """Can a `break` end this loop? (One inside a loop within it ends that one.)"""
+    stack = list(loop.body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Break):
+            return True
+        if not isinstance(node, (ast.For, ast.While, ast.FunctionDef, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def always_returns(body):
+    """Do these statements always end in a return or a raise? Errs on the side of no."""
+    for st in body:
+        if isinstance(st, (ast.Return, ast.Raise)):
+            return True
+        if isinstance(st, ast.If) and st.orelse and always_returns(st.body) and always_returns(st.orelse):
+            return True
+        if isinstance(st, ast.While) and isinstance(st.test, ast.Constant) and st.test.value is True and not leaves(st):
+            return True
+        if isinstance(st, (ast.For, ast.While)) and st.orelse and always_returns(st.orelse) and not leaves(st):
+            return True
+    return False
+
+
 def problem(fn, functions, constants, has_math):
     """Why this function must stay with CPython, or None. Also returns what it calls."""
     a = fn.args
@@ -52,6 +91,10 @@ def problem(fn, functions, constants, has_math):
     kinds = [type_name(p.annotation) for p in a.args]
     if None in kinds or type_name(fn.returns) is None:
         return "a parameter or result type that cannot cross into compiled code", set()
+    returns = [node for node in own(fn) if isinstance(node, ast.Return)]
+    valued = [r for r in returns if r.value is not None and not (isinstance(r.value, ast.Constant) and r.value.value is None)]
+    if valued and (len(valued) != len(returns) or not always_returns(fn.body)):
+        return "it can end without returning a value, where Python gives None", set()
     lists = {p.arg for p, kind in zip(a.args, kinds) if kind.startswith("list")}
     local = {p.arg for p in a.args}
     parent = {}

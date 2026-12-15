@@ -32,6 +32,21 @@ both.
 | [`shop/`](shop/service.py) | hybrid + accelerator | A FastAPI service on SQLite whose analytics are compiled. |
 | [`artem-paper/`](artem-paper/README.md) | compiled | The two-dimensional experiments of the paper "Guidance as Variance Matching" (arXiv:2611.34801), reproduced in plain Python and compiled to assembly. `./run.sh paper` |
 
+## Whole projects, boosted
+
+[`projects/`](projects/README.md) holds six projects of the kinds people
+build (a Django site, a FastAPI service, a Flask app, a PyTorch training
+script, a NumPy pipeline, a pool of workers) and a runner that tries each on
+every Python on the machine and several versions of each framework:
+
+```
+python3 demos/projects/matrix.py
+```
+
+Each is run on plain Python and with `python -m party.boost`, which compiles
+the project's own modules as they are imported, and every answer is compared.
+[`projects/RESULTS.md`](projects/RESULTS.md) has the last run.
+
 ## Running one by hand
 
 Every demo is a plain Python file, so `python app.py` always works and gives

@@ -15,6 +15,8 @@ dist/*
 
 # demos
 .venv/
+.venvs/
+demos/projects/results.json
 
 # local tooling
 .claude/

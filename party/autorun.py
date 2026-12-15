@@ -23,8 +23,23 @@ def fits(value, kind):
     if kind == "bool":
         return t is bool
     if kind.startswith("list["):
+        # Every item is looked at on every call, so this must not be a Python loop: for a function that makes one
+        # pass over a long list, such a loop would cost what the function itself costs. map, min and max run in C.
+        if t is not list:
+            return False
+        if not value:
+            return True
         inner = kind[5:-1]
-        return t is list and all(fits(item, inner) for item in value)
+        kinds = set(map(type, value))
+        if inner == "int":
+            return kinds == {int} and INT_MIN <= min(value) and max(value) <= INT_MAX
+        if inner == "float":
+            return kinds == {float}
+        if inner == "bool":
+            return kinds == {bool}
+        if inner == "str":
+            return kinds == {str} and all(map(str.isascii, value))
+        return all(fits(item, inner) for item in value)
     return False
 
 

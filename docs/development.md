@@ -28,6 +28,14 @@ python3 tests/run.py
 
 - `tests/accel/run.py` checks the [accelerator](accelerator.md): every
   function compiled and in CPython, exceptions, threads, output order.
+- `tests/auto/run.py` checks the functions Party picks by itself (hybrid
+  binaries, boosted runs): everyday shapes of function, each called compiled
+  and interpreted on many arguments.
+- `tests/boost/run.py` checks [`python -m party.boost`](boost.md): the same
+  output as plain Python, modules compiled, child processes included.
+- `demos/projects/matrix.py` runs six real kinds of project on plain Python
+  and boosted, on every Python on the machine and several versions of each
+  framework. It needs the network the first time.
 
 ## Performance tests
 

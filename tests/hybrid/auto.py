@@ -72,6 +72,12 @@ def sorts_in_place(values: list[int]) -> int:
     return values[0]
 
 
+def first_factor(n):
+    for d in range(2, n):       # falls off the end for a prime: None, which compiled code cannot give,
+        if n % d == 0:          # so this one must stay with CPython
+            return d
+
+
 def chatty(n):
     print("  chatty was called with", n)    # I/O: must stay with CPython
     return n * 2
@@ -93,6 +99,7 @@ print(running_total([3, 1, 4, 1, 5]), scaled([1, 2, 3]), small(6, 7), sorts_in_p
 print(power_sum(30))                                    # the result does not fit in 64 bits
 print(fib(True), count_primes(10.5) if False else count_primes(12), caesar("héllo", 1), running_total([1, 2.5]))
 print(fib(n=10), caesar(text="abc", shift=25), mean_distance([1, 2], [0, 0]))
+print(first_factor(91), first_factor(97), first_factor(97) is None)
 try:
     mean_distance([], [])
 except ZeroDivisionError as e:

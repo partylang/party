@@ -20,25 +20,30 @@ compiler or the library changes.
 | CPython's own language tests, run by a Party binary (`python3 tests/cpython/suite.py`) | 75 of 75 modules, 5,528 tests, same results as python | all |
 | Syntax by usage: statements and expressions in CPython's library that are of kinds Party compiles | 100.00% (3,372,548 of 3,372,548) | 100% |
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
+| Functions Party picks by itself, compiled against interpreted (`python3 tests/auto/run.py`) | 21 of 29 everyday shapes compiled, all with the same results; 8 left to CPython | all compiled, same results |
+| Boost checks passing (`python3 tests/boost/run.py`) | 15 of 15 | all |
+| Real projects boosted, same answers as plain Python (`python3 demos/projects/matrix.py`) | 45 of 48 project, framework and Python combinations (the other 3 could not be installed: NumPy 1.26 has no build for Python 3.13 or later) | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
 Syntax handled is not the whole story. Party still fixes one type per variable
 (an int variable cannot later hold a float) and has no big integers, and most
 real library code needs those.
 
-## Three ways a program runs
+## Four ways a program runs
 
 | Way | What it is | State |
 |---|---|---|
 | Compiled (`party app.py`) | The whole program becomes assembly. No interpreter, no C. | Works for the subset in the README |
 | Hybrid (`party --hybrid app.py`) | A program outside the subset becomes a binary that runs its source on the CPython it links. Functions of the main file that only compute are compiled into it automatically, with the Python version as fallback. Not self-contained. | Works. Django and FastAPI run this way (`demos/django/` and `demos/fastapi/`, `demos/shop/`) |
+| Boosted (`python -m party.boost app.py`) | The program runs on CPython as it is. The computing functions of the project's own modules are compiled as the modules are imported, with the Python version as fallback, in the program and in every process it starts. | Works. Django 4.2 to 6, FastAPI, Flask, PyTorch and NumPy programs on Python 3.10 to 3.15: `demos/projects/` |
 | Accelerator (`party --shared`, `party.accel`) | Functions compiled by Party, called from ordinary CPython code such as a Django view. | Works for functions taking and returning `int`, `bool`, `float`, `str`, and `list`, `dict` and `tuple` of those at any nesting. `accel.load(path, nogil=True)` lets other threads run during a call. Exceptions arrive as Python exceptions |
 
-The three are joined for the main file of a program: `party --hybrid` compiles
+Compiling and running on CPython are joined for the main file of a program: `party --hybrid` compiles
 its computing functions without the program being changed. Measured on a
 script with a prime counter and a recursive Fibonacci: 374 ms under `python`,
-26 ms in the hybrid binary, same output. Still to do: the same for the modules
-a program imports, and for methods.
+26 ms in the hybrid binary, same output. `python -m party.boost` does the same
+for the modules a program imports, without building a binary. Still to do:
+imported modules inside a hybrid binary, and methods.
 
 ## What you can build today
 
@@ -162,7 +167,7 @@ Accelerator limits, measured or known:
 ## Next
 
 2. `**kwargs`, property setters, and containers that hold different functions.
-3. Automatic compilation in hybrid binaries: also for imported modules and for methods.
+3. Automatic compilation: methods; imported modules inside a hybrid binary (a boosted run has them); functions that may return `None`.
 4. Accelerator: class instances across the boundary; containers in the functions that hybrid binaries compile automatically; free what a function built before it raised.
 5. Bytes and binary files.
 6. Floats, remaining: exact comparison of huge ints with floats, `statistics`. Format specs computed at run time (`f"{x:{width}}"`).
@@ -185,6 +190,10 @@ Accelerator limits, measured or known:
 - **2026-12-14** Renamed from PAss to Party: the command is `party`, the package `party`, the repository `partylang/party`.
 - **2026-12-14** New landing README with pictures drawn from the benchmark results (`docs/assets/build.py`), and the reference text moved into a documentation set under `docs/`.
 - **2026-12-14** `osx.sh` builds a signed macOS installer package (`dist/party-0.1.0.pkg`): the `party` command in `/usr/local/bin`, the compiler in `/usr/local/lib/party`. Signed with a Developer ID and notarized by Apple; its package identifier is `org.partylang.party`.
+- **2026-12-15** `python -m party.boost program.py`: runs a program on CPython and compiles the computing functions of the project's own modules as they are imported, in the program and in every Python process it starts (a reloader, workers, a pool). `docs/boost.md`, `tests/boost/run.py` (15 checks).
+- **2026-12-15** `demos/projects/`: six projects (Django, FastAPI, Flask, PyTorch, a NumPy pipeline, a worker pool) and `matrix.py`, which runs each on plain Python and boosted across Python 3.10 to 3.15 and several versions of each framework and compares every answer. Results in `demos/projects/RESULTS.md`.
+- **2026-12-15** The guard in front of an automatically compiled function checks a list argument in C (`map`, `min`, `max`) instead of a Python loop: 10 ms for 400,000 integers, was 30 ms, which was more than a single pass over that list costs in Python.
+- **2026-12-15** Bug fixed: a function that returns a value on some paths and falls off the end on others (a search that finds nothing) was compiled automatically and returned 0 where Python returns `None`. Such functions now stay with CPython (`auto.py`). Found by `tests/auto/run.py`, new: thirty everyday shapes of function, each called compiled and interpreted.
 - **2026-12-14** `demos/`: six runnable demos with `demos/run.sh` (compiled command-line tool, accelerator, Flask, Django, FastAPI, the shop). The Flask demo's computing functions are compiled automatically. `examples/web` and `examples/service` moved there.
 - **2026-12-14** `str.isalpha`, `isdigit`, `isalnum` and `repr()` of strings now agree with CPython for all of Unicode (tables taken from the Python that runs the compiler); found by the word-count demo.
 - **2026-12-14** Benchmarks also measured against Homebrew's Python 3.14.7: geometric mean 7.7x (8.0x against Homebrew's 3.15.2). Table in `docs/performance.md`.

@@ -22,7 +22,7 @@ party = "party.cli:main"
 packages = ["party"]
 
 [tool.setuptools.package-data]
-party = ["lib/*.py"]
+party = ["lib/*.py", "boostsite/*.py"]
 
 [tool.setuptools.dynamic]
 version = {attr = "party.__version__"}

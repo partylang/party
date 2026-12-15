@@ -40,9 +40,13 @@ Because such a binary runs CPython itself, it behaves like `python app.py`.
   version is used when the arguments have exactly the types it was compiled
   for (unannotated parameters: `int`). In every other case, and whenever the
   compiled version raises anything (an integer beyond 64 bits, for example),
-  the Python function runs, so results do not change. Only functions in the
-  main file are looked at, and only those with a loop or recursion are worth
-  the switch; `--no-auto` turns this off. Everything else in the binary runs
+  the Python function runs, so results do not change. A function that
+  returns a value must return one on every path: one that can fall off the
+  end gives `None` in Python, and stays with CPython. Only functions in the
+  main file are looked at ([`python -m party.boost`](boost.md) does the same
+  for the modules a program imports, without building a binary), and only
+  those with a loop or recursion are worth the switch; `--no-auto` turns this
+  off. Everything else in the binary runs
   at the speed of `python app.py`.
 - It is tied to the Python that ran `party`: it uses that interpreter's shared
   library, its standard library and its installed packages (run `party` from a

@@ -142,10 +142,12 @@ Not started: the other 182 modules.
 
 ## Frameworks
 
-| Framework | Compiled | Hybrid | Accelerator |
-|---|---|---|---|
-| Django 6.1 | No. Needs most of the language table above, plus `sqlite3`, `socket`, `re` and other C modules | Runs: models, ORM, templates, routing, test client, `runserver --noreload` | A view calling a compiled prime counter: 221.8 ms in Python, 9.7 ms compiled (23x) |
-| FastAPI 0.168 | No. Its validation layer, pydantic, is a Rust extension built against CPython | Runs: routes, pydantic validation, test client, uvicorn | An endpoint calling the same function: 222.7 ms in Python, 10.2 ms compiled (22x) |
+| Framework | Compiled | Hybrid | Boosted | Accelerator |
+|---|---|---|---|---|
+| Django 6.1 | No. Needs most of the language table above, plus `sqlite3`, `socket`, `re` and other C modules | Runs: models, ORM, templates, routing, test client, `runserver --noreload` | Runs, reloader included. Routes that compute: 65.7 ms to 3.40 ms (19.3x) and 33.6 ms to 1.85 ms (18.1x); a route that does not: 0.5 ms either way | A view calling a compiled prime counter: 221.8 ms in Python, 9.7 ms compiled (23x) |
+| FastAPI 0.168 | No. Its validation layer, pydantic, is a Rust extension built against CPython | Runs: routes, pydantic validation, test client, uvicorn | Runs, with one process or several. A route that computes on lists of floats: 49.0 ms to 5.82 ms (8.4x); a route that does not: 0.45 ms either way | An endpoint calling the same function: 222.7 ms in Python, 10.2 ms compiled (22x) |
+
+The Boosted column is `python3 demos/projects/measure.py`; [Performance](performance.md#frameworks) has the full tables.
 
 Accelerator limits, measured or known:
 
@@ -217,3 +219,4 @@ Accelerator limits, measured or known:
 - **2026-12-14** Generators: `yield`, `yield from` with return values, generator expressions as values, `send` / `throw` / `close`; compiled as resumable functions whose live values sit in the generator object (1.5 ns per value, 16x CPython on a 50M-item loop); abandoned generators run their `finally` blocks and free what they hold.
 - **2026-12-14** `async def`, `await`, `async with`, `async for`: a coroutine is rewritten into a generator before lowering, and `party/lib/asyncio.py` is an event loop on generators with `run`, `sleep`, `gather` and `create_task` that runs tasks in asyncio's order. With this, every kind of statement (28 of 28) and expression (29 of 29) in Python's grammar is compiled, and syntax by usage over CPython's library is 100%. Tests: 69 of 69.
 - **2026-12-14** `demos/playground/`: a local web page that runs any Python program under CPython and as a Party binary side by side (14 examples; 2.4x to 27x on them, same output). `demos/artem-paper/demo.html`: the paper's experiment as an interactive page.
+- **2026-12-15** Frameworks measured boosted against plain Python (`demos/projects/measure.py`): Django 6.1 routes that compute 18x to 19x faster, FastAPI 0.168 8.4x, routes that do not compute unchanged. In the README and in Performance.

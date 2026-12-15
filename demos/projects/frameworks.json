@@ -1,0 +1,140 @@
+[
+ {
+  "name": "Django",
+  "server": "runserver",
+  "python": "3.15.2",
+  "versions": {
+   "django": "6.1.4"
+  },
+  "compiled": {
+   "catalog/pricing.py": [
+    "bulk_price",
+    "count_valid",
+    "luhn_valid",
+    "price_table"
+   ]
+  },
+  "first_start": 1.0175894589629024,
+  "plain": {
+   "paths": {
+    "/": {
+     "median": 0.5225625354796648,
+     "asked": 400,
+     "together": null
+    },
+    "/cards?count=60000": {
+     "median": 65.70506258867681,
+     "asked": 48,
+     "together": 14.705452091815074
+    },
+    "/prices?largest=1500": {
+     "median": 33.62883278168738,
+     "asked": 91,
+     "together": 29.92781045373237
+    }
+   },
+   "memory": 95.578125,
+   "startup": 0.4347639170009643
+  },
+  "boosted": {
+   "paths": {
+    "/": {
+     "median": 0.5015209317207336,
+     "asked": 400,
+     "together": null
+    },
+    "/cards?count=60000": {
+     "median": 3.3968124771490693,
+     "asked": 400,
+     "together": 292.5857551764483
+    },
+    "/prices?largest=1500": {
+     "median": 1.8545620841905475,
+     "asked": 400,
+     "together": 596.6929059807336
+    }
+   },
+   "memory": 100.109375,
+   "startup": 0.5370106671471149
+  },
+  "paths": [
+   {
+    "path": "/",
+    "what": "routing and a JSON reply",
+    "computes": false
+   },
+   {
+    "path": "/cards?count=60000",
+    "what": "checks 60,000 card numbers",
+    "computes": true
+   },
+   {
+    "path": "/prices?largest=1500",
+    "what": "prices 1,500 order sizes",
+    "computes": true
+   }
+  ]
+ },
+ {
+  "name": "FastAPI",
+  "server": "uvicorn, one process",
+  "python": "3.15.2",
+  "versions": {
+   "fastapi": "0.168.1",
+   "uvicorn": "0.57.0"
+  },
+  "compiled": {
+   "scoring.py": [
+    "moving_average",
+    "score",
+    "spread",
+    "walk"
+   ]
+  },
+  "first_start": 1.0220489997882396,
+  "plain": {
+   "paths": {
+    "/": {
+     "median": 0.45191647950559855,
+     "asked": 400,
+     "together": null
+    },
+    "/score?steps=200000&seed=7&window=50": {
+     "median": 48.96681243553758,
+     "asked": 64,
+     "together": 19.97910280969701
+    }
+   },
+   "memory": 117.140625,
+   "startup": 0.3034184998832643
+  },
+  "boosted": {
+   "paths": {
+    "/": {
+     "median": 0.4352501127868891,
+     "asked": 400,
+     "together": null
+    },
+    "/score?steps=200000&seed=7&window=50": {
+     "median": 5.817979457788169,
+     "asked": 400,
+     "together": 204.54490147988452
+    }
+   },
+   "memory": 58.109375,
+   "startup": 0.3448154581710696
+  },
+  "paths": [
+   {
+    "path": "/",
+    "what": "routing and a JSON reply",
+    "computes": false
+   },
+   {
+    "path": "/score?steps=200000&seed=7&window=50",
+    "what": "a 200,000-step walk, averaged and scored",
+    "computes": true
+   }
+  ]
+ }
+]

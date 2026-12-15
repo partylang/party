@@ -113,6 +113,74 @@ connection, medians):
 - Several clients at once do not add up beyond one core, compiled or not: the
   compiled code runs with Python's interpreter lock held.
 
+## Frameworks
+
+```
+python3 demos/projects/measure.py
+```
+
+A Django site and a FastAPI service, each run on plain Python and boosted
+(`python -m party.boost`: the same Python, with Party compiling the
+project's own computing functions as they are imported). Neither project
+mentions Party. The script starts both servers side by side and asks them in
+turns over HTTP on one open connection; times are medians, and every answer
+is checked to be the same. Measured with Python 3.15.2 on Apple silicon.
+
+**Django 6.1.4** (`manage.py runserver`). Party compiled four functions of
+[`catalog/pricing.py`](../demos/projects/django_shop/catalog/pricing.py).
+
+| Route | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| `/` (routing and a JSON reply, no computing) | 0.52 ms | 0.50 ms | 1.0× |
+| `/cards` (checks 60,000 card numbers) | 65.7 ms | 3.40 ms | **19.3×** |
+| `/prices` (prices 1,500 order sizes) | 33.6 ms | 1.85 ms | **18.1×** |
+| `/cards`, 8 clients at once | 14.7 per second | 292.6 per second | **19.9×** |
+| `/prices`, 8 clients at once | 29.9 per second | 596.7 per second | **19.9×** |
+| First answer after starting | 0.43 s | 0.54 s | |
+| The same, the first time (Party compiles) | | 1.02 s | |
+| Memory in use at the end | 96 MB | 100 MB | |
+
+**FastAPI 0.168.1** (uvicorn 0.57.0, one process). Party compiled four
+functions of [`scoring.py`](../demos/projects/fastapi_scores/scoring.py).
+
+| Route | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| `/` (routing and a JSON reply, no computing) | 0.45 ms | 0.44 ms | 1.0× |
+| `/score` (a 200,000-step walk, averaged and scored) | 49.0 ms | 5.82 ms | **8.4×** |
+| `/score`, 8 clients at once | 20.0 per second | 204.5 per second | **10.2×** |
+| First answer after starting | 0.30 s | 0.34 s | |
+| The same, the first time (Party compiles) | | 1.02 s | |
+| Memory in use at the end | 117 MB | 58 MB | |
+
+Reading the tables:
+
+- **A route that computes in plain Python is 18× to 19× faster in Django and
+  8× faster in FastAPI.** These routes were written to spend nearly all their
+  time in such functions.
+- **A route that does not compute is exactly as fast as before.** Routing,
+  the ORM, templates, validation and the database driver are the framework's
+  code and run on CPython either way. A view that reads rows and renders a
+  template gains nothing; the gain of any route is the share of its time
+  spent in functions Party compiled.
+- **FastAPI's route gains less** because its functions pass lists of 200,000
+  floats in and out, and those are checked and copied on every call. Django's
+  pass integers.
+- **Several clients gain by about the same factor**, not more: compiled code
+  holds Python's interpreter lock, so one process still uses one core.
+- **Memory is the same for Django and lower for FastAPI.** The plain FastAPI
+  server grows from 56 MB to about 120 MB while 8 clients each build lists of
+  200,000 Python floats; boosted, those lists live in the compiled code and
+  are freed after each call, and the server stays at 58 MB.
+- **The first start costs about half a second more**, while Party compiles.
+  The compiled modules are kept, and later starts take what plain Python
+  takes, give or take a tenth of a second.
+
+The same two projects on other versions (Django 4.2, 5.2 and 6.1; FastAPI
+0.110 and 0.168; Python 3.12 to 3.15) gave the same answers every time, at
+20× to 28× for Django and 8× to 9× for FastAPI:
+[`demos/projects/RESULTS.md`](../demos/projects/RESULTS.md), which also has
+Flask, PyTorch, NumPy and a worker pool.
+
 ## Compiled functions inside Python programs
 
 | Case | Pure Python | Compiled | Ratio |

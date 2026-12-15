@@ -30,6 +30,20 @@ set the arguments from the file name next to Run, and press Run: Mode picks
 "Python, with Party for its modules" by itself for these entry points, which
 is `python -m party.boost`.
 
+## The speed, measured
+
+```
+python3 demos/projects/measure.py           # Django and FastAPI, plain and boosted, side by side
+```
+
+`measure.py` starts the Django site and the FastAPI service on plain Python
+and boosted, asks both the same things over HTTP in turns, and prints the
+time of each route, the answers per second with 8 clients at once, the time to
+start and the memory in use. The last run is in
+[Performance](../../docs/performance.md#frameworks) and
+[`frameworks.json`](frameworks.json). It uses the virtual environments the
+matrix makes.
+
 ## The matrix
 
 ```

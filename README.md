@@ -112,6 +112,33 @@ python3 bench/run.py        # measure it yourself
 | **Boosted** | `python -m party.boost app.py` | Your program on your Python, unchanged, with the computing functions of its own modules compiled as they are imported. For a Django or FastAPI project, a training script, anything that will never be one binary. |
 | **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
 
+## Frameworks
+
+A Django site and a FastAPI service, run as they are with
+`python -m party.boost` in place of `python`. Neither mentions Party.
+
+| Route | Plain Python 3.15 | Boosted | Faster |
+|---|---:|---:|---:|
+| Django 6.1: checks 60,000 card numbers | 65.7 ms | 3.40 ms | **19.3×** |
+| Django 6.1: prices 1,500 order sizes | 33.6 ms | 1.85 ms | **18.1×** |
+| FastAPI 0.168: scores a 200,000-step walk | 49.0 ms | 5.82 ms | **8.4×** |
+| Either: a route that does not compute | 0.5 ms | 0.5 ms | 1.0× |
+
+- **Same answers**, checked on every request, on Django 4.2 to 6.1, FastAPI
+  0.110 and 0.168, and Python 3.12 to 3.15.
+- **What gets faster is your own plain-Python computing.** Party compiles
+  those functions to assembly; the framework, the ORM and the database
+  driver run on CPython as before, so a route that only fetches and renders
+  gains nothing.
+
+```
+python3 demos/projects/measure.py        # measure it yourself
+```
+
+The full tables, with throughput, start time and memory, are in
+[Performance](docs/performance.md#frameworks); how boosting works is in
+[Boost](docs/boost.md).
+
 ## A real service
 
 <picture>

@@ -22,7 +22,7 @@ compiler or the library changes.
 | Accelerator checks passing (`python3 tests/accel/run.py`) | 452 of 452 | all |
 | Functions Party picks by itself, compiled against interpreted (`python3 tests/auto/run.py`) | 21 of 29 everyday shapes compiled, all with the same results; 8 left to CPython | all compiled, same results |
 | Boost checks passing (`python3 tests/boost/run.py`) | 15 of 15 | all |
-| Functions over NumPy arrays, with Party in front against plain Python (`python tests/arrays/run.py`) | 324 of 324 cases give the same value, of the same type, and leave the arrays the same, on arrays of `float64`, `float32`, `int64`, `int32` and `uint8` | all, on more kinds of array |
+| Functions over NumPy arrays, with Party in front against plain Python (`python tests/arrays/run.py`) | 325 of 325 cases give the same value, of the same type, and leave the arrays the same, on arrays of `float64`, `float32`, `int64`, `int32` and `uint8` | all, on more kinds of array |
 | Real projects boosted, same answers as plain Python (`python3 demos/projects/matrix.py`) | 62 of 68 project, framework and Python combinations (the other 6 could not be installed: NumPy 1.26 has no build for Python 3.13 or later) | all |
 | Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 8.3x; float n-body: 12.0x) | |
 
@@ -158,11 +158,11 @@ on CPython. What it compiles is the Python a program runs around them.
 
 | Framework | What a boosted run compiles | Measured (`python3 demos/projects/ml.py`) |
 |---|---|---|
-| NumPy 2.5 (and 1.26) | Loops over arrays of one or two dimensions: items read and written, in place too, new arrays made and returned. `float64` and `int64`; with NumPy 2 also `float32`, `int32` and `uint8`, computed the way NumPy computes with them | Q-learning over a table and a grid: 436.9 ms to 25.1 ms (17.4x) |
-| transformers 5.27 | Loops over the `float32` arrays a model hands back: sampling, Viterbi, alignment | Decoding around a GPT-2 and a BERT: 262.6 ms to 61.9 ms (4.2x). The models themselves: unchanged |
-| scikit-learn 1.10 | The same, over the arrays it hands back (`float64` probabilities, `int64` labels) | A classifier's report: 213.3 ms to 65.6 ms (3.3x); its functions one by one 5x to 21x |
-| PyTorch 2.15 | Loops over what `.numpy()` gives (scores, token ids, labels), and plain-Python data preparation | Token error rate: 1.69 s to 351 ms (4.8x). Making training data with lists: 280.1 ms to 70.0 ms (4.0x). Training itself: unchanged |
-| MLX 0.32 | Loops that fill the NumPy arrays a model is trained on | Half a million training rows from text: 1.61 s to 261 ms (6.2x). Training itself: unchanged |
+| NumPy 2.5 (and 1.26) | Loops over arrays of one or two dimensions: items read and written, in place too, new arrays made and returned. `float64` and `int64`; with NumPy 2 also `float32`, `int32` and `uint8`, computed the way NumPy computes with them | Q-learning over a table and a grid: 412.5 ms to 24.0 ms (17.2x) |
+| transformers 5.27 | Loops over the `float32` arrays a model hands back: sampling, Viterbi, alignment | Decoding around a GPT-2 and a BERT: 290.7 ms to 62.5 ms (4.7x); its functions one by one 7x to 23x. The models themselves: unchanged |
+| scikit-learn 1.10 | The same, over the arrays it hands back (`float64` probabilities, `int64` labels) | A classifier's report: 227.6 ms to 65.4 ms (3.5x); its functions one by one 5x to 21x |
+| PyTorch 2.15 | Loops over what `.numpy()` gives (scores, token ids, labels), and plain-Python data preparation | Token error rate: 1.61 s to 136 ms (11.9x). Making training data with lists: 273.8 ms to 67.8 ms (4.0x). Training itself: unchanged |
+| MLX 0.32 | Loops that fill the NumPy arrays a model is trained on | Half a million training rows from text: 1.53 s to 263 ms (5.8x). Training itself: unchanged |
 
 Not compiled yet: arrays of `bool`, `float16` and the other integer types;
 `**`, `//` and `%` on `float32`; slices and arithmetic on whole arrays (those
@@ -190,7 +190,7 @@ Accelerator limits, measured or known:
 
 ## Next
 
-1. NumPy arrays: `bool` and the remaining types; `**`, `//` and `%` on `float32`; a `float32` number passed from one function to another; slices. Torch tensors and MLX arrays taken as they are, without `.numpy()`. `sorted()` of floats with nan in the same order as Python.
+1. NumPy arrays: two-dimensional arrays kept as one block, not as a list of rows (half a million rows cost more to hand over than to fill); `bool` and the remaining types; `**`, `//` and `%` on `float32`; a `float32` number passed from one function to another; slices. Torch tensors and MLX arrays taken as they are, without `.numpy()`. `sorted()` of floats with nan in the same order as Python.
 2. `**kwargs`, property setters, and containers that hold different functions.
 3. Automatic compilation: methods; imported modules inside a hybrid binary (a boosted run has them); functions that may return `None`.
 4. Accelerator: class instances across the boundary; containers in the functions that hybrid binaries compile automatically; free what a function built before it raised.
@@ -246,3 +246,4 @@ Accelerator limits, measured or known:
 - **2026-12-15** Functions over NumPy arrays are compiled in boosted runs (`party/arrays.py`): when first called, for the element type (`float64`, `int64`) and the dimensions (one or two) they are called with, with no annotations needed. The compiled code works on copies and writes back when a call ends well; results that Python hands back as NumPy numbers come back as NumPy numbers. 221 of 221 test cases the same as Python. Four machine-learning programs added to `demos/projects/` (scikit-learn, PyTorch, NumPy, MLX): their Python loops 3.4x to 19.4x faster, the frameworks' own work unchanged.
 - **2026-12-15** Two wrong answers fixed, both found by the array tests and both older than them. `max(a, b)` and `min(a, b)` of floats gave another result than Python when one was nan (24 of 50 combinations in `tests/programs/minmax_nan.py`). Sorting floats with a nan among them gives another order than Python's sort; compiled code that Python calls into now refuses such a sort, so that Python does it. A module constant written as `A, B = 0, 1` is now seen as one.
 - **2026-12-15** Arrays of `float32`, `int32` and `uint8` are compiled too (with NumPy 2). `party/arrays.py` works out which kind every number in a function is at every place in it and compiles each operation the way NumPy does it: `float32` arithmetic rounded to single precision after every step (a new instruction in the compiler, `fsingle`, checked against NumPy on 20,018 values), `int32` and `uint8` checked for wrapping. Where it cannot be sure, the function stays with CPython. `demos/projects/hf_decode/`: sampling, Viterbi and alignment over the `float32` output of Hugging Face `transformers` models, 4.2x faster. For arrays of 256 numbers or fewer, the first calls are timed compiled and in Python and the faster is kept.
+- **2026-12-15** The runtime keeps freed blocks of 1 KB to 64 KB in lists by size. Until now every list longer than about 125 items was mapped from the kernel when made and unmapped when dropped, about 2 microseconds each time, paid for every row of a table and every temporary list in a loop. Edit distance over 200 by 190 token ids: 0.85 ms to 0.33 ms; handing a 60 by 400 array to compiled code: 109 to 34 microseconds; the PyTorch scoring program's Python part: 4.8x to 11.9x faster than plain Python. The 13 benchmarks are unchanged (8.1x measured, 8.3x before: within noise). Arrays of any size are now timed against Python when a compiled call takes under 100 microseconds, which catches a function that touches forty numbers of eight thousand.

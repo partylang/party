@@ -139,7 +139,10 @@ numbers that is more than the loop takes in Python, and such a function may
 be called a million times. So when the arrays of a call hold 256 numbers or
 fewer, the first six calls are timed, three compiled and three in Python
 (each call still runs once), and the faster way is kept for arrays of about
-that size. A function with no loop at all is left alone.
+that size. Larger arrays are timed the same way when a compiled call takes
+under 100 microseconds: a function that looks at forty numbers of eight
+thousand is cheaper in Python than the hand-over is. A function with no loop
+at all is left alone.
 
 ## The project, and the processes it starts
 

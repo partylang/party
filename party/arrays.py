@@ -2031,6 +2031,7 @@ INT_MIN, INT_MAX = -2 ** 63, 2 ** 63 - 1
 
 SMALL = 256         # arrays of up to this many numbers in all: is handing them over worth it? Measured.
 TRIALS = 6          # calls that are timed for that, half of them compiled and half in Python
+QUICK = 0.0001      # larger arrays are measured too when a compiled call takes less than this many seconds
 
 
 def dispatcher(plain, about, name, path, shown, folder, trial=True):
@@ -2040,7 +2041,10 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
     function that is called on a handful of numbers that can be more than the loop cost in Python,
     and such a function may be called a million times. So for small arrays the first calls are
     timed, compiled and in Python by turns (each call still runs once, one way or the other), and
-    after that the faster way is used for arrays of about that size. `trial=False` leaves that out."""
+    after that the faster way is used for arrays of about that size. Larger arrays are timed the
+    same way when the compiled call turns out to be quick: a function that looks at forty numbers of
+    eight thousand costs more to hand over than to run, and a quick compiled call means the Python
+    one cannot take long either. `trial=False` leaves all of that out."""
     import functools
     from .autorun import fits
     takes = about.takes(about.functions[name])
@@ -2143,7 +2147,7 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
                 key = tuple(key)
                 fast = table[key] if key in table else build(key)
                 if fast is not None:
-                    if trial and 0 <= size <= SMALL:
+                    if trial and size >= 0:
                         where = (key, size.bit_length())
                         state = trials.get(where)
                         if type(state) is list and state[0] >= TRIALS:     # timed often enough: the faster way from here on
@@ -2152,6 +2156,17 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
                             if state is False:
                                 counts[1] += 1
                                 return plain(*args, **kwargs)
+                            if state is None and size > SMALL:
+                                began = clock()
+                                try:
+                                    result = fast(args)
+                                except Exception:
+                                    counts[1] += 1
+                                    return plain(*args, **kwargs)
+                                took = clock() - began
+                                counts[0] += 1
+                                trials[where] = [1, took, float("inf")] if took < QUICK else True
+                                return result
                             if state is None:
                                 state = trials[where] = [0, float("inf"), float("inf")]
                             turn = state[0]

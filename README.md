@@ -149,12 +149,12 @@ annotations.
 
 | The Python part of | Plain Python 3.15 | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: Q-learning on a grid, 6,000 episodes | 436.9 ms | 25.1 ms | **17.4×** |
-| transformers: sampling, Viterbi and alignment over a model's `float32` output | 262.6 ms | 61.9 ms | **4.2×** |
-| MLX: making half a million training rows from text | 1.61 s | 260.9 ms | **6.2×** |
-| PyTorch: token error rate of 300 utterances | 1.69 s | 351.0 ms | **4.8×** |
-| PyTorch: making 76,800 labelled points | 280.1 ms | 70.0 ms | **4.0×** |
-| scikit-learn: a classifier's report over 100,000 rows | 213.3 ms | 65.6 ms | **3.3×** |
+| NumPy: Q-learning on a grid, 6,000 episodes | 412.5 ms | 24.0 ms | **17.2×** |
+| transformers: sampling, Viterbi and alignment over a model's `float32` output | 290.7 ms | 62.5 ms | **4.7×** |
+| MLX: making half a million training rows from text | 1.53 s | 263.1 ms | **5.8×** |
+| PyTorch: token error rate of 300 utterances | 1.61 s | 135.8 ms | **11.9×** |
+| PyTorch: making 76,800 labelled points | 273.8 ms | 67.8 ms | **4.0×** |
+| scikit-learn: a classifier's report over 100,000 rows | 227.6 ms | 65.4 ms | **3.5×** |
 
 - **The frameworks' own work is unchanged**: fitting, predicting and training
   take the same time. Whole programs, imports included, run 1.1× to 4.4×

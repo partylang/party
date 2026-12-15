@@ -290,7 +290,7 @@ def main():
     try:
         arrays.install(timed, source, os.path.join(HERE, "shapes.py"), "shapes.py", folder)
         for name, make in (("total", lambda: (np.arange(4.0),)), ("dtw", lambda: (np.arange(100.0), np.arange(100.0)[::-1].copy())),
-                           ("scale", lambda: (np.arange(8.0), 1.5))):
+                           ("scale", lambda: (np.arange(8.0), 1.5)), ("steps", lambda: (np.arange(8000.0), 0, 40, 1))):
             fn = getattr(timed, name)
             answers = []
             for _ in range(12):
@@ -301,10 +301,10 @@ def main():
             kept = list(fn.__party_trials__.values())
             if all(same(a[0], wanted[0]) and a[1] == wanted[1] for a in answers) and len(kept) == 1 and type(kept[0]) is bool:
                 passed += 1
-                print(f"ok   {name}, 12 calls on few numbers: timed both ways, kept {'the compiled code' if kept[0] else 'Python'}")
+                print(f"ok   {name}, 12 calls, timed both ways, kept {'the compiled code' if kept[0] else 'Python'}")
             else:
                 failed += 1
-                print(f"FAIL {name}, 12 calls on few numbers: {kept}")
+                print(f"FAIL {name}, 12 calls: {kept}")
     finally:
         sys.stderr = keep
     print(f"{passed} of {passed + failed} cases the same as Python")

@@ -90,7 +90,8 @@ C_REPR = 32
 C_EQ = 40
 
 CHUNK = 1048576     # small objects are carved out of chunks this big
-SMALL = 1024        # larger blocks get their own pages
+SMALL = 1024        # blocks up to this size are kept, when freed, in a list for each size
+MEDIUM = 65536      # ... and up to this size in a list for each multiple of SMALL; larger blocks get their own pages
 PAGE = 16384
 OUT_SIZE = 65536
 BIG = 4611686018427387904
@@ -128,26 +129,47 @@ def map_pages(size):
 
 def alloc(size):
     """A block of at least `size` bytes, 16-byte aligned. Its total size is
-    stored in the 16 bytes in front of it."""
+    stored in the 16 bytes in front of it.
+
+    Three kinds of block. Up to SMALL bytes: carved out of a chunk, and when
+    freed kept in a list of blocks of that very size. Up to MEDIUM bytes: the
+    same, in sizes that are multiples of SMALL, so that a list of a few hundred
+    items made and dropped in a loop costs two pointer moves and not two calls
+    into the kernel. Above that: pages of its own, given back when freed. A
+    block above SMALL is all zeros when handed out, as fresh pages are."""
     global heap_cur, heap_end, heap_bins, live
     live += 1
     total = size + 31
     total -= total % 16
-    if total > SMALL:
+    if heap_bins == 0:
+        heap_bins = map_pages(CHUNK)
+        heap_cur = heap_bins + 1024
+        heap_end = heap_bins + CHUNK
+    if total > MEDIUM:
         total += PAGE - 1
         total -= total % PAGE
         block = map_pages(total)
         __store64(block, total)
         return block + 16
-    if heap_bins == 0:
-        heap_bins = map_pages(CHUNK)
-        heap_cur = heap_bins + 1024
-        heap_end = heap_bins + CHUNK
-    slot = heap_bins + total // 2
-    block = __load64(slot)
-    if block != 0:
-        __store64(slot, __load64(block + 16))
-        return block + 16
+    if total > SMALL:
+        total += SMALL - 1
+        total -= total % SMALL
+        slot = heap_bins + 504 + total // 128       # after the lists of the small sizes: one for every multiple of SMALL
+        block = __load64(slot)
+        if block != 0:
+            __store64(slot, __load64(block + 16))
+            at = block + 16
+            end = block + total
+            while at < end:
+                __store64(at, 0)
+                at += 8
+            return block + 16
+    else:
+        slot = heap_bins + total // 2
+        block = __load64(slot)
+        if block != 0:
+            __store64(slot, __load64(block + 16))
+            return block + 16
     if heap_cur + total > heap_end:
         heap_cur = map_pages(CHUNK)
         heap_end = heap_cur + CHUNK
@@ -162,8 +184,12 @@ def free(p):
     live -= 1
     block = p - 16
     total = __load64(block)
-    if total > SMALL:
+    if total > MEDIUM:
         __syscall(73, block, total)                # munmap
+    elif total > SMALL:
+        slot = heap_bins + 504 + total // 128
+        __store64(p, __load64(slot))
+        __store64(slot, block)
     else:
         slot = heap_bins + total // 2
         __store64(p, __load64(slot))

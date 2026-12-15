@@ -1,12 +1,12 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-banner-dark.svg">
-    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 29 times faster than CPython on its best benchmark, 8.3 times on average." width="100%">
+    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 28 times faster than CPython on its best benchmark, 8.6 times on average." width="100%">
   </picture>
 </div>
 
 <p align="center">
-  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.3%C3%97%20CPython-7000a3?style=for-the-badge" alt="8.3 times the speed of CPython"></a>
+  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.6%C3%97%20CPython-7000a3?style=for-the-badge" alt="8.6 times the speed of CPython"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-69%20of%2069-2ea44f?style=for-the-badge" alt="69 of 69 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
@@ -80,22 +80,22 @@ $ ./fib
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
-  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 2.1 to 28.8 times faster than CPython 3.15.2" width="100%">
+  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 1.9 to 28.3 times faster than CPython 3.15.2" width="100%">
 </picture>
 
 | Benchmark | What it stresses | CPython 3.15.2 | Party | Speedup |
 |---|---|---:|---:|---:|
-| `collatz` | Integer arithmetic in a tight loop | 2.385 s | 0.083 s | **28.8×** |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.691 s | 0.027 s | **25.7×** |
-| `fib` | Recursive calls | 0.859 s | 0.050 s | **17.3×** |
-| `matrix` | Nested lists: matrix multiplication | 0.497 s | 0.031 s | **16.0×** |
-| `nbody` | Float arithmetic: planets moving under gravity | 0.745 s | 0.062 s | **12.0×** |
-| `queens` | Backtracking search: recursion with lists | 1.976 s | 0.197 s | **10.0×** |
+| `collatz` | Integer arithmetic in a tight loop | 2.276 s | 0.080 s | **28.3×** |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.674 s | 0.027 s | **24.8×** |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.706 s | 0.035 s | **20.2×** |
+| `matrix` | Nested lists: matrix multiplication | 0.478 s | 0.027 s | **17.7×** |
+| `fib` | Recursive calls | 0.822 s | 0.048 s | **17.3×** |
+| `queens` | Backtracking search: recursion with lists | 2.042 s | 0.218 s | **9.4×** |
 
-- **8.3× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
+- **8.6× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
 - **Same output, byte for byte**, checked on every run.
 - **1.5 MB of memory** where CPython needs about 14 MB, for the programs that do not hold much data.
-- **Where it gains least:** sorting, dicts and strings (2.1× to 2.6×). Their time goes into Party's runtime library, which is still simple.
+- **Where it gains least:** sorting, dicts and strings (1.9× to 2.6×). Their time goes into Party's runtime library, which is still simple.
 
 ```
 python3 bench/run.py        # measure it yourself
@@ -149,15 +149,15 @@ annotations.
 
 | The Python part of | Plain Python 3.15 | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: Q-learning on a grid, 6,000 episodes | 427.1 ms | 26.4 ms | **16.2×** |
-| transformers: sampling, Viterbi and alignment over a model's `float32` output | 281.4 ms | 69.3 ms | **4.1×** |
-| MLX: making half a million training rows from text | 1.62 s | 199.8 ms | **8.1×** |
-| PyTorch: token error rate of 300 utterances | 1.69 s | 137.7 ms | **12.3×** |
-| PyTorch: making 76,800 labelled points | 278.6 ms | 69.9 ms | **4.0×** |
-| scikit-learn: a classifier's report over 100,000 rows | 217.2 ms | 60.5 ms | **3.6×** |
+| NumPy: Q-learning on a grid, 6,000 episodes | 431.3 ms | 26.4 ms | **16.3×** |
+| transformers: sampling, Viterbi and alignment over a model's `float32` output | 269.1 ms | 62.0 ms | **4.3×** |
+| MLX: making half a million training rows from text | 1.62 s | 205.2 ms | **7.9×** |
+| PyTorch: token error rate of 300 utterances | 1.71 s | 139.7 ms | **12.3×** |
+| PyTorch: making 76,800 labelled points | 320.5 ms | 18.8 ms | **17.0×** |
+| scikit-learn: a classifier's report over 100,000 rows | 253.7 ms | 61.9 ms | **4.1×** |
 
 - **The frameworks' own work is unchanged**: fitting, predicting and training
-  take the same time. Whole programs, imports included, run 1.1× to 4.5×
+  take the same time. Whole programs, imports included, run 1.1× to 4.4×
   faster, depending on how much of them was Python loops.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.

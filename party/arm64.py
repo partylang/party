@@ -76,22 +76,70 @@ class FunctionEmitter:
             return "[x28, x10]"
         return self.frame_mem(8 * (len(self.saved) + where[1] + 1))
 
+    # A value lives in an integer register (x11 ...), in a float register (d8 ...: only values
+    # that are floats, see regalloc.py) or in a slot on the stack. src/dst/done give every
+    # instruction its operands in integer registers wherever they live; the float instructions
+    # use fsrc/fdst/fdone, which do the same with float registers, so that a float that lives in
+    # one is computed with where it is.
+
     def src(self, v, scratch):
-        """Register holding v, reloading it from the stack if necessary."""
+        """Integer register holding v, reloading it from the stack or a float register if necessary."""
         where = self.loc[v]
         if isinstance(where, str):
+            if where[0] == "d":
+                self.o(f"fmov {scratch}, {where}")
+                return scratch
             return where
         self.o(f"ldr {scratch}, {self.slot(where)}")
         return scratch
 
     def dst(self, v):
         where = self.loc[v]
-        return where if isinstance(where, str) else "x16"
+        return where if isinstance(where, str) and where[0] != "d" else "x16"
 
     def done(self, v):
         where = self.loc[v]
         if not isinstance(where, str):
             self.o(f"str x16, {self.slot(where)}")
+        elif where[0] == "d":
+            self.o(f"fmov {where}, x16")
+
+    def fsrc(self, v, scratch):
+        """Float register holding v; `scratch` is d0 or d1."""
+        where = self.loc[v]
+        if isinstance(where, str):
+            if where[0] == "d":
+                return where
+            self.o(f"fmov {scratch}, {where}")
+            return scratch
+        self.o(f"ldr {scratch}, {self.slot(where)}")
+        return scratch
+
+    def fdst(self, v):
+        where = self.loc[v]
+        return where if isinstance(where, str) and where[0] == "d" else "d0"
+
+    def fdone(self, v):
+        where = self.loc[v]
+        if not isinstance(where, str):
+            self.o(f"str d0, {self.slot(where)}")
+        elif where[0] != "d":
+            self.o(f"fmov {where}, d0")
+
+    def move(self, to, frm):
+        """One place to another: registers of either kind, or slots."""
+        if to == frm:
+            return
+        if isinstance(to, str):
+            if isinstance(frm, str):
+                self.o(f"{'mov' if to[0] == frm[0] == 'x' else 'fmov'} {to}, {frm}")
+            else:
+                self.o(f"ldr {to}, {self.slot(frm)}")
+        elif isinstance(frm, str):
+            self.o(f"str {frm}, {self.slot(to)}")
+        else:
+            self.o(f"ldr x16, {self.slot(frm)}")
+            self.o(f"str x16, {self.slot(to)}")
 
     def to_arg(self, v, reg):
         if isinstance(v, Imm):
@@ -101,18 +149,12 @@ class FunctionEmitter:
                 self.o(f"adrp {reg}, {v.value}@PAGE")
                 self.o(f"add {reg}, {reg}, {v.value}@PAGEOFF")
             return
-        where = self.loc[v]
-        if isinstance(where, str):
-            self.o(f"mov {reg}, {where}")
-        else:
-            self.o(f"ldr {reg}, {self.slot(where)}")
+        self.move(reg, self.loc[v])
 
     def from_result(self, v, reg):
         where = self.loc.get(v)
-        if isinstance(where, str):
-            self.o(f"mov {where}, {reg}")
-        elif where is not None:
-            self.o(f"str {reg}, {self.slot(where)}")
+        if where is not None:
+            self.move(where, reg)
 
     def run(self):
         fn = self.fn
@@ -199,13 +241,7 @@ class FunctionEmitter:
             o(f"add {d}, {d}, {e}@PAGEOFF")
             self.done(ins.dst)
         elif op == "mov":
-            to, frm = self.loc[ins.dst], self.loc[s[0]]
-            if to == frm:
-                pass
-            elif isinstance(to, str):
-                self.to_arg(s[0], to)
-            else:
-                o(f"str {self.src(s[0], 'x16')}, {self.slot(to)}")
+            self.move(self.loc[ins.dst], self.loc[s[0]])
         elif op in ("add", "sub"):
             a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
             o(f"{op}s {d}, {a}, {b}")
@@ -319,30 +355,24 @@ class FunctionEmitter:
             if ins.dst is not None:
                 self.from_result(ins.dst, "x0")
         elif op in ("fadd", "fsub", "fmul", "fdiv"):
-            a, b, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
-            o(f"fmov d0, {a}")
-            o(f"fmov d1, {b}")
-            o(f"{op} d0, d0, d1")
-            o(f"fmov {d}, d0")
-            self.done(ins.dst)
-        elif op in ("fsqrt", "frint", "itof", "fsingle"):
-            a, d = self.src(s[0], "x16"), self.dst(ins.dst)
-            if op == "itof":
-                o(f"scvtf d0, {a}")
-            elif op == "fsingle":       # to single precision and back: the processor does the rounding
-                o(f"fmov d0, {a}")
-                o("fcvt s0, d0")
-                o("fcvt d0, s0")
+            a, b, d = self.fsrc(s[0], "d0"), self.fsrc(s[1], "d1"), self.fdst(ins.dst)
+            o(f"{op} {d}, {a}, {b}")
+            self.fdone(ins.dst)
+        elif op == "itof":
+            a, d = self.src(s[0], "x16"), self.fdst(ins.dst)
+            o(f"scvtf {d}, {a}")
+            self.fdone(ins.dst)
+        elif op in ("fsqrt", "frint", "fsingle"):
+            a, d = self.fsrc(s[0], "d0"), self.fdst(ins.dst)
+            if op == "fsingle":         # to single precision and back: the processor does the rounding
+                o(f"fcvt s0, {a}")
+                o(f"fcvt {d}, s0")
             else:
-                o(f"fmov d0, {a}")
-                o(f"{'fsqrt' if op == 'fsqrt' else 'frint' + e} d0, d0")
-            o(f"fmov {d}, d0")
-            self.done(ins.dst)
+                o(f"{'fsqrt' if op == 'fsqrt' else 'frint' + e} {d}, {a}")
+            self.fdone(ins.dst)
         elif op in ("fcset", "fbr"):
-            a, b = self.src(s[0], "x16"), self.src(s[1], "x17")
-            o(f"fmov d0, {a}")
-            o(f"fmov d1, {b}")
-            o("fcmp d0, d1")
+            a, b = self.fsrc(s[0], "d0"), self.fsrc(s[1], "d1")
+            o(f"fcmp {a}, {b}")
             if op == "fbr":
                 o(f"b.{e[0]} {e[1]}")
             else:
@@ -353,12 +383,10 @@ class FunctionEmitter:
             for i, v in enumerate(s[nfloat:]):
                 self.to_arg(v, f"x{i}")
             for i, v in enumerate(s[:nfloat]):
-                o(f"fmov d{i}, {self.src(v, 'x16')}")
+                self.move(f"d{i}", self.loc[v])
             o(f"bl {symbol}")
-            if float_result:
-                o("fmov x0, d0")
             if ins.dst is not None:
-                self.from_result(ins.dst, "x0")
+                self.from_result(ins.dst, "d0" if float_result else "x0")
         elif op == "nonnull":
             self.none_checks.add(e)
             o(f"cbz {self.src(s[0], 'x16')}, Lnone_{e}{self.uid}")
@@ -411,11 +439,18 @@ class FunctionEmitter:
             _, store, prefix = SIZES[e[1]]
             o(f"{store} {sized(v, prefix)}, [{base}, #{e[0]}]")
         elif op == "loadidx":
-            base, index, d = self.src(s[0], "x16"), self.src(s[1], "x17"), self.dst(ins.dst)
-            o(f"ldr {d}, [{base}, {index}, lsl #3]")
-            self.done(ins.dst)
+            base, index = self.src(s[0], "x16"), self.src(s[1], "x17")
+            where = self.loc[ins.dst]
+            if isinstance(where, str) and where[0] == "d":      # a float, loaded where it lives
+                o(f"ldr {where}, [{base}, {index}, lsl #3]")
+            else:
+                d = self.dst(ins.dst)
+                o(f"ldr {d}, [{base}, {index}, lsl #3]")
+                self.done(ins.dst)
         elif op == "storeidx":
-            v, base, index = self.src(s[0], "x9"), self.src(s[1], "x16"), self.src(s[2], "x17")
+            where = self.loc.get(s[0]) if not isinstance(s[0], Imm) else None
+            v = where if isinstance(where, str) and where[0] == "d" else self.src(s[0], "x9")
+            base, index = self.src(s[1], "x16"), self.src(s[2], "x17")
             o(f"str {v}, [{base}, {index}, lsl #3]")
         elif op == "loadg":
             d = self.dst(ins.dst)

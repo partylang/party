@@ -10,9 +10,20 @@ So what is live across a `yield` gets a slot in the generator object instead,
 which x28 points at for the whole body.
 """
 from .ir import CALLS, NO_RETURN, VReg
+from .typesys import FLOAT, resolve
 
 CALLER_SAVED = ["x11", "x12", "x13", "x14", "x15"]
 CALLEE_SAVED = ["x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28"]
+# A value that is a float lives in a float register, so that arithmetic on it needs no moves
+# between the two kinds of register. d0 to d7 are left to the instructions themselves and to
+# calls into C; of d8 to d15 a function that is called must leave the low halves as they were.
+FLOAT_CALLER_SAVED = ["d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23"]
+FLOAT_CALLEE_SAVED = ["d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15"]
+EVERY_SAVED = CALLEE_SAVED + FLOAT_CALLEE_SAVED
+
+
+def is_float(v):
+    return resolve(v.type) is FLOAT
 
 
 class Allocation:
@@ -33,7 +44,7 @@ def allocate(fn):
         for v in fn.params + [r for ins in code for r in [ins.dst] + ins.srcs]:
             if isinstance(v, VReg) and v not in loc:
                 loc[v] = ("slot", len(loc))
-        return Allocation(loc, list(CALLEE_SAVED), len(loc))
+        return Allocation(loc, list(EVERY_SAVED), len(loc))
     n = len(code)
     vregs, bits = [], {}
 
@@ -109,13 +120,15 @@ def allocate(fn):
             else:
                 loc[v] = ("slot", nslots)
                 nslots += 1
-        return Allocation(loc, list(CALLEE_SAVED), nslots, kept)
+        return Allocation(loc, list(EVERY_SAVED), nslots, kept)
 
-    free = {False: list(CALLER_SAVED), True: list(CALLEE_SAVED)}
-    callee = set(CALLEE_SAVED)
+    # pools by (is a float, must survive a call)
+    free = {(False, False): list(CALLER_SAVED), (False, True): list(CALLEE_SAVED),
+            (True, False): list(FLOAT_CALLER_SAVED), (True, True): list(FLOAT_CALLEE_SAVED)}
+    callee = set(EVERY_SAVED)
     loc, active, saved, nslots, kept = {}, [], set(), 0, 0
     if gen:
-        free[True].remove("x28")
+        free[(False, True)].remove("x28")
         saved.add("x28")
     for v in sorted(start, key=lambda v: (start[v], v.id)):
         if across_yield & bits[v]:
@@ -124,14 +137,15 @@ def allocate(fn):
             continue
         for a in [a for a in active if end[a] < start[v]]:
             active.remove(a)
-            free[loc[a] in callee].append(loc[a])
+            free[(loc[a][0] == "d", loc[a] in callee)].append(loc[a])
         needs_callee = bool(crossing & bits[v])
-        if not needs_callee and free[False]:
-            reg = free[False].pop()
-        elif free[True]:
-            reg = free[True].pop(0)
+        floating = is_float(v)
+        if not needs_callee and free[(floating, False)]:
+            reg = free[(floating, False)].pop()
+        elif free[(floating, True)]:
+            reg = free[(floating, True)].pop(0)
         else:
-            candidates = [a for a in active if not needs_callee or loc[a] in callee]
+            candidates = [a for a in active if (loc[a][0] == "d") == floating and (not needs_callee or loc[a] in callee)]
             victim = max(candidates, key=end.get, default=None)
             if victim is None or end[victim] <= end[v]:
                 loc[v] = ("slot", nslots)
@@ -145,4 +159,4 @@ def allocate(fn):
         active.append(v)
         if reg in callee:
             saved.add(reg)
-    return Allocation(loc, sorted(saved, key=lambda r: int(r[1:])), nslots, kept)
+    return Allocation(loc, sorted(saved, key=lambda r: (r[0], int(r[1:]))), nslots, kept)

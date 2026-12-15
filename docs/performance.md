@@ -9,7 +9,7 @@ your own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" alt="Bar chart: Party binaries are 2.1 to 28.8 times faster than CPython on 13 benchmarks" width="100%">
+  <img src="assets/speed-light.svg" alt="Bar chart: Party binaries are 1.9 to 28.3 times faster than CPython on 13 benchmarks" width="100%">
 </picture>
 
 ```
@@ -23,21 +23,21 @@ printed the same. Measured with CPython 3.15.2 on Apple silicon
 
 | Benchmark | What it stresses | CPython | Party | Speedup | CPython memory | Party memory |
 |---|---|---|---|---|---|---|
-| `collatz` | Integer arithmetic in a tight loop | 2.385 s | 0.083 s | **28.8×** | 13.7 MB | 1.5 MB |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.691 s | 0.027 s | **25.7×** | 13.9 MB | 1.6 MB |
-| `fib` | Recursive calls | 0.859 s | 0.050 s | **17.3×** | 13.6 MB | 1.5 MB |
-| `matrix` | Nested lists: matrix multiplication | 0.497 s | 0.031 s | **16.0×** | 18.4 MB | 14.6 MB |
-| `nbody` | Float arithmetic: planets moving under gravity | 0.745 s | 0.062 s | **12.0×** | 14.2 MB | 1.5 MB |
-| `queens` | Backtracking search: recursion with lists | 1.976 s | 0.197 s | **10.0×** | 13.7 MB | 1.5 MB |
-| `exceptions` | Raising and catching exceptions | 0.500 s | 0.051 s | **9.8×** | 13.7 MB | 1.5 MB |
-| `objects` | Creating objects, reading fields, calling methods | 1.049 s | 0.124 s | **8.4×** | 213.4 MB | 115.9 MB |
-| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.625 s | 0.104 s | **6.0×** | 31.9 MB | 9.6 MB |
-| `sieve` | Indexing and updating one large list | 1.132 s | 0.205 s | **5.5×** | 166.2 MB | 154.0 MB |
-| `strings` | Building, splitting, joining and searching strings | 0.215 s | 0.084 s | **2.6×** | 70.1 MB | 116.4 MB |
-| `dicts` | Dicts with string keys and with integer keys | 0.480 s | 0.189 s | **2.5×** | 267.0 MB | 71.3 MB |
-| `sorting` | Sorting numbers, strings and tuples | 0.539 s | 0.259 s | **2.1×** | 114.9 MB | 80.2 MB |
+| `collatz` | Integer arithmetic in a tight loop | 2.276 s | 0.080 s | **28.3×** | 13.7 MB | 1.5 MB |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.674 s | 0.027 s | **24.8×** | 14.0 MB | 1.6 MB |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.706 s | 0.035 s | **20.2×** | 14.2 MB | 1.5 MB |
+| `matrix` | Nested lists: matrix multiplication | 0.478 s | 0.027 s | **17.7×** | 18.4 MB | 5.1 MB |
+| `fib` | Recursive calls | 0.822 s | 0.048 s | **17.3×** | 13.6 MB | 1.4 MB |
+| `queens` | Backtracking search: recursion with lists | 2.042 s | 0.218 s | **9.4×** | 13.7 MB | 1.4 MB |
+| `exceptions` | Raising and catching exceptions | 0.499 s | 0.054 s | **9.2×** | 13.7 MB | 1.5 MB |
+| `objects` | Creating objects, reading fields, calling methods | 1.064 s | 0.122 s | **8.7×** | 213.4 MB | 115.9 MB |
+| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.600 s | 0.100 s | **6.0×** | 33.2 MB | 9.7 MB |
+| `sieve` | Indexing and updating one large list | 1.231 s | 0.209 s | **5.9×** | 166.2 MB | 154.0 MB |
+| `strings` | Building, splitting, joining and searching strings | 0.225 s | 0.087 s | **2.6×** | 70.1 MB | 116.5 MB |
+| `dicts` | Dicts with string keys and with integer keys | 0.456 s | 0.191 s | **2.4×** | 267.0 MB | 71.4 MB |
+| `sorting` | Sorting numbers, strings and tuples | 0.563 s | 0.288 s | **1.9×** | 114.9 MB | 80.3 MB |
 
-Geometric mean over the 13 benchmarks: **8.3×**.
+Geometric mean over the 13 benchmarks: **8.6×**.
 
 ### Against the Python that Homebrew installs
 
@@ -49,20 +49,20 @@ results in `bench/results-python3.14.json`).
 
 | Benchmark | Python 3.15.2 | Party | Speedup | Python 3.14.7 | Party | Speedup |
 |---|---|---|---|---|---|---|
-| `collatz` | 2.385 s | 0.083 s | **28.8×** | 2.083 s | 0.079 s | **26.3×** |
-| `shapes` | 0.691 s | 0.027 s | **25.7×** | 0.603 s | 0.028 s | **21.2×** |
-| `fib` | 0.859 s | 0.050 s | **17.3×** | 0.901 s | 0.050 s | **17.9×** |
-| `matrix` | 0.497 s | 0.031 s | **16.0×** | 0.486 s | 0.031 s | **15.6×** |
-| `nbody` | 0.745 s | 0.062 s | **12.0×** | 0.783 s | 0.064 s | **12.2×** |
-| `queens` | 1.976 s | 0.197 s | **10.0×** | 1.971 s | 0.229 s | **8.6×** |
-| `exceptions` | 0.500 s | 0.051 s | **9.8×** | 0.497 s | 0.051 s | **9.8×** |
-| `objects` | 1.049 s | 0.124 s | **8.4×** | 1.056 s | 0.128 s | **8.3×** |
-| `comprehensions` | 0.625 s | 0.104 s | **6.0×** | 0.518 s | 0.098 s | **5.3×** |
-| `sieve` | 1.132 s | 0.205 s | **5.5×** | 1.142 s | 0.217 s | **5.3×** |
-| `strings` | 0.215 s | 0.084 s | **2.6×** | 0.226 s | 0.088 s | **2.6×** |
-| `dicts` | 0.480 s | 0.189 s | **2.5×** | 0.406 s | 0.185 s | **2.2×** |
-| `sorting` | 0.539 s | 0.259 s | **2.1×** | 0.575 s | 0.289 s | **2.0×** |
-| Geometric mean | | | **8.3×** | | | **7.8×** |
+| `collatz` | 2.276 s | 0.080 s | **28.3×** | 2.142 s | 0.081 s | **26.5×** |
+| `shapes` | 0.674 s | 0.027 s | **24.8×** | 0.592 s | 0.026 s | **22.4×** |
+| `nbody` | 0.706 s | 0.035 s | **20.2×** | 0.744 s | 0.036 s | **20.8×** |
+| `matrix` | 0.478 s | 0.027 s | **17.7×** | 0.481 s | 0.029 s | **16.7×** |
+| `fib` | 0.822 s | 0.048 s | **17.3×** | 0.890 s | 0.049 s | **18.3×** |
+| `queens` | 2.042 s | 0.218 s | **9.4×** | 1.898 s | 0.214 s | **8.8×** |
+| `exceptions` | 0.499 s | 0.054 s | **9.2×** | 0.487 s | 0.056 s | **8.7×** |
+| `objects` | 1.064 s | 0.122 s | **8.7×** | 1.012 s | 0.123 s | **8.2×** |
+| `comprehensions` | 0.600 s | 0.100 s | **6.0×** | 0.553 s | 0.102 s | **5.5×** |
+| `sieve` | 1.231 s | 0.209 s | **5.9×** | 1.181 s | 0.212 s | **5.6×** |
+| `strings` | 0.225 s | 0.087 s | **2.6×** | 0.218 s | 0.088 s | **2.5×** |
+| `dicts` | 0.456 s | 0.191 s | **2.4×** | 0.449 s | 0.192 s | **2.3×** |
+| `sorting` | 0.563 s | 0.288 s | **1.9×** | 0.581 s | 0.285 s | **2.0×** |
+| Geometric mean | | | **8.6×** | | | **8.3×** |
 
 The two interpreters are within a few percent of each other, and so are the
 speedups.
@@ -70,8 +70,8 @@ speedups.
 Reading the table:
 
 - **Loops, calls, objects and floats are where Party is strongest**: 8× to
-  29×.
-- **Sorting, dicts and strings gain least** (2.1× to 2.6×). Their time goes
+  28×.
+- **Sorting, dicts and strings gain least** (1.9× to 2.6×). Their time goes
   into Party's runtime library, which is still simple; CPython's versions of
   the same things are tuned C.
 - **Memory is far lower for small programs** (1.5 MB against about 14 MB)
@@ -198,59 +198,59 @@ the same, which the script checks.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| transformers: the models | 94.3 ms | 92.2 ms | 1.0× |
-| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 281.4 ms | 69.3 ms | **4.1×** |
-| The whole run, imports included | 2.10 s | 1.94 s | 1.1× |
+| transformers: the models | 91.5 ms | 88.9 ms | 1.0× |
+| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 269.1 ms | 62.0 ms | **4.3×** |
+| The whole run, imports included | 2.01 s | 1.84 s | 1.1× |
 
 **scikit-learn 1.10.0: a classifier and its report** ([`sklearn_report/`](../demos/projects/sklearn_report/)). scikit-learn makes 200,000 rows, fits a logistic regression on half and predicts the rest. [`metrics.py`](../demos/projects/sklearn_report/metrics.py) then computes the confusion matrix, top-k accuracy, calibration error, log loss and average precision as loops over the arrays scikit-learn handed back.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| scikit-learn: data, training, predicting | 199.0 ms | 194.5 ms | 1.0× |
-| The report: Python loops, and NumPy's sorting | 217.2 ms | 60.5 ms | **3.6×** |
-| The whole run, imports included | 998.7 ms | 875.8 ms | 1.1× |
+| scikit-learn: data, training, predicting | 208.6 ms | 201.3 ms | 1.0× |
+| The report: Python loops, and NumPy's sorting | 253.7 ms | 61.9 ms | **4.1×** |
+| The whole run, imports included | 1.06 s | 879.9 ms | 1.2× |
 
 **PyTorch 2.15.0: scoring a sequence model** ([`torch_wer/`](../demos/projects/torch_wer/)). PyTorch predicts a token for each of 600 frames of 300 utterances. [`scoring.py`](../demos/projects/torch_wer/scoring.py) merges the repeats, drops the blanks and counts the edit distance to what was said: the token error rate that speech models are judged by, as loops over `int64` arrays.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| PyTorch: the model's predictions | 54.1 ms | 54.8 ms | 1.0× |
-| Scoring: Python loops over the token ids | 1.69 s | 137.7 ms | **12.3×** |
-| The whole run, imports included | 2.29 s | 762.9 ms | 3.0× |
+| PyTorch: the model's predictions | 54.6 ms | 55.0 ms | 1.0× |
+| Scoring: Python loops over the token ids | 1.71 s | 139.7 ms | **12.3×** |
+| The whole run, imports included | 2.32 s | 787.0 ms | 2.9× |
 
 **NumPy 2.5.5: Q-learning** ([`numpy_qlearning/`](../demos/projects/numpy_qlearning/)). NumPy holds the grid, the table of values and the random numbers. [`learn.py`](../demos/projects/numpy_qlearning/learn.py) is the textbook algorithm, 6,000 episodes of it, reading and updating the table item by item.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: the grid, the table, the random numbers | 12.2 ms | 10.8 ms | 1.1× |
-| Learning: Python loops over the arrays | 427.1 ms | 26.4 ms | **16.2×** |
-| The whole run, imports included | 488.6 ms | 107.5 ms | 4.5× |
+| NumPy: the grid, the table, the random numbers | 12.9 ms | 11.1 ms | 1.2× |
+| Learning: Python loops over the arrays | 431.3 ms | 26.4 ms | **16.3×** |
+| The whole run, imports included | 489.7 ms | 110.5 ms | 4.4× |
 
 **MLX 0.32.5: a character model** ([`mlx_chars/`](../demos/projects/mlx_chars/)). [`data.py`](../demos/projects/mlx_chars/data.py) turns 1.5 million characters into ids, cuts them into half a million training rows and shuffles them, with loops that fill NumPy arrays. MLX trains a small network on the rows for 300 steps.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops fill the training rows | 1.62 s | 199.8 ms | **8.1×** |
-| MLX: training | 190.6 ms | 191.8 ms | 1.0× |
-| The whole run, imports included | 1.94 s | 549.5 ms | 3.5× |
+| Data: Python loops fill the training rows | 1.62 s | 205.2 ms | **7.9×** |
+| MLX: training | 189.9 ms | 193.8 ms | 1.0× |
+| The whole run, imports included | 1.95 s | 549.4 ms | 3.5× |
 
 **PyTorch 2.15.0: training on made data** ([`torch_train/`](../demos/projects/torch_train/)). [`features.py`](../demos/projects/torch_train/features.py) makes 76,800 labelled points in plain Python, with lists, and PyTorch trains on them for 30 epochs.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops make the labels | 278.6 ms | 69.9 ms | **4.0×** |
-| PyTorch: training | 812.5 ms | 828.0 ms | 1.0× |
-| The whole run, imports included | 1.75 s | 1.55 s | 1.1× |
+| Data: Python loops make the labels | 320.5 ms | 18.8 ms | **17.0×** |
+| PyTorch: training | 924.6 ms | 953.3 ms | 1.0× |
+| The whole run, imports included | 1.94 s | 1.71 s | 1.1× |
 
 Reading the tables:
 
-- **The stages that are Python loops are 3.6× to 16.2× faster.** Party compiles the
+- **The stages that are Python loops are 4.1× to 17.0× faster.** Party compiles the
   functions in them to assembly, for the arrays they are called with.
 - **The frameworks' own stages do not change.** Fitting, predicting and
   training already run in the frameworks' compiled code, on CPython either
   way. Party does not make PyTorch, scikit-learn, NumPy or MLX themselves
   faster.
-- **The whole run gains 1.1× to 4.5×**, depending on how much of it was Python
+- **The whole run gains 1.1× to 4.4×**, depending on how much of it was Python
   loops, with starting Python and importing the framework included. The
   PyTorch training script gains least, training being nearly all of it, and
   so does the transformers program, where importing the library takes 1.6 of
@@ -258,7 +258,7 @@ Reading the tables:
 - **The scikit-learn report gains less than its functions do.** Those are 5×
   to 21× faster one by one; the stage also sorts the scores with NumPy four
   times and formats the output, which is the same either way.
-- **The first boosted run is slower** (1.7 to 4.9 s here): Party compiles each
+- **The first boosted run is slower** (1.6 to 4.4 s here): Party compiles each
   function the first time it is called, a few tenths of a second each, and
   keeps the result on disk.
 - **Arrays of `float64`, `float32`, `int64`, `int32` and `uint8` are compiled.**

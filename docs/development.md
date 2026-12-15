@@ -38,6 +38,9 @@ python3 tests/run.py
   kind. The value, its type, what was left in the arrays and which of the two
   answered must all be as expected. It needs a Python that has NumPy
   (`demos/projects/.venvs/` has several once the matrix has run).
+- `tests/fast/run.py` checks `party --fast`: each program there is built with and without it,
+  must print what Python prints (they round what they print) and must hold exactly the
+  calls to `cblas_dgemm` that its docstrings announce.
 - `tests/methods/run.py` checks [methods](boost.md#methods): each called on two equal objects,
   one of the class as it is and one with Party in front of its methods. The
   result, its type and every attribute of the object afterwards must be the
@@ -101,6 +104,7 @@ the plan are kept in [conversion.md](conversion.md).
 | `party/boost.py`, `boostsite/` | The same for the modules a program on CPython imports |
 | `party/arrays.py` | Functions over NumPy arrays: rewritten for the arrays they are called with, and compiled then |
 | `party/methods.py` | Methods: rewritten into functions of what they use of the object, and compiled when first called |
+| `party/kernels.py` | Loops: matrix products handed to Accelerate (`--fast`), and simple loops whose indexes are proven in range once |
 | `party/accel.py` | Loading compiled functions into a Python program |
 | `party/cli.py` | The `party` command |
 | `osx.sh` | Builds, signs and notarizes the macOS installer package |

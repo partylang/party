@@ -65,6 +65,7 @@ def cases():
         ("Odd", (), [("new_attribute", (3,), PY), ("new_list", (3,), PY), ("uses_dict", (3,), PY), ("hands_self", (2,), PY),
                      ("gives_list", (2,), PY), ("fills_empty", (3,), PY), ("grows", (4,), C), ("breaks", (9,), PY), ("overflows", (5,), PY)]),
         ("Sub", (), [("add_up", (5,), PY)]),
+        ("Wide", (300,), [("mix", (2.0, 3), C), ("mix", (0.5, -1), C)]),
         ("Table", (), [("through_a_name", (5,), C), ("through_a_loop", (), C), ("longer_rows", (4,), "any"), ("reads_only", (), "any"),
                        ("more_rows", (2,), "any"), ("through_a_loop", (), "any"), ("reads_only", (), "any")]),
     ]

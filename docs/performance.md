@@ -9,7 +9,7 @@ your own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" alt="Bar chart: Party binaries are 1.9 to 28.3 times faster than CPython on 13 benchmarks" width="100%">
+  <img src="assets/speed-light.svg" alt="Bar chart: Party binaries are 1.9 to 33.0 times faster than CPython on 13 benchmarks" width="100%">
 </picture>
 
 ```
@@ -23,21 +23,21 @@ printed the same. Measured with CPython 3.15.2 on Apple silicon
 
 | Benchmark | What it stresses | CPython | Party | Speedup | CPython memory | Party memory |
 |---|---|---|---|---|---|---|
-| `collatz` | Integer arithmetic in a tight loop | 2.276 s | 0.080 s | **28.3×** | 13.7 MB | 1.5 MB |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.674 s | 0.027 s | **24.8×** | 14.0 MB | 1.6 MB |
-| `nbody` | Float arithmetic: planets moving under gravity | 0.706 s | 0.035 s | **20.2×** | 14.2 MB | 1.5 MB |
-| `matrix` | Nested lists: matrix multiplication | 0.478 s | 0.027 s | **17.7×** | 18.4 MB | 5.1 MB |
-| `fib` | Recursive calls | 0.822 s | 0.048 s | **17.3×** | 13.6 MB | 1.4 MB |
-| `queens` | Backtracking search: recursion with lists | 2.042 s | 0.218 s | **9.4×** | 13.7 MB | 1.4 MB |
-| `exceptions` | Raising and catching exceptions | 0.499 s | 0.054 s | **9.2×** | 13.7 MB | 1.5 MB |
-| `objects` | Creating objects, reading fields, calling methods | 1.064 s | 0.122 s | **8.7×** | 213.4 MB | 115.9 MB |
-| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.600 s | 0.100 s | **6.0×** | 33.2 MB | 9.7 MB |
-| `sieve` | Indexing and updating one large list | 1.231 s | 0.209 s | **5.9×** | 166.2 MB | 154.0 MB |
-| `strings` | Building, splitting, joining and searching strings | 0.225 s | 0.087 s | **2.6×** | 70.1 MB | 116.5 MB |
-| `dicts` | Dicts with string keys and with integer keys | 0.456 s | 0.191 s | **2.4×** | 267.0 MB | 71.4 MB |
-| `sorting` | Sorting numbers, strings and tuples | 0.563 s | 0.288 s | **1.9×** | 114.9 MB | 80.3 MB |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.665 s | 0.020 s | **33.0×** | 14.3 MB | 1.5 MB |
+| `collatz` | Integer arithmetic in a tight loop | 2.151 s | 0.075 s | **28.5×** | 13.6 MB | 1.5 MB |
+| `matrix` | Nested lists: matrix multiplication | 0.447 s | 0.016 s | **28.4×** | 18.3 MB | 5.1 MB |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.622 s | 0.026 s | **24.0×** | 13.9 MB | 1.5 MB |
+| `fib` | Recursive calls | 0.772 s | 0.045 s | **17.0×** | 13.6 MB | 1.5 MB |
+| `queens` | Backtracking search: recursion with lists | 1.917 s | 0.184 s | **10.4×** | 13.7 MB | 1.5 MB |
+| `exceptions` | Raising and catching exceptions | 0.455 s | 0.054 s | **8.5×** | 13.6 MB | 1.5 MB |
+| `objects` | Creating objects, reading fields, calling methods | 0.961 s | 0.118 s | **8.2×** | 213.4 MB | 115.9 MB |
+| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.555 s | 0.095 s | **5.8×** | 31.9 MB | 9.7 MB |
+| `sieve` | Indexing and updating one large list | 1.102 s | 0.191 s | **5.8×** | 166.2 MB | 154.0 MB |
+| `strings` | Building, splitting, joining and searching strings | 0.207 s | 0.081 s | **2.5×** | 70.1 MB | 116.5 MB |
+| `dicts` | Dicts with string keys and with integer keys | 0.433 s | 0.170 s | **2.5×** | 267.0 MB | 71.4 MB |
+| `sorting` | Sorting numbers, strings and tuples | 0.500 s | 0.257 s | **1.9×** | 115.0 MB | 80.3 MB |
 
-Geometric mean over the 13 benchmarks: **8.6×**.
+Geometric mean over the 13 benchmarks: **9.2×**.
 
 ### Against the Python that Homebrew installs
 
@@ -49,20 +49,20 @@ results in `bench/results-python3.14.json`).
 
 | Benchmark | Python 3.15.2 | Party | Speedup | Python 3.14.7 | Party | Speedup |
 |---|---|---|---|---|---|---|
-| `collatz` | 2.276 s | 0.080 s | **28.3×** | 2.142 s | 0.081 s | **26.5×** |
-| `shapes` | 0.674 s | 0.027 s | **24.8×** | 0.592 s | 0.026 s | **22.4×** |
-| `nbody` | 0.706 s | 0.035 s | **20.2×** | 0.744 s | 0.036 s | **20.8×** |
-| `matrix` | 0.478 s | 0.027 s | **17.7×** | 0.481 s | 0.029 s | **16.7×** |
-| `fib` | 0.822 s | 0.048 s | **17.3×** | 0.890 s | 0.049 s | **18.3×** |
-| `queens` | 2.042 s | 0.218 s | **9.4×** | 1.898 s | 0.214 s | **8.8×** |
-| `exceptions` | 0.499 s | 0.054 s | **9.2×** | 0.487 s | 0.056 s | **8.7×** |
-| `objects` | 1.064 s | 0.122 s | **8.7×** | 1.012 s | 0.123 s | **8.2×** |
-| `comprehensions` | 0.600 s | 0.100 s | **6.0×** | 0.553 s | 0.102 s | **5.5×** |
-| `sieve` | 1.231 s | 0.209 s | **5.9×** | 1.181 s | 0.212 s | **5.6×** |
-| `strings` | 0.225 s | 0.087 s | **2.6×** | 0.218 s | 0.088 s | **2.5×** |
-| `dicts` | 0.456 s | 0.191 s | **2.4×** | 0.449 s | 0.192 s | **2.3×** |
-| `sorting` | 0.563 s | 0.288 s | **1.9×** | 0.581 s | 0.285 s | **2.0×** |
-| Geometric mean | | | **8.6×** | | | **8.3×** |
+| `nbody` | 0.665 s | 0.020 s | **33.0×** | 0.695 s | 0.020 s | **34.7×** |
+| `collatz` | 2.151 s | 0.075 s | **28.5×** | 2.004 s | 0.074 s | **27.1×** |
+| `matrix` | 0.447 s | 0.016 s | **28.4×** | 0.433 s | 0.016 s | **27.8×** |
+| `shapes` | 0.622 s | 0.026 s | **24.0×** | 0.544 s | 0.026 s | **21.0×** |
+| `fib` | 0.772 s | 0.045 s | **17.0×** | 0.803 s | 0.046 s | **17.5×** |
+| `queens` | 1.917 s | 0.184 s | **10.4×** | 1.728 s | 0.185 s | **9.3×** |
+| `exceptions` | 0.455 s | 0.054 s | **8.5×** | 0.452 s | 0.053 s | **8.6×** |
+| `objects` | 0.961 s | 0.118 s | **8.2×** | 0.942 s | 0.118 s | **8.0×** |
+| `comprehensions` | 0.555 s | 0.095 s | **5.8×** | 0.512 s | 0.096 s | **5.3×** |
+| `sieve` | 1.102 s | 0.191 s | **5.8×** | 1.057 s | 0.191 s | **5.5×** |
+| `strings` | 0.207 s | 0.081 s | **2.5×** | 0.203 s | 0.081 s | **2.5×** |
+| `dicts` | 0.433 s | 0.170 s | **2.5×** | 0.399 s | 0.172 s | **2.3×** |
+| `sorting` | 0.500 s | 0.257 s | **1.9×** | 0.504 s | 0.258 s | **1.9×** |
+| Geometric mean | | | **9.2×** | | | **8.8×** |
 
 The two interpreters are within a few percent of each other, and so are the
 speedups.
@@ -70,8 +70,8 @@ speedups.
 Reading the table:
 
 - **Loops, calls, objects and floats are where Party is strongest**: 8× to
-  28×.
-- **Sorting, dicts and strings gain least** (1.9× to 2.6×). Their time goes
+  33×.
+- **Sorting, dicts and strings gain least** (1.9× to 2.5×). Their time goes
   into Party's runtime library, which is still simple; CPython's versions of
   the same things are tuned C.
 - **Memory is far lower for small programs** (1.5 MB against about 14 MB)
@@ -280,6 +280,48 @@ What an array may be used for in a compiled function, and how the results
 are kept the same as Python's, is in [Boost](boost.md#numpy-arrays). The same
 programs on other versions of Python and of the frameworks are in
 [`demos/projects/RESULTS.md`](../demos/projects/RESULTS.md).
+
+## A transformer in plain Python
+
+Two blocks, self-attention, hand-written gradients and Adam, in
+[one file of plain Python](../demos/transformer/gpt.py) that imports nothing but `math`,
+`sys` and `time`. It is trained from random weights, then it writes.
+
+**On the sentences in the file** (15,888 weights, 240 steps):
+
+| | Training | Writing |
+|---|---:|---:|
+| Plain Python 3.15.2 | 50.6 s | 3.53 s |
+| Party | 691 ms | 62 ms |
+| Party `--fast` | 171 ms | 17 ms |
+| PyTorch 2.15.0 | 351 ms | 95 ms |
+
+**On Tiny Shakespeare from Hugging Face** (30,400 weights, 600 steps; the last tenth of the text is kept aside to test on):
+
+| | Training | Writing |
+|---|---:|---:|
+| Plain Python 3.15.2 | 402 s | 10.2 s |
+| Party | 5.46 s | 184 ms |
+| Party `--fast` | 987 ms | 38 ms |
+| PyTorch 2.15.0 | 1.12 s | 125 ms |
+
+- **Party** prints what Python prints, byte for byte: the same losses and the same text. It is 73× and 74× faster at training, 57× and 56× at writing.
+- **`party --fast`** hands the matrix products in those loops to Apple's Accelerate. Sums are then taken in another order, so results agree with Python's to rounding, not to the last bit: here every loss printed, to four decimals, is the same. Training is 296× and 407× faster than Python.
+- **PyTorch** runs the same model, as a reference: `party --fast` trains it in 171 ms against 351 ms, and in 987 ms against 1.12 s.
+- **What the speed buys:** Python needs 402 s for those 600 steps. In 395 s Party (as written, no `--fast`) does 44,000. The loss on text it never saw goes from 2.3806 to 1.7807, and what it writes goes from letters to lines:
+
+```
+First the prince,
+But not the bear your to son the made with me to his be the was to be my sun of the last and thee and the been to be the worth one confish'd the day.
+
+BRUTUS:
+What mean, my lord, not hear be his son the do lords
+```
+
+Measured by `demos/transformer/measure.py`: the median of three runs for the small model, one run for
+Shakespeare (plain Python's takes minutes). The times are the program's own, around the training and
+around the writing. PyTorch runs `demos/transformer/torch_gpt.py` on 64-bit floats with its own random
+weights, so its losses are not these; it is there for its times.
 
 ## Compiled functions inside Python programs
 

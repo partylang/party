@@ -1,0 +1,27 @@
+{
+ "python": "3.15.2",
+ "same_output": true,
+ "runs": 1,
+ "training": {
+  "plain": 401.99,
+  "party": 5.458
+ },
+ "writing": {
+  "plain": 10.238,
+  "party": 0.184
+ },
+ "fast": {
+  "training": 0.987,
+  "writing": 0.038,
+  "same_losses": true,
+  "same_text": true
+ },
+ "text_file": "tiny_shakespeare.txt",
+ "output": "a transformer of 30400 weights: 2 blocks, 4 heads, width 32 context 32 vocabulary 65\nstep 0 loss 4.5139\nstep 100 loss 2.5056\nstep 200 loss 2.4439\nstep 300 loss 2.3807\nstep 400 loss 2.4718\nstep 500 loss 2.4318\nstep 599 loss 2.3409\nloss 4.5139 at the start, 2.3511 over the last 20 of 600 steps\nloss 2.3806 on text kept aside\nFirst lath;\nHo wind alond he my wothe are An theare the he the thave walld and he thare thin the theat he wath to athe shen wist wanout hens wous an meno as the sour wone thall hee wery for tre in theas fallle futh tre thinth me the tho there ceno werere sthe ther are and pont be these theard and therine o the thean he thin o to wind arend the sherer ballll the the so isth the tis thee co usth me there \n",
+ "torch": {
+  "version": "PyTorch 2.15.0",
+  "threads": 6,
+  "training": 1.116,
+  "writing": 0.125
+ }
+}

@@ -95,6 +95,7 @@ class Function:
         self.stack_mark = 0         # an entry point: allow this many bytes of stack below it
         self.gen = None             # the body of a generator: how many parameters the generator object holds
         self.params = []
+        self.guards = []            # (a check that a list is not None, the read of its length that follows): see hoist
         self.code = []
         self.nregs = 0
 
@@ -107,6 +108,7 @@ class Function:
         return "\n".join([f"{self.symbol}({params}):"] + [repr(i) for i in self.code])
 
 
+MOST_PARAMS = 64        # of a function: the first eight arrive in registers, the others on the stack (arm64.py)
 CALLS = ("call", "callr", "syscall", "ccall")
 CHECKED = ("add", "sub", "mul", "lsl", "asr", "addi", "subi", "neg", "floordiv", "mod")
 PURE = ("const", "addr", "mov", "loadg", "load", "cset", "cseti", "genself")
@@ -177,6 +179,91 @@ def borrow(code):
         if not drop:
             return code
         code = [ins for i, ins in enumerate(code) if i not in drop]
+
+
+def hoist(fn, code, label, is_list, length, items):
+    """Read a list's length and where its items are once, in front of a loop,
+    not on every turn.
+
+    `xs[i]` reads two words of the list (how long it is, where its items are)
+    before it reads the item. In a loop that cannot change either, they are
+    the same on every turn. Such a loop is one where everything is in QUIET
+    (or raises): nothing in it calls, so nothing in it can append to a list,
+    shorten one, free one or run other code. The loop must be entered from
+    above only, and the list's register must not be assigned in it.
+
+    A variable of the module read in such a loop (`loadg`) is the same on every
+    turn as well, since nothing in the loop assigns one: that read moves in
+    front too, and what was read through it can follow.
+
+    The two reads move in front of the loop, guarded: of a list that is None
+    nothing is read, and its length counts as 0. No index is below 0, so with
+    None every bounds check in the loop fails, and where it fails the list is
+    checked for None before anything else (lower_data.py, element). That makes
+    the check for None in front of such a bounds check needless in the loop,
+    and it goes too: `fn.guards` says which check belongs to which read."""
+    while True:
+        labels = {ins.extra: i for i, ins in enumerate(code) if ins.op == "label"}
+        jumps = [(i, labels[JUMPS[ins.op](ins.extra)]) for i, ins in enumerate(code)
+                 if ins.op in JUMPS and JUMPS[ins.op](ins.extra) in labels]
+        ends = {}
+        for at, target in jumps:
+            if target <= at and code[at].op != "tryenter":
+                ends[target] = max(ends.get(target, 0), at)
+        defs = {}
+        for ins in code:
+            if ins.dst is not None:
+                defs[ins.dst] = defs.get(ins.dst, 0) + 1
+        done = False
+        for top, end in sorted(ends.items(), key=lambda loop: (loop[0], -loop[1])):     # outer loops first
+            body = code[top:end + 1]
+            if top == 0 or code[top - 1].op in ("jmp", "ret") or any(
+                    ins.op not in QUIET and not (ins.op == "call" and ins.extra in NO_RETURN) for ins in body):
+                continue
+            if any((top <= target <= end) and not (top <= at <= end) for at, target in jumps):
+                continue        # entered some other way than from above
+            assigned = {ins.dst for ins in body if ins.dst is not None}
+            if any(ins.op == "store" and is_list(ins.srcs[1]) for ins in body):
+                continue
+            reads = {}
+            for ins in body:
+                if (ins.op == "load" and ins.extra in (length, items) and isinstance(ins.srcs[0], VReg)
+                        and ins.srcs[0] not in assigned and is_list(ins.srcs[0])):
+                    reads.setdefault((ins.srcs[0], ins.extra), []).append(ins)
+            globals_read = [ins for ins in body if ins.op == "loadg" and defs[ins.dst] == 1]
+            if not reads and not globals_read:
+                continue
+            front, renamed = [], {}
+            first = {}
+            for ins in globals_read:
+                if ins.extra not in first:
+                    first[ins.extra] = fn.new(ins.dst.type)
+                    front.append(Ins("loadg", first[ins.extra], extra=ins.extra))
+                renamed[ins.dst] = first[ins.extra]
+                ins.op, ins.dst, ins.srcs, ins.extra = "comment", None, [], "(read in front of the loop)"
+            moved = {id(ins) for (base, field), found in reads.items() if field == length for ins in found}
+            inside = {id(ins) for ins in body}
+            for guard, read in fn.guards:
+                if id(read) in moved and id(guard) in inside and guard.op == "nonnull":
+                    guard.op, guard.srcs, guard.extra = "comment", [], "(read in front of the loop)"
+            for (base, field), found in reads.items():
+                kept, skip = fn.new(found[0].dst.type), label()
+                front += [Ins("const", kept, extra=0), Ins("bri", None, [base], ("eq", 0, skip)),
+                          Ins("load", kept, [base], field), Ins("label", extra=skip)]
+                for ins in found:
+                    if defs[ins.dst] == 1:
+                        renamed[ins.dst] = kept         # its only value: read `kept` wherever it was read
+                        ins.op = "comment"
+                        ins.dst, ins.srcs, ins.extra = None, [], "(read in front of the loop)"
+                    else:
+                        ins.op, ins.srcs, ins.extra = "mov", [kept], None
+            code = [ins for ins in code[:top] + front + code[top:] if ins.extra != "(read in front of the loop)"]
+            for ins in code:
+                ins.srcs = [renamed.get(r, r) for r in ins.srcs]
+            done = True
+            break
+        if not done:
+            return code
 
 
 def optimize(code):

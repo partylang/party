@@ -16,17 +16,17 @@ from .regalloc import allocate
 RUNTIME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rt.py")
 
 
-def lower(source, filename, leak_check=False):
+def lower(source, filename, leak_check=False, fast=False):
     with open(RUNTIME, encoding="utf-8") as f:
         rt_tree = ast.parse(f.read(), RUNTIME)
-    low = Lowerer(source, filename, rt_tree, leak_check)
+    low = Lowerer(source, filename, rt_tree, leak_check, fast=fast)
     low.run()
     return low
 
 
-def compile_source(source, filename, leak_check=False):
+def compile_source(source, filename, leak_check=False, fast=False):
     """Returns the assembly for a Python program."""
-    low = lower(source, filename, leak_check)
+    low = lower(source, filename, leak_check, fast)
     main = [f for f in low.functions if f.exported]
     user = [f for f in low.functions if not f.exported and not f.symbol.startswith("_rt_")]
     runtime = [f for f in low.functions if f.symbol.startswith("_rt_")]
@@ -55,6 +55,10 @@ def main(argv=None):
                          "compiles becomes a binary that runs on the Python inside it")
     ap.add_argument("--no-auto", action="store_true",
                     help="with --hybrid: do not compile any function of a program that runs on CPython")
+    ap.add_argument("--fast", action="store_true",
+                    help="run matrix products that are written as loops over lists of floats on Apple's "
+                         "Accelerate. Their sums are then taken in another order: results agree with "
+                         "Python's to rounding, not to the last bit")
     ap.add_argument("--leak-check", action="store_true",
                     help="make the program fail at exit if it leaked heap memory")
     ap.add_argument("--shared", action="store_true",
@@ -91,12 +95,12 @@ def main(argv=None):
             source = f.read()
     except (OSError, UnicodeDecodeError) as e:
         sys.exit(f"party: {args.source}: {e}")
-    link = []   # extra linker inputs
+    link = ["-framework", "Accelerate"] if args.fast else []   # extra linker inputs
     try:
         if args.ir:
-            text = "\n\n".join(f.dump() for f in lower(source, args.source, args.leak_check).functions) + "\n"
+            text = "\n\n".join(f.dump() for f in lower(source, args.source, args.leak_check, args.fast).functions) + "\n"
         else:
-            text = compile_source(source, args.source, args.leak_check)
+            text = compile_source(source, args.source, args.leak_check, args.fast)
     except SyntaxError as e:
         sys.exit(f"{args.source}:{e.lineno}: SyntaxError: {e.msg}")
     except CompileError as e:

@@ -70,6 +70,9 @@ same(c, p, "count_primes", limit=50)
 for args in ((5,), (-3,), (99,), (5, 6), (5, 0, 3)):
     same(c, p, "clamp", *args)
 same(c, p, "clamp", 50, high=20)
+for args in ((1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 4, 5, 6, 7, 8, 9, 20), (9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 2.25, False)):
+    same(c, p, "weigh", *args)
+same(c, p, "weigh", 1, 1, 1, 1, 1, 1, 1, 1, 1, l=False, k=0.5)
 for a in (True, False):
     for b in (True, False):
         same(c, p, "both", a, b)

@@ -93,11 +93,16 @@ def _checked(result: float, x) -> float:
 
 
 def sqrt(x) -> float:
+    if x >= 0.0:                # the usual case, and nothing that _checked would object to
+        return _libm_sqrt(x)
     return _checked(_libm_sqrt(x), x)
 
 
 def exp(x) -> float:
-    return _checked(_libm_exp(x), x)
+    result = _libm_exp(x)
+    if result - result == 0.0:  # a finite number: neither of the two errors
+        return result
+    return _checked(result, x)
 
 
 def sin(x) -> float:

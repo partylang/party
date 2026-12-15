@@ -1,6 +1,6 @@
 # Demos
 
-Seven programs that show the three ways to use Party, each run with one
+Eight programs that show the three ways to use Party, each run with one
 command, and a playground for trying your own code:
 
 ```
@@ -30,6 +30,7 @@ both.
 | [`django/`](django/app.py) | hybrid | A Django app (views, URL routing, JSON) as one binary. |
 | [`fastapi/`](fastapi/app.py) | hybrid | A FastAPI app (validation, error handling) as one binary. |
 | [`shop/`](shop/service.py) | hybrid + accelerator | A FastAPI service on SQLite whose analytics are compiled. |
+| [`transformer/`](transformer/README.md) | compiled | A transformer in plain Python: trained from random weights, then it writes. The same output as CPython, 73 times faster; with `party --fast`, faster than the same model in PyTorch. `cd transformer && python3 measure.py` |
 | [`artem-paper/`](artem-paper/README.md) | compiled | The two-dimensional experiments of the paper "Guidance as Variance Matching" (arXiv:2611.34801), reproduced in plain Python and compiled to assembly. `./run.sh paper` |
 
 ## Whole projects, boosted

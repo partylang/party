@@ -1,8 +1,12 @@
 """Register allocation: liveness analysis followed by linear scan.
 
 Values that must survive a call get a callee-saved register; everything else
-prefers a caller-saved one. When registers run out, the value whose lifetime
-ends last is kept on the stack instead.
+prefers a caller-saved one. When registers run out, the value that is used
+least for the time it would hold a register is kept on the stack instead,
+where a use inside a loop counts eight times one outside it, and one in a
+loop inside that eight times again: what the innermost loop reads on every
+turn stays in a register. (Of two values worth as much, the one whose
+lifetime ends last goes.)
 
 The body of a generator (see ir.py) returns at every `yield` and is entered
 again behind it, with the registers and the stack frame of that later call.
@@ -108,6 +112,22 @@ def allocate(fn):
         if ins.op in CALLS:
             crossing |= live_out[i] & ~define[i]
 
+    # How much each value is used: every instruction that reads or writes it counts,
+    # eight times more for each loop it is in. A loop is what a jump back encloses.
+    turns = [0] * (n + 1)
+    for i, ins in enumerate(code):
+        target = labels.get(ins.extra if ins.op == "jmp" else ins.extra[-1]) if ins.op in ("jmp", "br", "bri", "fbr") else None
+        if target is not None and target <= i:
+            turns[target] += 1
+            turns[i + 1] -= 1
+    used, depth = {}, 0
+    for i, ins in enumerate(code):
+        depth += turns[i]
+        weight = 8 ** min(depth, 6)
+        for v in ins.srcs + [ins.dst]:
+            if isinstance(v, VReg):
+                used[v] = used.get(v, 0) + weight
+
     if fn.has_try:
         # A generator that catches exceptions: every value in memory, as
         # above. In the generator object if it is needed after a `yield`,
@@ -130,6 +150,13 @@ def allocate(fn):
     if gen:
         free[(False, True)].remove("x28")
         saved.add("x28")
+    def worth(a):
+        """How much a register is worth to a value: its uses (by loop depth), for each instruction it
+        would hold the register. A value used in every loop of a long function is not thereby worth
+        more, in any one loop, than what that loop alone reads on every turn. (The power was
+        chosen by measuring: with 1 a long-lived value that many loops do need loses too often.)"""
+        return (used.get(a, 0) / (end[a] - start[a] + 1) ** 0.75, -end[a])
+
     for v in sorted(start, key=lambda v: (start[v], v.id)):
         if across_yield & bits[v]:
             loc[v] = ("gslot", kept)
@@ -146,8 +173,8 @@ def allocate(fn):
             reg = free[(floating, True)].pop(0)
         else:
             candidates = [a for a in active if (loc[a][0] == "d") == floating and (not needs_callee or loc[a] in callee)]
-            victim = max(candidates, key=end.get, default=None)
-            if victim is None or end[victim] <= end[v]:
+            victim = min(candidates, key=worth, default=None)
+            if victim is None or worth(victim) >= worth(v):
                 loc[v] = ("slot", nslots)
                 nslots += 1
                 continue

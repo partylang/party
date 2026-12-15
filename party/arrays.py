@@ -61,6 +61,7 @@ import threading
 import time
 
 from . import auto
+from .ir import MOST_PARAMS
 
 CODES = {"<f8": "d", "<i8": "q"}
 NARROW_CODES = {"<f4": "f", "<i4": "i", "|u1": "B"}      # with NumPy 2 and later, whose rules for them these are
@@ -2264,7 +2265,7 @@ def install(module, source, path, shown, folder, every=False):
         a = fn.args
         if not isinstance(plain, types.FunctionType) or plain.__module__ != module.__name__:
             continue
-        if fn.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or len(a.args) > 8 or None in about.takes(fn):
+        if fn.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or len(a.args) > MOST_PARAMS or None in about.takes(fn):
             continue
         setattr(module, name, dispatcher(plain, about, name, path, shown, folder, trial=not every))
         done.append(name)

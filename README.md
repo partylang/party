@@ -1,12 +1,12 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-banner-dark.svg">
-    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 28 times faster than CPython on its best benchmark, 8.6 times on average." width="100%">
+    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 33 times faster than CPython on its best benchmark, 9.2 times on average." width="100%">
   </picture>
 </div>
 
 <p align="center">
-  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-8.6%C3%97%20CPython-7000a3?style=for-the-badge" alt="8.6 times the speed of CPython"></a>
+  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-9.2%C3%97%20CPython-7000a3?style=for-the-badge" alt="9.2 times the speed of CPython"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-69%20of%2069-2ea44f?style=for-the-badge" alt="69 of 69 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
@@ -45,7 +45,7 @@ statement and all 29 kinds of expression in Python 3.15's grammar, from
 
 ## Get Party
 
-**[Download the installer for macOS](https://github.com/partylang/party/releases/latest/download/party-0.1.0.pkg)**
+**[Download the installer for macOS](https://github.com/partylang/party/releases/latest/download/party-0.2.0.pkg)**
 (Apple silicon; signed and notarized). It puts the `party` command in
 `/usr/local/bin`. Party needs `python3` and `cc`, which Apple's command line
 tools provide: `xcode-select --install`.
@@ -80,22 +80,22 @@ $ ./fib
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
-  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 1.9 to 28.3 times faster than CPython 3.15.2" width="100%">
+  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 1.9 to 33.0 times faster than CPython 3.15.2" width="100%">
 </picture>
 
 | Benchmark | What it stresses | CPython 3.15.2 | Party | Speedup |
 |---|---|---:|---:|---:|
-| `collatz` | Integer arithmetic in a tight loop | 2.276 s | 0.080 s | **28.3×** |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.674 s | 0.027 s | **24.8×** |
-| `nbody` | Float arithmetic: planets moving under gravity | 0.706 s | 0.035 s | **20.2×** |
-| `matrix` | Nested lists: matrix multiplication | 0.478 s | 0.027 s | **17.7×** |
-| `fib` | Recursive calls | 0.822 s | 0.048 s | **17.3×** |
-| `queens` | Backtracking search: recursion with lists | 2.042 s | 0.218 s | **9.4×** |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.665 s | 0.020 s | **33.0×** |
+| `collatz` | Integer arithmetic in a tight loop | 2.151 s | 0.075 s | **28.5×** |
+| `matrix` | Nested lists: matrix multiplication | 0.447 s | 0.016 s | **28.4×** |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.622 s | 0.026 s | **24.0×** |
+| `fib` | Recursive calls | 0.772 s | 0.045 s | **17.0×** |
+| `queens` | Backtracking search: recursion with lists | 1.917 s | 0.184 s | **10.4×** |
 
-- **8.6× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
+- **9.2× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
 - **Same output, byte for byte**, checked on every run.
 - **1.5 MB of memory** where CPython needs about 14 MB, for the programs that do not hold much data.
-- **Where it gains least:** sorting, dicts and strings (1.9× to 2.6×). Their time goes into Party's runtime library, which is still simple.
+- **Where it gains least:** sorting, dicts and strings (1.9× to 2.5×). Their time goes into Party's runtime library, which is still simple.
 
 ```
 python3 bench/run.py        # measure it yourself
@@ -107,7 +107,7 @@ python3 bench/run.py        # measure it yourself
 
 | | Command | What you get |
 |---|---|---|
-| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 8× faster on average. What happens for programs inside [what Party compiles](docs/language.md); `--strict` insists on it. |
+| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 9× faster on average. What happens for programs inside [what Party compiles](docs/language.md); `--strict` insists on it; `--fast` also runs matrix products written as loops on Apple's Accelerate. |
 | **Hybrid** | `party app.py` | What the same command does for every other Python program, Django and FastAPI included: one binary that runs on the CPython it links, with its functions that only compute compiled automatically. |
 | **Boosted** | `python -m party.boost app.py` | Your program on your Python, unchanged, with the computing functions and methods of its own modules compiled. For a Django or FastAPI project, a training script, anything that will never be one binary. |
 | **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
@@ -179,6 +179,51 @@ python3 demos/projects/ml.py        # measure it yourself
 
 Every stage of every program is in [Performance](docs/performance.md#machine-learning);
 what a loop over an array may do is in [Boost](docs/boost.md#numpy-arrays).
+
+## A transformer in plain Python
+
+Two blocks, self-attention, hand-written gradients and Adam, in
+[one file of plain Python](demos/transformer/gpt.py) that imports nothing but `math`,
+`sys` and `time`. It is trained from random weights, then it writes.
+
+**On the sentences in the file** (15,888 weights, 240 steps):
+
+| | Training | Writing |
+|---|---:|---:|
+| Plain Python 3.15.2 | 50.6 s | 3.53 s |
+| Party | 691 ms | 62 ms |
+| Party `--fast` | 171 ms | 17 ms |
+| PyTorch 2.15.0 | 351 ms | 95 ms |
+
+**On Tiny Shakespeare from Hugging Face** (30,400 weights, 600 steps; the last tenth of the text is kept aside to test on):
+
+| | Training | Writing |
+|---|---:|---:|
+| Plain Python 3.15.2 | 402 s | 10.2 s |
+| Party | 5.46 s | 184 ms |
+| Party `--fast` | 987 ms | 38 ms |
+| PyTorch 2.15.0 | 1.12 s | 125 ms |
+
+- **Party** prints what Python prints, byte for byte: the same losses and the same text. It is 73× and 74× faster at training, 57× and 56× at writing.
+- **`party --fast`** hands the matrix products in those loops to Apple's Accelerate. Sums are then taken in another order, so results agree with Python's to rounding, not to the last bit: here every loss printed, to four decimals, is the same. Training is 296× and 407× faster than Python.
+- **PyTorch** runs the same model, as a reference: `party --fast` trains it in 171 ms against 351 ms, and in 987 ms against 1.12 s.
+- **What the speed buys:** Python needs 402 s for those 600 steps. In 395 s Party (as written, no `--fast`) does 44,000. The loss on text it never saw goes from 2.3806 to 1.7807, and what it writes goes from letters to lines:
+
+```
+First the prince,
+But not the bear your to son the made with me to his be the was to be my sun of the last and thee and the been to be the worth one confish'd the day.
+
+BRUTUS:
+What mean, my lord, not hear be his son the do lords
+```
+
+```
+cd demos/transformer
+python3 measure.py                  # measure it yourself
+python3 fetch.py && python3 measure.py --text data/tiny_shakespeare.txt --runs 1
+```
+
+How it is built, and what `--fast` recognises: [the demo's page](demos/transformer/README.md).
 
 ## A real service
 

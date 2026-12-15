@@ -41,6 +41,12 @@ def clamp(value, low=0, high=10):
     return max(low, min(high, value))
 
 
+def weigh(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int = 10, k: float = 1.5, l: bool = True) -> float:
+    """More parameters than the eight that travel in registers."""
+    total = a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h + 9 * i + 10 * j
+    return total * k if l else -total * k
+
+
 def both(a: bool, b: bool) -> bool:
     return a and b
 

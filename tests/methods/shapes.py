@@ -269,6 +269,35 @@ class Table:
         return total
 
 
+class Wide:
+    """More of the object than fits in eight registers: twelve lists, and numbers besides."""
+
+    def __init__(self, n):
+        self.a = [1.0 * i for i in range(n)]
+        self.b = [2.0 * i for i in range(n)]
+        self.c = [3.0 * i for i in range(n)]
+        self.d = [i for i in range(n)]
+        self.e = [i * i for i in range(n)]
+        self.f = [0.5] * n
+        self.g = [0.0] * n
+        self.h = [0] * n
+        self.i = [1.5] * n
+        self.j = [n - i for i in range(n)]
+        self.k = [0.25 * i for i in range(n)]
+        self.out = [0.0] * n
+        self.n = n
+        self.scale = 0.5
+        self.turns = 0
+
+    def mix(self, by, shift):
+        for t in range(self.n):
+            self.out[t] = (self.a[t] + self.b[t] * self.c[t] - self.d[t] * self.e[t] * self.f[t] + self.i[t] * self.j[t] - self.k[t]) * self.scale * by + shift
+            self.g[t] += self.out[t]
+            self.h[t] = self.d[t] + self.j[t] + shift
+        self.turns += 1
+        return self.out[self.n - 1] + self.g[0]
+
+
 class Meter:
     """Attributes that get NumPy numbers: what Python keeps in them is what must be in them after."""
 

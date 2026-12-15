@@ -22,6 +22,8 @@ runs instead (see autorun.py).
 """
 import ast
 
+from .ir import MOST_PARAMS
+
 ALLOWED = {"len", "range", "abs", "min", "max", "sum", "sorted", "reversed", "enumerate", "zip", "int", "str",
            "float", "bool", "list", "dict", "any", "all", "map", "filter", "ord", "round", "repr"}
 READERS = {"len", "sum", "min", "max", "sorted", "enumerate", "zip", "any", "all", "reversed", "list", "map",
@@ -85,8 +87,8 @@ def problem(fn, functions, constants, has_math, arrays=()):
     """Why this function must stay with CPython, or None. Also returns what it calls.
     `arrays` are parameters that the rules for list parameters do not apply to (see arrays.py)."""
     a = fn.args
-    if fn.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or len(a.args) > 8:
-        return "its signature (decorators, *args, keyword-only or more than 8 parameters)", set()
+    if fn.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or len(a.args) > MOST_PARAMS:
+        return f"its signature (decorators, *args, keyword-only or more than {MOST_PARAMS} parameters)", set()
     if any(not isinstance(d, ast.Constant) for d in a.defaults):
         return "a default value that is not a literal", set()
     kinds = ["" if p.arg in arrays else type_name(p.annotation) for p in a.args]

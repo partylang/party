@@ -22,10 +22,10 @@ The method is rewritten for that into a function, and every method of the
 class that it calls into another, which share what was taken out of the
 object:
 
-    def Swarm__run__0(self__f: list[float], self__positions: list[float], self__speeds: list[float], steps):
+    def Swarm__run__0(self_0f: list[float], self__positions: list[float], self__speeds: list[float], steps):
         for _ in range(steps):
-            Swarm__move__0(self__f, self__positions, self__speeds)
-        return self__f[0]
+            Swarm__move__0(self_0f, self__positions, self__speeds)
+        return self_0f[0]
 
 `self.best` is item 0 of a list of the object's floats; its ints, bools and
 strings travel the same way, and each list or array on its own. From there on
@@ -49,6 +49,7 @@ import time
 
 from . import arrays, auto
 from .arrays import Refused
+from .ir import MOST_PARAMS
 
 PACKS = (("int", "i", "list[int]"), ("float", "f", "list[float]"), ("bool", "b", "list[bool]"), ("str", "s", "list[str]"))
 LETTER = {kind: letter for kind, letter, _ in PACKS}
@@ -160,7 +161,7 @@ class Layout:
         for kind, letter, annotation in PACKS:
             names = [a for a, k in attrs if k == kind]
             if names or (kind == "int" and self.numbers):
-                param = "self__" + letter
+                param = "self_0" + letter      # no attribute gives this name: theirs are self__<attribute>
                 self.packed[param] = names
                 self.params.append((param, annotation, None))
                 for i, a in enumerate(names):
@@ -422,8 +423,8 @@ def dispatcher(plain, about, known, cls, name, path, shown, folder, trial=True):
                 made_all = []
                 for m in reached:
                     made = flatten.run(known.methods[m])
-                    if len(made.args.args) > 8:
-                        raise Refused("it uses more of the object than Party can pass (eight things, its own arguments included)")
+                    if len(made.args.args) > MOST_PARAMS:
+                        raise Refused(f"it uses more of the object than Party can pass ({MOST_PARAMS} things, its own arguments included)")
                     made_all.append(made)
                 for made in made_all:
                     about.functions[made.name] = made
@@ -431,11 +432,11 @@ def dispatcher(plain, about, known, cls, name, path, shown, folder, trial=True):
                     about.writable[made.name] = state
                     # No NumPy number may end up in the object's bools and strings, or in a list of its own
                     # that is put back: Python would keep the NumPy number there, and a list has no tags.
-                    about.packed[made.name] = ({"self__b", "self__s"} & set(layout.packed)) | {layout.own[a] for a in flatten.changed}
+                    about.packed[made.name] = ({"self_0b", "self_0s"} & set(layout.packed)) | {layout.own[a] for a in flatten.changed}
                     # Its ints and floats are Python's own in this version, unless one of them was a NumPy
                     # number when the method was called: then what is read from them can be either.
-                    about.tagged[made.name] = ({"self__i", "self__f"} & set(layout.packed)) if numpy_numbers else set()
-                    about.tags[made.name] = ({layout.place[a]: layout.tag_at[a] for a in layout.numbers}, "self__i")
+                    about.tagged[made.name] = ({"self_0i", "self_0f"} & set(layout.packed)) if numpy_numbers else set()
+                    about.tags[made.name] = ({layout.place[a]: layout.tag_at[a] for a in layout.numbers}, "self_0i")
                     if numpy_numbers or any(k for _, _, k in layout.params) or about.uses_numpy(made):
                         about.numeric.add(made.name)
                 full = tuple(k for _, _, k in layout.params) + arg_kinds
@@ -465,14 +466,14 @@ def dispatcher(plain, about, known, cls, name, path, shown, folder, trial=True):
                 position = {param: i for i, (param, _, _) in enumerate(layout.params)}
                 back = {position[layout.place[a][0]] for a in flatten.stored} | {position[layout.own[a]] for a in flatten.changed}
                 if any(a in layout.tag_at for a in flatten.stored):
-                    back.add(position["self__i"])           # the tags
+                    back.add(position["self_0i"])           # the tags
                 caller = arrays.guarded(library._array_caller(export, kinds, writes, result, flat, lists=back), writes, [i for i, k in enumerate(kinds) if k])
                 # what to take out of the object for every parameter, and what to put back
                 taking = [(layout.packed[param] if param in layout.packed else param[6:], param in layout.packed) for param, _, _ in layout.params]
-                putting = [(position[param], [(i, a, layout.tag_at.get(a), "float64" if param == "self__f" else "int64")
+                putting = [(position[param], [(i, a, layout.tag_at.get(a), "float64" if param == "self_0f" else "int64")
                                               for i, a in enumerate(names_) if a in flatten.stored])
                            for param, names_ in layout.packed.items() if any(a in flatten.stored for a in names_)]
-                tags_at = position.get("self__i")
+                tags_at = position.get("self_0i")
                 numbers = layout.numbers
 
                 def fast(self, values, args):

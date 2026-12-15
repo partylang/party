@@ -41,10 +41,13 @@ test_richcmp test_operator test_itertools test_functools test_collections test_h
 
 
 def results(cmd, module):
-    try:
-        done = subprocess.run(cmd + [module], capture_output=True, text=True, timeout=900, cwd=tempfile.gettempdir())
-    except subprocess.TimeoutExpired:
-        return f"{module} timed-out"
+    # A folder of its own for each run: some tests make a folder named "tempcwd" where they
+    # are started, and two modules doing that in one folder at the same time undo each other.
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            done = subprocess.run(cmd + [module], capture_output=True, text=True, timeout=900, cwd=folder)
+        except subprocess.TimeoutExpired:
+            return f"{module} timed-out"
     lines = [line for line in done.stdout.splitlines() if line.startswith(module + " ")]
     return lines[-1] if lines else f"{module} no-result exit={done.returncode}"
 

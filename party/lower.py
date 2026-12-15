@@ -20,6 +20,7 @@ import os
 import struct
 
 from . import ir
+from .kernels import KernelMixin, ProvenMixin
 from .lower_class import ClassMixin
 from .lower_data import DataMixin
 from .lower_match import MatchMixin
@@ -116,10 +117,13 @@ def bound_names(node):
     return names
 
 
-class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin):
-    def __init__(self, source, path, rt_tree, leak_check=False, shared=False):
+class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin, KernelMixin, ProvenMixin):
+    def __init__(self, source, path, rt_tree, leak_check=False, shared=False, fast=False):
         self.rt_tree = rt_tree
         self.leak_check = leak_check
+        self.fast = fast            # --fast: matrix products written as loops go to Accelerate (kernels.py)
+        self.accelerate = False     # ... and one did: the program must be linked with it
+        self.proven = {}            # id of a subscript whose index is known to be in range -> where its items are (kernels.py)
         self.shared = shared        # building a library for a Python host, not a program
         self.exports = {}           # shared: function name -> how the host calls it
         self.skipped = {}           # shared: function name -> why it is not exported
@@ -137,6 +141,7 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin)
         self.functions = []         # finished ir.Functions
         self.s = None
         self.nlabels = 0
+        self.guard_of = {}          # id of a Val -> (the Val, the check that it is not None)
         self.stubs = set()          # runtime functions that generated checks jump to
 
     # Names are looked up in the module that the code being lowered is from.
@@ -192,8 +197,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin)
         if a.kwarg or a.kwonlyargs:
             raise CompileError("**kwargs and keyword-only parameters are not supported", node)
         args = a.posonlyargs + a.args
-        if len(args) + (1 if a.vararg else 0) > 8:
-            raise CompileError("functions can take at most 8 parameters", node)
+        if len(args) + (1 if a.vararg else 0) > ir.MOST_PARAMS:
+            raise CompileError(f"functions can take at most {ir.MOST_PARAMS} parameters", node)
         # def f[T](x: T): an annotation that names a type parameter says nothing about the type
         open_names = {tp.name for tp in getattr(node, "type_params", [])} | getattr(self, "class_type_params", set())
 
@@ -594,7 +599,11 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin)
             if ins.op == "decref":
                 self.demand(self.rt_funcs["decref"])
                 code[k] = ir.Ins("call", None, ins.srcs, "_rt_decref")
-        fn.code = ir.optimize(code)
+        code = ir.optimize(code)
+        if fn.info is not None and not fn.info.rt:      # the runtime writes these words itself: its loops are left as they are
+            code = ir.hoist(fn, code, self.label, lambda r: isinstance(r, ir.VReg) and isinstance(resolve(r.type), ListT),
+                            (LEN, 8), (ITEMS, 8))
+        fn.code = code
         if fn.info is not None and not fn.info.rt:
             owner = fn.info.cls.name + "." if fn.info.cls else ""
             args = ", ".join(show(t) for _, t in fn.info.params)
@@ -740,6 +749,7 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin)
     def not_none(self, v, kind="type"):
         """Using None as a string or container raises, like in Python."""
         self.emit("nonnull", srcs=[v.reg], extra=kind)
+        self.guard_of[id(v)] = (v, self.s.fn.code[-1])      # for element(), see there
 
     def known(self, v, node):
         t = resolve(v.type)
@@ -1016,6 +1026,21 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin)
     def stmt_For(self, n):
         if n.orelse:
             raise CompileError("for/else is not supported", n)
+        slow = self.label() if self.fast else None
+        if self.fast and self.matrix_loops(n, slow):
+            done = self.label()         # the fast way was taken: over the loops
+            self.emit("jmp", extra=done)
+            self.place(slow)
+            self.fast = False           # the loops as written, all the way in
+            try:
+                self.loop(n.target, n.iter, lambda: self.block(n.body), n)
+            finally:
+                self.fast = True
+            self.place(done)
+            return
+        if not self.s.rt and not any(isinstance(x, (ast.For, ast.While)) for st in n.body for x in ast.walk(st)) \
+                and self.proven_loop(n):
+            return
         self.loop(n.target, n.iter, lambda: self.block(n.body), n)
 
     def loop(self, target, it, body, n):

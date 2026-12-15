@@ -190,8 +190,7 @@ one of its lists or arrays a new value (`self.items = []`); handing the
 object itself, or one of its lists, to anything else; attributes that are
 other objects, dicts, sets or empty lists; a NumPy number put into one of
 the object's lists; properties and `__slots__`; a subclass of the class the
-method is written in; more than eight things in all (what is taken out of
-the object and the method's own arguments).
+method is written in.
 
 **What it costs.** Taking things out and putting them back is paid on every
 call: a few microseconds, and a copy of each list and array. A method called

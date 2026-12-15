@@ -53,6 +53,7 @@ $ ./fib
 | `party app.py -S` | Write the assembly to `app.s` (`-o -` prints it) |
 | `party app.py --ir` | Print the intermediate representation |
 | `party --strict app.py` | Only compile to assembly: refuse a program outside what Party compiles, with the line and the reason. Without it such a program becomes a binary that runs on CPython; see [Hybrid](hybrid.md) |
+| `party --fast app.py` | Run matrix products that are written as loops over lists of floats on Apple's Accelerate. Sums are then taken in another order: results agree with Python's to rounding, not to the last bit. See [Performance](performance.md#a-transformer-in-plain-python) |
 | `party --shared hot.py` | Build a library of compiled functions for `party.accel`; see [Accelerator](accelerator.md) |
 | `party app.py --leak-check` | Make the program fail at exit if it did not free its memory |
 

@@ -2,6 +2,8 @@
 
 Register use:
     x0-x7     arguments and results; never hold a value between instructions
+              (an argument past the eighth goes on the stack, a word each, as
+              the system's own calling convention has it)
     x8-x10    temporaries inside one instruction
     x11-x15   allocatable, lost across calls
     x16, x17  reload registers for values that live on the stack
@@ -151,6 +153,25 @@ class FunctionEmitter:
             return
         self.move(reg, self.loc[v])
 
+    def stack_args(self, more):
+        """Puts the arguments past the eighth on the stack, in order, and says how much room they took."""
+        if not more:
+            return 0
+        room = (8 * len(more) + 15) & ~15
+        self.o(f"sub sp, sp, #{room}")
+        for k, v in enumerate(more):
+            where = None if isinstance(v, Imm) else self.loc[v]
+            if isinstance(where, str) and where[0] == "x":
+                reg = where
+            else:                   # a constant, a float register or a slot (slots hang from x29, not from sp)
+                reg = "x16"
+                if where is None:
+                    self.to_arg(v, reg)
+                else:
+                    self.move(reg, where)
+            self.o(f"str {reg}, [sp, #{8 * k}]")
+        return room
+
     def from_result(self, v, reg):
         where = self.loc.get(v)
         if where is not None:
@@ -185,7 +206,11 @@ class FunctionEmitter:
         for k, reg in enumerate(self.saved):
             self.o(f"str {reg}, {self.frame_mem(8 * (k + 1))}")
         for i, p in enumerate(fn.params):
-            self.from_result(p, f"x{i}")
+            if i < 8:
+                self.from_result(p, f"x{i}")
+            elif self.loc.get(p) is not None:   # past the eighth: on the caller's stack, above our frame record
+                self.o(f"ldr x16, [x29, #{16 + 8 * (i - 8)}]")
+                self.move(self.loc[p], "x16")
         if gen:
             # Go on behind the last `yield`, or at the top the first time.
             # Until the next `yield` says otherwise the generator counts as
@@ -342,16 +367,22 @@ class FunctionEmitter:
                 o(f"cmp {a}, #{value}")
                 o(f"b.{cond} {target}")
         elif op == "call":
-            for i, v in enumerate(s):
+            room = self.stack_args(s[8:])
+            for i, v in enumerate(s[:8]):
                 self.to_arg(v, f"x{i}")
             o(f"bl {e}")
+            if room:
+                o(f"add sp, sp, #{room}")
             if ins.dst is not None:
                 self.from_result(ins.dst, "x0")
         elif op == "callr":
+            room = self.stack_args(s[9:])
             o(f"mov x9, {self.src(s[0], 'x9')}")
-            for i, v in enumerate(s[1:]):
+            for i, v in enumerate(s[1:9]):
                 self.to_arg(v, f"x{i}")
             o("blr x9")
+            if room:
+                o(f"add sp, sp, #{room}")
             if ins.dst is not None:
                 self.from_result(ins.dst, "x0")
         elif op in ("fadd", "fsub", "fmul", "fdiv"):
@@ -380,11 +411,14 @@ class FunctionEmitter:
                 self.done(ins.dst)
         elif op == "ccall":
             symbol, nfloat, float_result = e
-            for i, v in enumerate(s[nfloat:]):
+            room = self.stack_args(s[nfloat + 8:])
+            for i, v in enumerate(s[nfloat:nfloat + 8]):
                 self.to_arg(v, f"x{i}")
             for i, v in enumerate(s[:nfloat]):
                 self.move(f"d{i}", self.loc[v])
             o(f"bl {symbol}")
+            if room:
+                o(f"add sp, sp, #{room}")
             if ins.dst is not None:
                 self.from_result(ins.dst, "d0" if float_result else "x0")
         elif op == "nonnull":

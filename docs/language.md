@@ -46,7 +46,7 @@ Party compiles a subset of Python. No annotations are needed.
 - **Files:** `open()` for text files (`r w a x`), `read readline readlines
   write writelines close`, iterating over lines, `with open(...) as f`,
   `print(..., file=f)`
-- **Functions:** functions with up to 8 parameters, default values, keyword
+- **Functions:** functions with up to 64 parameters, default values, keyword
   arguments, `*args`, `f(*a_tuple)`, recursion, decorators (plain, stacked,
   and with arguments: `@cache`, `@scaled(10)`); `lambda`, defs inside functions, and functions passed
   to and returned from other functions; `sorted` / `sort` / `min` / `max` with

@@ -1,0 +1,27 @@
+{
+ "python": "3.15.2",
+ "same_output": true,
+ "runs": 3,
+ "training": {
+  "plain": 50.589,
+  "party": 0.691
+ },
+ "writing": {
+  "plain": 3.53,
+  "party": 0.062
+ },
+ "fast": {
+  "training": 0.171,
+  "writing": 0.017,
+  "same_losses": true,
+  "same_text": true
+ },
+ "text_file": null,
+ "output": "a transformer of 15888 weights: 2 blocks, 3 heads, width 24 context 24 vocabulary 21\nstep 0 loss 3.0975\nstep 40 loss 1.939\nstep 80 loss 1.3021\nstep 120 loss 0.986\nstep 160 loss 0.6557\nstep 200 loss 0.5702\nstep 239 loss 0.4718\nloss 3.0975 at the start, 0.4747 over the last 20 of 240 steps\nthe snake asked the party how the sna sume rand t w. the parthe snarty said ty the sorand the soran fast. the snake the sorty soran fast. the party said the snarty t. the saisort is nora t is nd the rana slow. the sna the sort. snake the party said ty thow the loooop ran row f smal steps fal teps t. the s railorand te s fa the s\n",
+ "torch": {
+  "version": "PyTorch 2.15.0",
+  "threads": 6,
+  "training": 0.351,
+  "writing": 0.095
+ }
+}

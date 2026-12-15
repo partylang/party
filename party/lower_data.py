@@ -230,15 +230,27 @@ class DataMixin:
     def element(self, base, index, node):
         """Bounds-check base[index] for a list; returns (items pointer, index >= 0)."""
         length = self.load(base.reg, LEN)
-        i = index.reg
+        read = self.s.fn.code[-1]
+        i, ok = index.reg, self.label()
         if index.const is None or index.const < 0:
-            i, ok = self.new(INT), self.label()
+            # One comparison in the usual case: read as unsigned, an index below the length is
+            # in range and not negative. Only what fails that is looked at again.
+            i, bad = self.new(INT), self.label()
             self.emit("mov", i, [index.reg])
-            self.emit("bri", srcs=[i], extra=("ge", 0, ok))
+            self.emit("br", srcs=[i, length], extra=("lo", ok))
+            self.emit("bri", srcs=[i], extra=("ge", 0, bad))
             self.emit("add", i, [i, length])
-            self.place(ok)
-        ok = self.label()
-        self.emit("br", srcs=[i, length], extra=("lo", ok))
+            self.emit("br", srcs=[i, length], extra=("lo", ok))
+            self.place(bad)
+        else:
+            self.emit("br", srcs=[i, length], extra=("lo", ok))
+        # The check that the list is not None, once more, where it costs nothing: ir.hoist can
+        # then take the first one out of a loop (it reads the length of None as 0, which no
+        # index is below, so None arrives here).
+        v, guard = self.guard_of.pop(id(base), (None, None))
+        if v is base:
+            self.emit("nonnull", srcs=[base.reg], extra=guard.extra)
+            self.s.fn.guards.append((guard, read))
         self.throw_new("IndexError", "list index out of range", node)
         self.place(ok)
         return self.load(base.reg, ITEMS), i
@@ -252,7 +264,26 @@ class DataMixin:
             self.not_none(v)
         return t
 
+    def proven_item(self, n):
+        """For a subscript that a test in front of its loop covers (kernels.py, ProvenMixin): where the
+        list's items are, the register of the index and the list's type. None for any other."""
+        at = self.proven.get(id(n))
+        if at is None:
+            return None
+        index = self.s.locals.get(at[2])
+        if index is None:           # the loop variable is not a local of this function: read it where it is
+            index = self.numeric(self.expr(ast.copy_location(ast.Name(at[2], ast.Load()), n)), n).reg
+        return at[0], index, at[1]
+
     def expr_Subscript(self, n):
+        known = self.proven_item(n)
+        if known is not None:
+            items, i, t = known
+            item = Val(self.new(t.elem), t.elem)
+            self.emit("loadidx", item.reg, [items, i])
+            self.own(item)
+            item.owned = True
+            return item
         base = self.expr(n.value)
         t = self.known(base, n.value)
         if isinstance(n.slice, ast.Slice):
@@ -327,6 +358,13 @@ class DataMixin:
     def assign_subscript(self, target, val):
         if isinstance(target.slice, ast.Slice):
             raise CompileError("assigning to a slice is not supported", target)
+        known = self.proven_item(target)
+        if known is not None:
+            items, i, t = known
+            if resolve(val.type) is NONE or not accept(t.elem, val.type):
+                raise CompileError(f"cannot put {show(val.type)} into {show(t)}", target)
+            self.store_item(t, items, i, self.own(val))
+            return
         base = self.expr(target.value)
         t = self.container(base, target, "assign to an item of")
         index = self.expr(target.slice)
@@ -344,6 +382,17 @@ class DataMixin:
 
     def aug_subscript(self, n):
         target, op = n.target, type(n.op)
+        known = self.proven_item(target)
+        if known is not None:
+            items, i, t = known
+            value = self.expr(n.value)
+            old = Val(self.new(t.elem), t.elem)
+            self.emit("loadidx", old.reg, [items, i])
+            result = self.binop(n, op, old, value)
+            if not accept(t.elem, result.type):
+                raise CompileError(f"cannot put {show(result.type)} into {show(t)}", n)
+            self.store_item(t, items, i, self.own(result))
+            return
         base = self.expr(target.value)
         t = self.container(base, target, "assign to an item of")
         index = self.expr(target.slice)

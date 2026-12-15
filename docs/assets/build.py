@@ -51,8 +51,8 @@ BANNERS = {
 }
 
 # Median milliseconds of the shop service's report endpoint over HTTP, from
-# demos/shop/measure.py (binary built with `party --hybrid`).
-SERVICE = [("analytics in Python", 309.1), ("analytics compiled by Party", 21.0)]
+# demos/shop/measure.py (the binary `party` builds).
+SERVICE = [("analytics in Python", 322.3), ("analytics compiled by Party", 16.2)]
 
 # The wordmark's letters, as the logo set draws them (partylang/assets,
 # build.py): strokes, not a font, so a banner shows the same letters on every

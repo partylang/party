@@ -3,15 +3,15 @@
  "same_output": true,
  "runs": 3,
  "training": {
-  "plain": 50.589,
-  "party": 0.691
+  "plain": 51.086,
+  "party": 0.707
  },
  "writing": {
-  "plain": 3.53,
+  "plain": 3.531,
   "party": 0.062
  },
  "fast": {
-  "training": 0.171,
+  "training": 0.17,
   "writing": 0.017,
   "same_losses": true,
   "same_text": true
@@ -21,7 +21,7 @@
  "torch": {
   "version": "PyTorch 2.15.0",
   "threads": 6,
-  "training": 0.351,
+  "training": 0.35,
   "writing": 0.095
  }
 }

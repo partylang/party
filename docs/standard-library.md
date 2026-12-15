@@ -10,7 +10,7 @@ modules, written in the Python that Party compiles, in `party/lib/`. So far:
 | `bisect` | `bisect bisect_left bisect_right insort insort_left insort_right` |
 | `heapq` | `heappush heappop heapify heapreplace heappushpop nsmallest nlargest` |
 | `keyword` | `kwlist softkwlist iskeyword issoftkeyword` |
-| `math` | `pi e tau inf nan sqrt exp log log2 log10 pow sin cos tan asin acos atan atan2 floor ceil trunc fabs fmod copysign degrees radians isnan isinf isfinite gcd lcm factorial isqrt comb perm` |
+| `math` | `pi e tau inf nan sqrt exp log log2 log10 pow sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh expm1 log1p exp2 cbrt hypot erf erfc floor ceil trunc fabs fmod copysign degrees radians isnan isinf isfinite gcd lcm factorial isqrt comb perm` |
 | `asyncio` | `run sleep gather create_task`, on Party's own event loop; see [Differences](differences.md) |
 | `functools` | `cache lru_cache wraps reduce` (`reduce` needs its start value; `lru_cache` is used without arguments) |
 | `random` | `seed random uniform gauss randint randrange choice shuffle getrandbits`, the same generator as CPython: a seeded program draws the same numbers |

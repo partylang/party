@@ -1503,6 +1503,26 @@ def list_repeat(xs, k):
     if k < 0:
         k = 0
     p = list_new(n * k, 1)
+    if n == 1 and k > 0:
+        # One item, k times: how a list of a size is made ([0.0] * n). The system's own
+        # routines fill memory many times faster than putting the items in one by one.
+        kind = __load64(xs + KIND)
+        v = __load64(__load64(xs + ITEMS))
+        items = __load64(p + ITEMS)
+        if v == 0:
+            __c("bzero", items, k * 8)
+        else:
+            __store64(items, v)
+            if k > 1:
+                __c("memset_pattern8", items + 8, items, (k - 1) * 8)
+            if kind == 2:
+                i = 0
+                while i < k:
+                    incref(v)
+                    i += 1
+        __store64(p + KIND, kind)
+        __store64(p + LEN, k)
+        return p
     while k > 0:
         list_extend(p, __load64(xs + ITEMS), n, __load64(xs + KIND))
         k -= 1

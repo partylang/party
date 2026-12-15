@@ -118,10 +118,12 @@ def bound_names(node):
 
 
 class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin, KernelMixin, ProvenMixin):
-    def __init__(self, source, path, rt_tree, leak_check=False, shared=False, fast=False):
+    def __init__(self, source, path, rt_tree, leak_check=False, shared=False, fast=None):
         self.rt_tree = rt_tree
         self.leak_check = leak_check
-        self.fast = fast            # --fast: matrix products written as loops go to Accelerate (kernels.py)
+        # Matrix products written as loops go to Accelerate (kernels.py), unless the floats must be
+        # Python's to the last bit: `party --exact`, or PARTY_EXACT=1 for what is compiled inside Python.
+        self.fast = not os.environ.get("PARTY_EXACT") if fast is None else fast
         self.accelerate = False     # ... and one did: the program must be linked with it
         self.proven = {}            # id of a subscript whose index is known to be in range -> where its items are (kernels.py)
         self.shared = shared        # building a library for a Python host, not a program

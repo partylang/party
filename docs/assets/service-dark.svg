@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 178" width="880" height="178" role="img" aria-label="Response time of the shop service report endpoint">
 <rect width="880" height="178" rx="14" fill="#191919"/>
-<text x="28" y="38" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#efefef">One endpoint of a real service: 14.7× faster</text>
+<text x="28" y="38" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#efefef">One endpoint of a real service: 19.9× faster</text>
 <text x="28" y="60" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9c9c9c">FastAPI + SQLite, report over 400 orders, median response time over HTTP (lower is better)</text>
 <text x="28" y="103" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#efefef">analytics in Python</text>
-<path d="M280,90 h476.0 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-476.0 z" fill="#338ced"/>
-<text x="768.0" y="104" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">309 ms</text>
+<path d="M280,90 h476.00000000000006 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-476.00000000000006 z" fill="#338ced"/>
+<text x="768.0" y="104" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">322 ms</text>
 <text x="28" y="141" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#efefef">analytics compiled by Party</text>
-<path d="M280,128 h28.61080556454222 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-28.61080556454222 z" fill="#e81ca2"/>
-<text x="320.6" y="142" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">21 ms</text>
+<path d="M280,128 h20.126590133416073 a4,4 0 0 1 4,4 v8 a4,4 0 0 1 -4,4 h-20.126590133416073 z" fill="#e81ca2"/>
+<text x="312.1" y="142" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#efefef">16 ms</text>
 </svg>

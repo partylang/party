@@ -9,11 +9,11 @@ This folder reproduces the two-dimensional experiments of
 in one plain Python file, [`vmg.py`](vmg.py), with no dependencies. The same
 file runs under CPython and compiles to ARM64 assembly with Party. Both print
 the same 77 lines of numbers, character for character; the Party
-binary does it **8.0× faster** (31.1 s against 3.9 s).
+binary does it **17.5× faster** (31.7 s against 1.8 s).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/speed-dark.svg">
-  <img src="figures/speed-light.svg" alt="Bar chart: each of the six experiments runs 5.1 to 9.7 times faster as a Party binary than under CPython" width="100%">
+  <img src="figures/speed-light.svg" alt="Bar chart: each of the six experiments runs 6.7 to 32.5 times faster as a Party binary than under CPython" width="100%">
 </picture>
 
 **[`demo.html`](demo.html) is the interactive version**: open it in a browser,
@@ -216,17 +216,17 @@ samples per point; 2,000 puts the floor at about 3 × 10⁻⁴ instead of 10⁻�
 
 | Experiment | What runs | CPython 3.15.2 | Party | Speedup |
 |---|---|---|---|---|
-| `deficit` | Exact posterior at 120,000 noisy points | 0.36 s | 0.04 s | **8.4×** |
-| `retrain` | 7,168 retrained models, up to 4,096 points each | 3.77 s | 0.74 s | **5.1×** |
-| `checkpoint` | 12,288 models: checkpoints and independent ones | 1.45 s | 0.28 s | **5.2×** |
-| `rule` | Fitting the rule at 6 noise levels | 0.42 s | 0.05 s | **8.4×** |
-| `samplers` | Three samplers at 9 step counts, and the MMD of each | 10.81 s | 1.12 s | **9.7×** |
-| `guided` | Guided sampling with two models (see below) | 14.27 s | 1.67 s | **8.6×** |
-| **All six** | | **31.1 s** | **3.9 s** | **8.0×** |
+| `deficit` | Exact posterior at 120,000 noisy points | 0.37 s | 0.03 s | **13.6×** |
+| `retrain` | 7,168 retrained models, up to 4,096 points each | 3.87 s | 0.58 s | **6.7×** |
+| `checkpoint` | 12,288 models: checkpoints and independent ones | 1.48 s | 0.21 s | **7.0×** |
+| `rule` | Fitting the rule at 6 noise levels | 0.44 s | 0.02 s | **26.9×** |
+| `samplers` | Three samplers at 9 step counts, and the MMD of each | 11.06 s | 0.53 s | **20.8×** |
+| `guided` | Guided sampling with two models (see below) | 14.47 s | 0.45 s | **32.5×** |
+| **All six** | | **31.7 s** | **1.8 s** | **17.5×** |
 
 Whole-process wall-clock times on Apple silicon, best of the runs, from
 `python3 measure.py`. Compiling `vmg.py` takes 0.4 s and gives a
-168 KB binary that links only the system library.
+184 KB binary that links only the system library.
 
 What makes this possible:
 

@@ -14,48 +14,48 @@
     "price_table"
    ]
   },
-  "first_start": 0.7659847498871386,
+  "first_start": 0.6346445840317756,
   "plain": {
    "paths": {
     "/": {
-     "median": 0.2809374127537012,
+     "median": 0.1939794747158885,
      "asked": 400,
      "together": null
     },
     "/cards?count=60000": {
-     "median": 51.800375105813146,
-     "asked": 60,
-     "together": 18.870965112490673
+     "median": 43.74360397923738,
+     "asked": 72,
+     "together": 22.738992283651193
     },
     "/prices?largest=1500": {
-     "median": 24.866375140845776,
-     "asked": 123,
-     "together": 39.99642095609454
+     "median": 20.85122896824032,
+     "asked": 144,
+     "together": 48.110082239729806
     }
    },
-   "memory": 95.171875,
-   "startup": 0.24859854206442833
+   "memory": 94.578125,
+   "startup": 0.1980460830964148
   },
   "boosted": {
    "paths": {
     "/": {
-     "median": 0.27474958915263414,
+     "median": 0.18943764735013247,
      "asked": 400,
      "together": null
     },
     "/cards?count=60000": {
-     "median": 2.2094795713201165,
+     "median": 1.8645829986780882,
      "asked": 400,
-     "together": 453.29292273568603
+     "together": 550.7250769787009
     },
     "/prices?largest=1500": {
-     "median": 1.0458750184625387,
+     "median": 0.8318545296788216,
      "asked": 400,
-     "together": 971.441742703936
+     "together": 1224.813537574128
     }
    },
-   "memory": 100.078125,
-   "startup": 0.2672019579913467
+   "memory": 100.03125,
+   "startup": 0.22976441704668105
   },
   "paths": [
    {
@@ -91,38 +91,38 @@
     "walk"
    ]
   },
-  "first_start": 0.9259051671251655,
+  "first_start": 0.5072084579151124,
   "plain": {
    "paths": {
     "/": {
-     "median": 0.4302499582991004,
+     "median": 0.21993753034621477,
      "asked": 400,
      "together": null
     },
     "/score?steps=200000&seed=7&window=50": {
-     "median": 38.52958360221237,
-     "asked": 80,
-     "together": 25.817944763016197
+     "median": 33.00858347211033,
+     "asked": 92,
+     "together": 30.99075966124266
     }
    },
-   "memory": 114.671875,
-   "startup": 0.18425041600130498
+   "memory": 95.859375,
+   "startup": 0.1685476249549538
   },
   "boosted": {
    "paths": {
     "/": {
-     "median": 0.3831869689747691,
+     "median": 0.22779195569455624,
      "asked": 400,
      "together": null
     },
     "/score?steps=200000&seed=7&window=50": {
-     "median": 1.9953959854319692,
+     "median": 1.6022709896788,
      "asked": 400,
-     "together": 531.9620458850778
+     "together": 679.6482891597745
     }
    },
-   "memory": 58.890625,
-   "startup": 0.2369026669766754
+   "memory": 58.1875,
+   "startup": 0.17878487496636808
   },
   "paths": [
    {

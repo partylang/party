@@ -159,6 +159,58 @@ def pow(x, y) -> float:
     return _checked(_checked(_libm_pow(x, y), x), y)
 
 
+def sinh(x) -> float:
+    return _checked(_libm_sinh(x), x)
+
+
+def cosh(x) -> float:
+    return _checked(_libm_cosh(x), x)
+
+
+def tanh(x) -> float:
+    return _checked(_libm_tanh(x), x)
+
+
+def asinh(x) -> float:
+    return _checked(_libm_asinh(x), x)
+
+
+def atanh(x) -> float:
+    return _checked(_libm_atanh(x), x)
+
+
+def acosh(x) -> float:
+    return _checked(_libm_acosh(x), x)
+
+
+def expm1(x) -> float:
+    return _checked(_libm_expm1(x), x)
+
+
+def log1p(x) -> float:
+    return _checked(_libm_log1p(x), x)
+
+
+def erf(x) -> float:
+    return _checked(_libm_erf(x), x)
+
+
+def erfc(x) -> float:
+    return _checked(_libm_erfc(x), x)
+
+
+def cbrt(x) -> float:
+    return _checked(_libm_cbrt(x), x)
+
+
+def exp2(x) -> float:
+    return _checked(_libm_exp2(x), x)
+
+
+def hypot(x, y) -> float:
+    return _libm_hypot(x, y)
+
+
 def fabs(x) -> float:
     return _libm_fabs(x)
 

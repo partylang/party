@@ -16,7 +16,7 @@ from .regalloc import allocate
 RUNTIME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rt.py")
 
 
-def lower(source, filename, leak_check=False, fast=False):
+def lower(source, filename, leak_check=False, fast=None):
     with open(RUNTIME, encoding="utf-8") as f:
         rt_tree = ast.parse(f.read(), RUNTIME)
     low = Lowerer(source, filename, rt_tree, leak_check, fast=fast)
@@ -24,7 +24,7 @@ def lower(source, filename, leak_check=False, fast=False):
     return low
 
 
-def compile_source(source, filename, leak_check=False, fast=False):
+def compile_source(source, filename, leak_check=False, fast=None):
     """Returns the assembly for a Python program."""
     low = lower(source, filename, leak_check, fast)
     main = [f for f in low.functions if f.exported]
@@ -55,10 +55,11 @@ def main(argv=None):
                          "compiles becomes a binary that runs on the Python inside it")
     ap.add_argument("--no-auto", action="store_true",
                     help="with --hybrid: do not compile any function of a program that runs on CPython")
-    ap.add_argument("--fast", action="store_true",
-                    help="run matrix products that are written as loops over lists of floats on Apple's "
-                         "Accelerate. Their sums are then taken in another order: results agree with "
-                         "Python's to rounding, not to the last bit")
+    ap.add_argument("--exact", action="store_true",
+                    help="floats as Python computes them, to the last bit. Without it, a product of two "
+                         "matrices written as loops over lists of floats runs on Apple's Accelerate, which "
+                         "takes the sums in another order: the result agrees with Python's to rounding")
+    ap.add_argument("--fast", action="store_true", help=argparse.SUPPRESS)     # what party does anyway; 0.2.0 asked for it
     ap.add_argument("--leak-check", action="store_true",
                     help="make the program fail at exit if it leaked heap memory")
     ap.add_argument("--shared", action="store_true",
@@ -95,12 +96,13 @@ def main(argv=None):
             source = f.read()
     except (OSError, UnicodeDecodeError) as e:
         sys.exit(f"party: {args.source}: {e}")
-    link = ["-framework", "Accelerate"] if args.fast else []   # extra linker inputs
+    link = []   # extra linker inputs
+    fast = False if args.exact else None
     try:
         if args.ir:
-            text = "\n\n".join(f.dump() for f in lower(source, args.source, args.leak_check, args.fast).functions) + "\n"
+            text = "\n\n".join(f.dump() for f in lower(source, args.source, args.leak_check, fast).functions) + "\n"
         else:
-            text = compile_source(source, args.source, args.leak_check, args.fast)
+            text = compile_source(source, args.source, args.leak_check, fast)
     except SyntaxError as e:
         sys.exit(f"{args.source}:{e.lineno}: SyntaxError: {e.msg}")
     except CompileError as e:
@@ -141,6 +143,8 @@ def main(argv=None):
         with open(asm_path, "w", encoding="utf-8") as f:
             f.write(text)
         exe = args.output or (os.path.join(tmp, stem) if args.run else stem)
+        if "bl _cblas_" in text:       # a matrix product went to Accelerate
+            link = link + ["-framework", "Accelerate"]
         if subprocess.run(["cc", "-o", exe, asm_path] + link).returncode:
             sys.exit("party: the assembler rejected the generated code; this is a bug in Party")
         if args.run:

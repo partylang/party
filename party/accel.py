@@ -131,7 +131,8 @@ def build(path, out=None):
         with open(asm_path, "w", encoding="utf-8") as f:
             f.write(text)
         staged = os.path.join(tmp, "module.dylib")
-        done = subprocess.run(["cc", "-dynamiclib", "-o", staged, asm_path], capture_output=True, text=True)
+        more = ["-framework", "Accelerate"] if "bl _cblas_" in text else []    # a matrix product went there
+        done = subprocess.run(["cc", "-dynamiclib", "-o", staged, asm_path] + more, capture_output=True, text=True)
         if done.returncode:
             raise AccelError("the assembler rejected the generated code; this is a bug in Party\n" + done.stderr)
         partial = f"{out}.{os.getpid()}.tmp"    # other processes may be loading the same file

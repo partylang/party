@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Times gpt.py on CPython and as a Party binary, checks that both print the
-same, and writes results.json. It also times the binary that `party --fast`
-makes, whose matrix products run on Accelerate: that one must print the same
-losses to the four decimals shown, not the same bits. With --torch PYTHON it
-also times torch_gpt.py on that Python (one that has PyTorch), as a reference.
+"""Times gpt.py on CPython and as a Party binary, and writes results.json.
+The binary `party` makes runs its matrix products on Accelerate: it must print
+the same losses as CPython, to the four decimals shown. The one `party --exact`
+makes takes every sum in Python's order: it must print exactly what CPython
+prints. With --torch PYTHON it also times torch_gpt.py on that Python (one
+that has PyTorch), as a reference.
 
     python3 measure.py [--torch path/to/python] [--runs 3]
     python3 measure.py --text data/tiny_shakespeare.txt --runs 1      # after fetch.py; results-text.json
@@ -55,21 +56,21 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         binary = os.path.join(tmp, "gpt")
-        built = subprocess.run([sys.executable, "-m", "party", "--strict", "gpt.py", "-o", binary], capture_output=True, text=True, cwd=HERE, env=env)
+        built = subprocess.run([sys.executable, "-m", "party", "--strict", "--exact", "gpt.py", "-o", binary], capture_output=True, text=True, cwd=HERE, env=env)
         if built.returncode != 0:
             sys.exit("Party could not compile gpt.py to assembly:\n" + built.stderr)
         party_out, party_train, party_write = median_of([binary] + more, args.runs)
         quick = os.path.join(tmp, "gpt-fast")
-        built = subprocess.run([sys.executable, "-m", "party", "--strict", "--fast", "gpt.py", "-o", quick], capture_output=True, text=True, cwd=HERE, env=env)
+        built = subprocess.run([sys.executable, "-m", "party", "--strict", "gpt.py", "-o", quick], capture_output=True, text=True, cwd=HERE, env=env)
         if built.returncode != 0:
-            sys.exit("party --fast could not compile gpt.py:\n" + built.stderr)
+            sys.exit("Party could not compile gpt.py to assembly:\n" + built.stderr)
         fast_out, fast_train, fast_write = median_of([quick] + more, args.runs)
         python_out, python_train, python_write = median_of([sys.executable, "gpt.py"] + more, args.runs)
     same = party_out == python_out
     losses = lambda out: [line for line in out.splitlines() if "loss" in line]
     fast_same = losses(fast_out) == losses(party_out)
-    rows = [("CPython " + platform.python_version(), python_train, python_write), ("Party", party_train, party_write),
-            ("Party --fast", fast_train, fast_write)]
+    rows = [("CPython " + platform.python_version(), python_train, python_write), ("Party", fast_train, fast_write),
+            ("Party --exact", party_train, party_write)]
     result = {"python": platform.python_version(), "same_output": same, "runs": args.runs,
               "training": {"plain": python_train, "party": party_train}, "writing": {"plain": python_write, "party": party_write},
               "fast": {"training": fast_train, "writing": fast_write, "same_losses": fast_same, "same_text": fast_out == party_out},
@@ -83,9 +84,10 @@ def main():
     print(f"{'':16} {'training':>10} {'writing':>10}")
     for name, train, write in rows:
         print(f"{name:16} {train:9.3f}s {write:9.3f}s")
-    print(f"{'Party is':16} {python_train / party_train:9.1f}x {python_write / party_write:9.1f}x   faster than CPython")
-    print("same output from CPython and Party:", "yes" if same else "NO")
-    print("party --fast prints the same losses:", "yes" if fast_same else "NO", "| the same text:", "yes" if fast_out == party_out else "no")
+    print(f"{'Party is':16} {python_train / fast_train:9.1f}x {python_write / fast_write:9.1f}x   faster than CPython")
+    print(f"{'with --exact':16} {python_train / party_train:9.1f}x {python_write / party_write:9.1f}x")
+    print("Party prints the same losses as CPython:", "yes" if fast_same else "NO", "| the same text:", "yes" if fast_out == party_out else "no")
+    print("party --exact prints exactly what CPython prints:", "yes" if same else "NO")
     with open(os.path.join(HERE, "results-text.json" if args.text else "results.json"), "w") as f:
         json.dump(result, f, indent=1)
         f.write("\n")

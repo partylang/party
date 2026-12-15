@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""party --fast: nests of loops that are matrix products run on Accelerate.
-Every program here must print what Python prints (they round what they print),
-and must hold exactly as many calls to cblas_dgemm as it says."""
+"""Nests of loops that are matrix products run on Accelerate, unless --exact
+asks for Python's floats to the last bit. Every program here must print what
+Python prints either way (they round what they print), and must hold exactly
+as many calls to cblas_dgemm as it says, and none with --exact."""
 import os
 import re
 import subprocess
@@ -35,7 +36,7 @@ for name in sorted(f for f in os.listdir(HERE) if f.endswith(".py") and f != "ru
     expected = sum(2 if "(twice)" in line else 1 for line in source.splitlines() if "FAST" in line and '"""' in line)
     want = run([sys.executable, path])
     with tempfile.TemporaryDirectory() as tmp:
-        for mode, more in (("--fast", ["--fast"]), ("as written", [])):
+        for mode, more in (("as party builds it", []), ("--exact", ["--exact"])):
             binary = os.path.join(tmp, "program")
             built = run(PARTY + more + [path, "-o", binary])
             check(built[0] == 0, f"{name} {mode}: builds", built[2])
@@ -46,6 +47,6 @@ for name in sorted(f for f in os.listdir(HERE) if f.endswith(".py") and f != "ru
                   "\n".join(f"  {a!r}\n  {b!r}" for a, b in zip(want[1].splitlines(), got[1].splitlines()) if a != b)[:1500] + got[2][-500:])
             asm = run(PARTY + more + ["-S", "-o", "-", path])[1]
             calls = len(re.findall(r"bl _cblas_dgemm", asm))
-            check(calls == (expected if more else 0), f"{name} {mode}: {calls} calls to cblas_dgemm", f"expected {expected if more else 0}")
+            check(calls == (0 if more else expected), f"{name} {mode}: {calls} calls to cblas_dgemm", f"expected {0 if more else expected}")
 print(f"{failures} failed" if failures else "all passed")
 sys.exit(1 if failures else 0)

@@ -1,13 +1,13 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-banner-dark.svg">
-    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 33 times faster than CPython on its best benchmark, 9.2 times on average." width="100%">
+    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 34 times faster than CPython on its best benchmark, 9.5 times on average." width="100%">
   </picture>
 </div>
 
 <p align="center">
-  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-9.2%C3%97%20CPython-7000a3?style=for-the-badge" alt="9.2 times the speed of CPython"></a>
-  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-69%20of%2069-2ea44f?style=for-the-badge" alt="69 of 69 tests pass"></a>
+  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-9.5%C3%97%20CPython-7000a3?style=for-the-badge" alt="9.5 times the speed of CPython"></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-74%20of%2074-2ea44f?style=for-the-badge" alt="74 of 74 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>
@@ -80,22 +80,22 @@ $ ./fib
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
-  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 1.9 to 33.0 times faster than CPython 3.15.2" width="100%">
+  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 2.0 to 33.7 times faster than CPython 3.15.2" width="100%">
 </picture>
 
 | Benchmark | What it stresses | CPython 3.15.2 | Party | Speedup |
 |---|---|---:|---:|---:|
-| `nbody` | Float arithmetic: planets moving under gravity | 0.665 s | 0.020 s | **33.0×** |
-| `collatz` | Integer arithmetic in a tight loop | 2.151 s | 0.075 s | **28.5×** |
-| `matrix` | Nested lists: matrix multiplication | 0.447 s | 0.016 s | **28.4×** |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.622 s | 0.026 s | **24.0×** |
-| `fib` | Recursive calls | 0.772 s | 0.045 s | **17.0×** |
-| `queens` | Backtracking search: recursion with lists | 1.917 s | 0.184 s | **10.4×** |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.670 s | 0.020 s | **33.7×** |
+| `matrix` | Nested lists: matrix multiplication | 0.449 s | 0.015 s | **29.3×** |
+| `collatz` | Integer arithmetic in a tight loop | 2.191 s | 0.076 s | **29.0×** |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.628 s | 0.026 s | **23.9×** |
+| `fib` | Recursive calls | 0.786 s | 0.046 s | **17.2×** |
+| `queens` | Backtracking search: recursion with lists | 1.938 s | 0.186 s | **10.4×** |
 
-- **9.2× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
+- **9.5× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
 - **Same output, byte for byte**, checked on every run.
 - **1.5 MB of memory** where CPython needs about 14 MB, for the programs that do not hold much data.
-- **Where it gains least:** sorting, dicts and strings (1.9× to 2.5×). Their time goes into Party's runtime library, which is still simple.
+- **Where it gains least:** sorting, dicts and strings (2.0× to 2.5×). Their time goes into Party's runtime library, which is still simple.
 
 ```
 python3 bench/run.py        # measure it yourself
@@ -103,12 +103,11 @@ python3 bench/run.py        # measure it yourself
 
 ---
 
-## Four ways to run your Python
+## Three ways to run your Python
 
 | | Command | What you get |
 |---|---|---|
-| **Compiled** | `party app.py` | The whole program as assembly. No interpreter, starts instantly, 9× faster on average. What happens for programs inside [what Party compiles](docs/language.md); `--strict` insists on it; `--fast` also runs matrix products written as loops on Apple's Accelerate. |
-| **Hybrid** | `party app.py` | What the same command does for every other Python program, Django and FastAPI included: one binary that runs on the CPython it links, with its functions that only compute compiled automatically. |
+| **Built** | `party app.py` | The fastest binary Party can make of your program. When all of it is inside [what Party compiles](docs/language.md), that is pure assembly: no interpreter, starts instantly, 10× faster on average, and where Party knows a faster way to compute the same thing than the loops you wrote, it takes it. Every other Python program, Django and FastAPI included, becomes one binary that runs on the CPython it links, with its computing functions compiled. `--strict` asks for pure assembly or an error. |
 | **Boosted** | `python -m party.boost app.py` | Your program on your Python, unchanged, with the computing functions and methods of its own modules compiled. For a Django or FastAPI project, a training script, anything that will never be one binary. |
 | **Accelerator** | `party.accel.load("hot.py")` | Compiled functions inside an ordinary Python program. Keep your app, compile its hot loop. |
 
@@ -119,10 +118,10 @@ A Django site and a FastAPI service, run as they are with
 
 | Route | Plain Python 3.15 | Boosted | Faster |
 |---|---:|---:|---:|
-| Django 6.1: checks 60,000 card numbers | 51.8 ms | 2.21 ms | **23.4×** |
-| Django 6.1: prices 1,500 order sizes | 24.9 ms | 1.05 ms | **23.8×** |
-| FastAPI 0.168: scores a 200,000-step walk | 38.5 ms | 2.00 ms | **19.3×** |
-| Either: a route that does not compute | 0.3 ms | 0.3 ms | 1.0× |
+| Django 6.1: checks 60,000 card numbers | 43.7 ms | 1.86 ms | **23.5×** |
+| Django 6.1: prices 1,500 order sizes | 20.9 ms | 0.83 ms | **25.1×** |
+| FastAPI 0.168: scores a 200,000-step walk | 33.0 ms | 1.60 ms | **20.6×** |
+| Either: a route that does not compute | 0.2 ms | 0.2 ms | 1.0× |
 
 - **Same answers**, checked on every request, on Django 4.2 to 6.1, FastAPI
   0.110 and 0.168, and Python 3.12 to 3.15.
@@ -149,17 +148,20 @@ annotations.
 
 | The Python part of | Plain Python 3.15 | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: Q-learning on a grid, 60,000 episodes | 2.99 s | 90.9 ms | **32.9×** |
-| NumPy: k-means, a particle swarm and an agent, written as classes | 2.46 s | 116.6 ms | **21.1×** |
-| transformers: sampling, Viterbi and alignment over a model's `float32` output | 259.2 ms | 60.9 ms | **4.3×** |
-| MLX: making half a million training rows from text | 1.62 s | 196.1 ms | **8.3×** |
-| PyTorch: token error rate of 300 utterances | 1.56 s | 135.8 ms | **11.5×** |
-| PyTorch: making 76,800 labelled points | 286.2 ms | 17.0 ms | **16.8×** |
-| scikit-learn: a classifier's report over 100,000 rows | 205.8 ms | 57.5 ms | **3.6×** |
+| NumPy: Q-learning on a grid, 60,000 episodes | 2.85 s | 80.5 ms | **35.4×** |
+| NumPy: k-means, a particle swarm and an agent, written as classes | 2.21 s | 101.7 ms | **21.7×** |
+| transformers: sampling, Viterbi and alignment over a model's `float32` output | 242.3 ms | 59.4 ms | **4.1×** |
+| MLX: making half a million training rows from text | 1.43 s | 177.9 ms | **8.0×** |
+| PyTorch: token error rate of 300 utterances | 1.52 s | 110.1 ms | **13.8×** |
+| PyTorch: making 76,800 labelled points | 255.8 ms | 15.0 ms | **17.1×** |
+| scikit-learn: a classifier's report over 100,000 rows | 201.7 ms | 54.6 ms | **3.7×** |
 
 - **The frameworks' own work is unchanged**: fitting, predicting and training
-  take the same time. Whole programs, imports included, run 1.1× to 17.7×
+  take the same time. Whole programs, imports included, run 1.1× to 18.7×
   faster, depending on how much of them was Python loops.
+- **To take the framework's share too**, the model itself has to run on Party: written in
+  plain Python, as in [the transformer below](#a-transformer-in-plain-python), or on
+  [party.torch](docs/torch.md), which runs a PyTorch program on Party's own engine.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.
 - **Classes included.** A method that loops is compiled when it is first called
@@ -186,28 +188,29 @@ Two blocks, self-attention, hand-written gradients and Adam, in
 [one file of plain Python](demos/transformer/gpt.py) that imports nothing but `math`,
 `sys` and `time`. It is trained from random weights, then it writes.
 
-**On the sentences in the file** (15,888 weights, 240 steps):
+**On the sentences in the file** (15888 weights, 240 steps):
 
 | | Training | Writing |
 |---|---:|---:|
-| Plain Python 3.15.2 | 50.6 s | 3.53 s |
-| Party | 691 ms | 62 ms |
-| Party `--fast` | 171 ms | 17 ms |
-| PyTorch 2.15.0 | 351 ms | 95 ms |
+| Plain Python 3.15.2 | 51.1 s | 3.53 s |
+| Party | 170 ms | 17 ms |
+| Party `--exact` | 707 ms | 62 ms |
+| PyTorch 2.15.0 | 350 ms | 95 ms |
 
 **On Tiny Shakespeare from Hugging Face** (30,400 weights, 600 steps; the last tenth of the text is kept aside to test on):
 
 | | Training | Writing |
 |---|---:|---:|
-| Plain Python 3.15.2 | 402 s | 10.2 s |
-| Party | 5.46 s | 184 ms |
-| Party `--fast` | 987 ms | 38 ms |
-| PyTorch 2.15.0 | 1.12 s | 125 ms |
+| Plain Python 3.15.2 | 400 s | 10.2 s |
+| Party | 991 ms | 39 ms |
+| Party `--exact` | 5.51 s | 198 ms |
+| PyTorch 2.15.0 | 1.11 s | 124 ms |
 
-- **Party** prints what Python prints, byte for byte: the same losses and the same text. It is 73× and 74× faster at training, 57× and 56× at writing.
-- **`party --fast`** hands the matrix products in those loops to Apple's Accelerate. Sums are then taken in another order, so results agree with Python's to rounding, not to the last bit: here every loss printed, to four decimals, is the same. Training is 296× and 407× faster than Python.
-- **PyTorch** runs the same model, as a reference: `party --fast` trains it in 171 ms against 351 ms, and in 987 ms against 1.12 s.
-- **What the speed buys:** Python needs 402 s for those 600 steps. In 395 s Party (as written, no `--fast`) does 44,000. The loss on text it never saw goes from 2.3806 to 1.7807, and what it writes goes from letters to lines:
+- **Party** trains it 301× and 403× faster than Python and writes with it 208× and 261× faster. Every loss it prints, to four decimals, is the one Python prints, and here so is the text.
+- **Against PyTorch**, which runs the same model as a reference: Party trains it in 170 ms against 350 ms, and in 991 ms against 1.11 s.
+- **How:** God-level tuning. Where Party knows a faster way to compute what a nest of loops computes, it takes it: here the matrix products go to Apple's Accelerate, the engine PyTorch uses on a Mac. Sums are then taken in another order, so those results agree with Python's to rounding, not to the last bit.
+- **`party --exact`** takes every sum in Python's order and prints what Python prints, byte for byte. That is still 72× and 73× faster at training, 57× and 51× at writing.
+- **What the speed buys:** Python needs 400 s for those 600 steps. In 395 s Party with `--exact` does 44,000. The loss on text it never saw goes from 2.3806 to 1.7807, and what it writes goes from letters to lines:
 
 ```
 First the prince,
@@ -223,13 +226,13 @@ python3 measure.py                  # measure it yourself
 python3 fetch.py && python3 measure.py --text data/tiny_shakespeare.txt --runs 1
 ```
 
-How it is built, and what `--fast` recognises: [the demo's page](demos/transformer/README.md).
+How it is built, and what Party recognises in it: [the demo's page](demos/transformer/README.md).
 
 ## A real service
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/service-dark.svg">
-  <img src="docs/assets/service-light.svg" alt="The report endpoint of the example service takes 309 ms with its analytics in Python and 21 ms with them compiled by Party" width="100%">
+  <img src="docs/assets/service-light.svg" alt="The report endpoint of the example service takes 322 ms with its analytics in Python and 16 ms with them compiled by Party" width="100%">
 </picture>
 
 [`demos/shop/`](demos/shop) is a FastAPI app with a SQLite
@@ -244,7 +247,7 @@ fast.best_bundle(amounts, budget)              # runs as native code
 ```
 
 The endpoints that talk to the database answer in 0.3 to 0.5 ms either way.
-The endpoint that computes drops from **309 ms to 21 ms**. Measured over HTTP
+The endpoint that computes drops from **322 ms to 16 ms**. Measured over HTTP
 by [`measure.py`](demos/shop/measure.py); the full table is in
 [Performance](docs/performance.md#a-real-service).
 
@@ -257,7 +260,7 @@ CPython and as a Party binary, side by side.
 [`demos/`](demos) has seven programs that run with one command each: a compiled
 command-line tool, the accelerator, Flask, Django and FastAPI apps built as
 single binaries, and [a research paper's experiments](demos/artem-paper/README.md)
-reproduced in plain Python and compiled: the same numbers as CPython, 8 times
+reproduced in plain Python and compiled: the same numbers as CPython, 18 times
 faster.
 
 ```
@@ -285,7 +288,8 @@ counting route drops from 246 ms to 13 ms. [How to run them](demos/README.md).
 
 **Not compiled to assembly yet:** `**kwargs`, big integers,
 binary files, and anything whose type changes at run time. A program that uses
-them is built as a hybrid binary; with `--strict` it is rejected with the line
+them still builds: it runs on the CPython inside the binary, with its computing
+functions compiled. With `--strict` it is rejected with the line
 and the reason. The exact
 rules are in [Language](docs/language.md), and every known difference from
 CPython is in [Differences](docs/differences.md).
@@ -312,7 +316,7 @@ More in [How it works](docs/how-it-works.md).
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first program, the command line |
 | [Language](docs/language.md) · [Standard library](docs/standard-library.md) | What you can write |
-| [Hybrid binaries](docs/hybrid.md) · [Boost](docs/boost.md) · [Accelerator](docs/accelerator.md) | Running programs that need all of Python |
+| [Programs that need all of Python](docs/hybrid.md) · [Boost](docs/boost.md) · [Accelerator](docs/accelerator.md) · [party.torch](docs/torch.md) · [party.numpy](docs/numpy.md) | Running programs that need all of Python; the first cups: PyTorch and NumPy programs on Party's own engine |
 | [Performance](docs/performance.md) | Every measurement, and how to repeat it |
 | [Demos](demos/README.md) | Flask, Django, FastAPI, a command-line tool and the accelerator, one command each |
 | [Differences from Python](docs/differences.md) | Where a compiled program behaves differently |

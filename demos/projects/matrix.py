@@ -59,6 +59,21 @@ PROJECTS = [
     dict(name="NumPy pipeline", folder="numpy_pipeline", file="pipeline.py", args=["--rows", "2000000"], kind="script",
          pythons=["3.12", "3.13", "3.14", "3.15"], variants={"NumPy (latest)": ["numpy"], "NumPy 1.26": ["numpy==1.26.*"]},
          note="a command-line program with argparse"),
+    dict(name="scikit-learn report", folder="sklearn_report", file="report.py", args=["200000"], kind="script",
+         pythons=["3.12", "3.13", "3.14", "3.15"], variants={"scikit-learn (latest)": ["scikit-learn"]},
+         note="scikit-learn trains and predicts; loops over its arrays make the report"),
+    dict(name="PyTorch scoring", folder="torch_wer", file="score.py", args=["300", "600"], kind="script",
+         pythons=["3.14", "3.15"], variants={"PyTorch (latest)": ["torch", "numpy"]},
+         note="PyTorch predicts; loops over arrays of token ids count the errors"),
+    dict(name="NumPy Q-learning", folder="numpy_qlearning", file="train.py", args=["6000", "24"], kind="script",
+         pythons=["3.12", "3.13", "3.14", "3.15"], variants={"NumPy (latest)": ["numpy"], "NumPy 1.26": ["numpy==1.26.*"]},
+         note="reinforcement learning as loops over NumPy arrays"),
+    dict(name="MLX character model", folder="mlx_chars", file="train.py", args=["1500000", "300"], kind="script",
+         pythons=["3.12", "3.13", "3.14", "3.15"], variants={"MLX (latest)": ["mlx", "numpy"]},
+         note="loops that fill NumPy arrays make the training rows; MLX trains on them"),
+    dict(name="Transformers decoding", folder="hf_decode", file="run.py", args=["48", "24", "400"], kind="script",
+         pythons=["3.14", "3.15"], variants={"transformers (latest)": ["transformers", "torch", "numpy"]},
+         note="Hugging Face models hand back float32 arrays; loops over them sample, tag and align"),
     dict(name="Worker pool", folder="workers", file="main.py", args=["3000000", "4"], kind="script",
          pythons=["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"], variants={"standard library": []},
          note="multiprocessing with spawned workers: every worker is a new Python process that imports the module for itself"),
@@ -205,7 +220,8 @@ def run_script(python, project, spec, env, log_path, boosted):
 
 
 def reports(log_path):
-    """What the import hook said it compiled: {"catalog/pricing.py": ["count_valid", ...]} and what it left."""
+    """What Party said it compiled: {"catalog/pricing.py": ["count_valid", ...]} and what it left. A
+    function over NumPy arrays is reported when it is first called, with the arrays it was compiled for."""
     compiled, left = {}, {}
     try:
         with open(log_path) as f:
@@ -214,7 +230,9 @@ def reports(log_path):
                     continue
                 module, _, rest = line[8:].strip().partition(": ")
                 if rest.startswith("compiled "):
-                    compiled[module] = sorted(rest[9:].rsplit(" (", 1)[0].split(", "))
+                    what = rest[9:].rsplit(" (", 1)[0]
+                    names = [what.split(" for ")[0]] if " for " in what else what.split(", ")
+                    compiled[module] = sorted(set(compiled.get(module, [])) | set(names))
                 else:
                     left[module] = rest
     except OSError:

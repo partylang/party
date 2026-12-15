@@ -182,6 +182,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin)
                 values[st.targets[0].id] = st.value.value
         for name, value in values.items():
             (self.rt_globals if name in mutable else self.rt_consts)[name] = value
+        if self.shared:
+            self.rt_consts["HOSTED"] = 1
 
     def template(self, node, cls=None):
         a = node.args

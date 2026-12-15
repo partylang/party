@@ -11,6 +11,9 @@ compiled version runs when the arguments have the types it was compiled for;
 in every other case, and whenever it raises, the Python function runs. So the
 program behaves as it would without Party, only faster where Party could help.
 
+A function that works on NumPy arrays is compiled when it is first called,
+for the kind of arrays it is called with (arrays.py).
+
 The project is the folder of the program, or --root. Modules outside it (the
 standard library, site-packages, a virtual environment) are left alone, and
 so is a module Party can do nothing for. Every Python process the program
@@ -55,16 +58,25 @@ def boost(module, root):
     try:
         with open(path, encoding="utf-8") as f:
             source = f.read()
+    except (OSError, UnicodeDecodeError):
+        return []
+    shown = os.path.relpath(path, root)
+    try:        # functions that could work on NumPy arrays are compiled when they are first called (arrays.py)
+        from . import arrays
+        later = arrays.install(module, source, path, shown, cache_folder(path))
+    except Exception:
+        later = []
+    try:
         from . import accel, auto, autorun
         plan = auto.plan(source)
     except Exception:       # a Python too old for Party, or a file it cannot read: the module is as Python made it
-        return []
+        return later
     if plan is None:
-        return []
+        return later
     derived, busy, _reasons = plan
+    busy = [name for name in busy if name not in later]
     if not busy:
-        return []
-    shown = os.path.relpath(path, root)
+        return later
     began = time.perf_counter()
     try:
         copy = os.path.join(cache_folder(path), os.path.basename(path))
@@ -81,7 +93,7 @@ def boost(module, root):
     except Exception as e:
         why = str(e).splitlines()[0][:160] if str(e) else type(e).__name__
         print(f"[party] {shown}: left to CPython ({why})", file=sys.stderr, flush=True)
-        return []
+        return later
     done = []
     for name in sorted(busy):
         plain = module.__dict__.get(name)
@@ -90,7 +102,7 @@ def boost(module, root):
             done.append(name)
     if done:
         print(f"[party] {shown}: compiled {', '.join(done)} ({time.perf_counter() - began:.2f} s)", file=sys.stderr, flush=True)
-    return done
+    return later + done
 
 
 def install(root):

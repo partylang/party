@@ -139,6 +139,43 @@ The full tables, with throughput, start time and memory, are in
 [Performance](docs/performance.md#frameworks); how boosting works is in
 [Boost](docs/boost.md).
 
+## Machine learning
+
+Party does not make PyTorch, transformers, scikit-learn, NumPy or MLX
+themselves faster:
+they already run compiled code. It compiles the Python loops written around
+them, including loops over NumPy arrays, with no decorator and no type
+annotations.
+
+| The Python part of | Plain Python 3.15 | Boosted | Faster |
+|---|---:|---:|---:|
+| NumPy: Q-learning on a grid, 6,000 episodes | 436.9 ms | 25.1 ms | **17.4×** |
+| transformers: sampling, Viterbi and alignment over a model's `float32` output | 262.6 ms | 61.9 ms | **4.2×** |
+| MLX: making half a million training rows from text | 1.61 s | 260.9 ms | **6.2×** |
+| PyTorch: token error rate of 300 utterances | 1.69 s | 351.0 ms | **4.8×** |
+| PyTorch: making 76,800 labelled points | 280.1 ms | 70.0 ms | **4.0×** |
+| scikit-learn: a classifier's report over 100,000 rows | 213.3 ms | 65.6 ms | **3.3×** |
+
+- **The frameworks' own work is unchanged**: fitting, predicting and training
+  take the same time. Whole programs, imports included, run 1.1× to 4.4×
+  faster, depending on how much of them was Python loops.
+- **Same output** as plain Python on every Python and framework version
+  tried: [the results](demos/projects/RESULTS.md) have each one.
+- **`float32` included.** Arrays of `float64`, `float32`, `int64`, `int32` and
+  `uint8` are compiled, with `float32` arithmetic rounded at every step the
+  way NumPy does it, so results match to the last bit.
+- **Small arrays are timed.** Handing an array to compiled code costs a few
+  microseconds, which is more than a loop over a handful of numbers takes in
+  Python. So for small arrays Party times both versions on the first calls
+  and keeps the faster one.
+
+```
+python3 demos/projects/ml.py        # measure it yourself
+```
+
+Every stage of every program is in [Performance](docs/performance.md#machine-learning);
+what a loop over an array may do is in [Boost](docs/boost.md#numpy-arrays).
+
 ## A real service
 
 <picture>

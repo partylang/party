@@ -1,0 +1,201 @@
+[
+ {
+  "name": "transformers: sampling, tagging, aligning",
+  "python": "3.15.2",
+  "versions": {
+   "transformers": "5.27.1",
+   "torch": "2.15.0",
+   "numpy": "2.5.5"
+  },
+  "folder": "hf_decode",
+  "compiled": [
+   "align for float32[:, :], int64[:]",
+   "nucleus for float32[:], int64[:]",
+   "penalise_repeats for float32[:], int64[:]",
+   "pick for float32[:], int64[:]",
+   "softmax for float32[:]",
+   "viterbi for float32[:, :], float32[:, :]"
+  ],
+  "left": [],
+  "first_boosted_run": 4.5330794169567525,
+  "stages": [
+   {
+    "stage": "transformers: the models",
+    "plain": 0.0901,
+    "boosted": 0.0874
+   },
+   {
+    "stage": "decoding: plain Python over the float32 arrays",
+    "plain": 0.2626,
+    "boosted": 0.0619
+   }
+  ],
+  "whole": {
+   "plain": 1.9749218330252916,
+   "boosted": 1.8168167921248823
+  }
+ },
+ {
+  "name": "scikit-learn: a classifier's report",
+  "python": "3.15.2",
+  "versions": {
+   "scikit-learn": "1.10.0"
+  },
+  "folder": "sklearn_report",
+  "compiled": [
+   "average_precision for int64[:], int64[:]",
+   "calibration_error for float64[:], float64[:]",
+   "confusion for int64[:], int64[:]",
+   "log_loss for float64[:, :], int64[:]",
+   "top_k_accuracy for float64[:, :], int64[:]"
+  ],
+  "left": [],
+  "first_boosted_run": 2.7970651250798255,
+  "stages": [
+   {
+    "stage": "scikit-learn: data, training, predicting",
+    "plain": 0.1923,
+    "boosted": 0.1942
+   },
+   {
+    "stage": "the report: plain Python over the arrays",
+    "plain": 0.2133,
+    "boosted": 0.0656
+   }
+  ],
+  "whole": {
+   "plain": 0.9976005421485752,
+   "boosted": 0.8671347079798579
+  }
+ },
+ {
+  "name": "PyTorch: scoring a sequence model",
+  "python": "3.15.2",
+  "versions": {
+   "torch": "2.15.0",
+   "numpy": "2.5.5"
+  },
+  "folder": "torch_wer",
+  "compiled": [
+   "collapse_into for int64[:], int64[:]",
+   "edit_distance for int64[:], int64[:]"
+  ],
+  "left": [],
+  "first_boosted_run": 1.7155044169630855,
+  "stages": [
+   {
+    "stage": "PyTorch: the model's predictions",
+    "plain": 0.0535,
+    "boosted": 0.0531
+   },
+   {
+    "stage": "scoring: plain Python over the token ids",
+    "plain": 1.6936,
+    "boosted": 0.351
+   }
+  ],
+  "whole": {
+   "plain": 2.3294221670366824,
+   "boosted": 1.0109361251816154
+  }
+ },
+ {
+  "name": "NumPy: Q-learning",
+  "python": "3.15.2",
+  "versions": {
+   "numpy": "2.5.5"
+  },
+  "folder": "numpy_qlearning",
+  "compiled": [
+   "greedy_steps for float64[:, :], int64[:, :]",
+   "q_learning for float64[:, :], int64[:, :], float64[:]",
+   "values for float64[:, :]"
+  ],
+  "left": [],
+  "first_boosted_run": 1.4175189998932183,
+  "stages": [
+   {
+    "stage": "NumPy: the grid, the table, the random numbers",
+    "plain": 0.0129,
+    "boosted": 0.0124
+   },
+   {
+    "stage": "learning: plain Python over the arrays",
+    "plain": 0.4369,
+    "boosted": 0.0251
+   }
+  ],
+  "whole": {
+   "plain": 0.501335458829999,
+   "boosted": 0.11453416594304144
+  }
+ },
+ {
+  "name": "MLX: a character model",
+  "python": "3.15.2",
+  "versions": {
+   "mlx": "0.32.5",
+   "numpy": "2.5.5"
+  },
+  "folder": "mlx_chars",
+  "compiled": [
+   "encode for numbers",
+   "pair_counts for int64[:]",
+   "reordered for int64[:, :], int64[:]",
+   "shuffled for numbers",
+   "windows for int64[:]"
+  ],
+  "left": [],
+  "first_boosted_run": 3.124794458039105,
+  "stages": [
+   {
+    "stage": "the text",
+    "plain": 0.0408,
+    "boosted": 0.0422
+   },
+   {
+    "stage": "data: plain Python makes the training rows",
+    "plain": 1.6124,
+    "boosted": 0.2609
+   },
+   {
+    "stage": "MLX: training",
+    "plain": 0.1966,
+    "boosted": 0.1935
+   }
+  ],
+  "whole": {
+   "plain": 1.9420175410341471,
+   "boosted": 0.6208862911444157
+  }
+ },
+ {
+  "name": "PyTorch: training on made data",
+  "python": "3.15.2",
+  "versions": {
+   "torch": "2.15.0"
+  },
+  "folder": "torch_train",
+  "compiled": [
+   "escape_count, inside, labels"
+  ],
+  "left": [],
+  "first_boosted_run": 2.272427499992773,
+  "stages": [
+   {
+    "stage": "data: plain Python makes the labels",
+    "plain": 0.2801,
+    "boosted": 0.07
+   },
+   {
+    "stage": "PyTorch: training",
+    "plain": 0.8086,
+    "boosted": 0.8476
+   }
+  ],
+  "whole": {
+   "plain": 1.7044602921232581,
+   "boosted": 1.5984362920280546
+  }
+ }
+]

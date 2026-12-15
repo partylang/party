@@ -968,6 +968,14 @@ class DataMixin:
         self.release(v)
         return Val(reg, FLOAT)
 
+    def builtin___party_single(self, n):
+        """The float rounded to the nearest float32: what NumPy's float32 arithmetic gives after every
+        step. Not Python: party/arrays.py writes it into the functions it compiles."""
+        v = self.args(n, 1)[0]
+        out = self.new(FLOAT)
+        self.emit("fsingle", out, [self.as_float(v, n)])
+        return Val(out, FLOAT)
+
     def builtin_round(self, n):
         v = self.args(n, 1, 2)
         if len(v) == 2:     # round(x, places): a float stays a float, an int an int
@@ -1062,7 +1070,10 @@ class DataMixin:
         for i, v in enumerate(vals):
             skip = self.label()
             if i:   # a later value only wins when it is strictly smaller (or larger)
-                self.branch(keep if typ is INT else {"le": "fls", "ge": "fge"}[keep], best, v.reg, skip)
+                if typ is INT:
+                    self.branch(keep, best, v.reg, skip)
+                else:       # ... and never when one of the two is nan: "not smaller" is not "greater or equal" then
+                    self.branch({"le": "fpl", "ge": "fle"}[keep], v.reg, best, skip)
             self.emit("mov", best, [v.reg])
             self.place(skip)
         return Val(best, typ)

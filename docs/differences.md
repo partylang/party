@@ -17,6 +17,12 @@ cannot:
   `ValueError` (write `2.0 ** n`). A negative float to a fractional power
   raises `ValueError`; Python gives a complex number. Comparing an int beyond
   2**53 with a float converts the int first.
+- Sorting floats with a `nan` among them gives another order than Python's:
+  there is no one right order, and what comes out depends on which pairs a
+  sort compares. Compiled code that Python calls into (the accelerator, a
+  hybrid binary, a boosted run) raises `ValueError` for such a sort instead,
+  which hands the call back to Python where there is a Python version to run.
+  `sorted(xs, key=f)` with a `nan` among the keys is not caught.
 - An uncaught exception prints one line (`ValueError: message (file, line N)`)
   instead of a traceback. Errors raised inside the runtime have no line number.
 - When an exception leaves a function, what that function's variables held is

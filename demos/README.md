@@ -34,9 +34,10 @@ both.
 
 ## Whole projects, boosted
 
-[`projects/`](projects/README.md) holds six projects of the kinds people
-build (a Django site, a FastAPI service, a Flask app, a PyTorch training
-script, a NumPy pipeline, a pool of workers) and a runner that tries each on
+[`projects/`](projects/README.md) holds eleven projects of the kinds people
+build (a Django site, a FastAPI service, a Flask app, a pool of workers, a
+NumPy pipeline, and machine-learning programs on PyTorch, transformers, scikit-learn,
+NumPy and MLX) and a runner that tries each on
 every Python on the machine and several versions of each framework:
 
 ```

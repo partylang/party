@@ -1,6 +1,6 @@
 # Projects: real kinds of program, boosted
 
-Six small projects, each the shape of something people build, each with a
+Eleven small projects, each the shape of something people build, each with a
 module of plain Python that does the work. They answer one question: when a
 project is run with [`python -m party.boost`](../../docs/boost.md) (on Python,
 with Party compiling its own modules as they are imported), does it still do
@@ -14,6 +14,16 @@ exactly what it did, and how much faster is the part Party compiled?
 | [`torch_train/`](torch_train/) | a PyTorch training script | `train.py` | `features.py`: the loops that make the training data |
 | [`numpy_pipeline/`](numpy_pipeline/) | a command-line pipeline with argparse and NumPy | `pipeline.py --rows 2000000` | `stats.py`: passes over a list of integers |
 | [`workers/`](workers/) | a pool of worker processes | `main.py` | `primes.py`: each worker imports and runs it for itself |
+| [`sklearn_report/`](sklearn_report/) | a scikit-learn classifier and its report | `report.py 200000` | `metrics.py`: confusion matrix, top-k accuracy, calibration error, average precision, as loops over the arrays scikit-learn hands back |
+| [`torch_wer/`](torch_wer/) | a PyTorch sequence model and its score | `score.py 300 600` | `scoring.py`: CTC collapse and edit distance over arrays of token ids |
+| [`numpy_qlearning/`](numpy_qlearning/) | reinforcement learning with NumPy | `train.py 6000 24` | `learn.py`: tabular Q-learning, loops over the table and the grid |
+| [`mlx_chars/`](mlx_chars/) | a character model trained with MLX | `train.py 1500000 300` | `data.py`: text to ids, training rows, shuffling, as loops that fill arrays |
+| [`hf_decode/`](hf_decode/) | a GPT-2 and a BERT from Hugging Face `transformers`, and the decoding around them | `run.py 48 24 400` | `decode.py`: repetition penalty, softmax, nucleus sampling, Viterbi and dynamic time warping, over the models' `float32` output |
+
+The last five are machine-learning programs: a framework does one part of
+the work and Python loops over NumPy arrays do another. Party compiles those
+loops [when they are first called](../../docs/boost.md#numpy-arrays), for the
+arrays they are called with.
 
 To try one by hand, from a virtual environment that has the framework and
 Party:
@@ -44,6 +54,19 @@ start and the memory in use. The last run is in
 [`frameworks.json`](frameworks.json). It uses the virtual environments the
 matrix makes.
 
+## Machine learning, stage by stage
+
+```
+python3 demos/projects/ml.py                # the five above and the PyTorch training script
+```
+
+Each of these programs says how long each of its stages took. `ml.py` runs
+them plain and boosted in turns and prints, for every stage, both times: the
+framework's stages, which Party does not touch, and the stages that are
+Python loops. The last run is in
+[Performance](../../docs/performance.md#machine-learning) and
+[`ml.json`](ml.json).
+
 ## The matrix
 
 ```
@@ -54,7 +77,8 @@ python3 demos/projects/matrix.py --only flask --python 3.14
 
 `matrix.py` runs each project twice on each Python it finds (3.10 to 3.15)
 and each framework version it lists (Django 4.2, 5.2 and 6; FastAPI and Flask,
-old and current; PyTorch; NumPy 1 and 2): once on plain Python, once boosted.
+old and current; PyTorch; NumPy 1 and 2; scikit-learn; MLX; transformers): once on plain
+Python, once boosted.
 It compares every reply of the servers and everything the programs print, and
 writes what happened to [`RESULTS.md`](RESULTS.md). It makes its virtual
 environments under `demos/projects/.venvs/` (not kept in git) and needs the network

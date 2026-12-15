@@ -107,6 +107,7 @@ cap = 0             # buffer that collects output for str(), or 0
 exc_top = 0         # innermost active exception handler
 exc_cur = 0         # exception on its way to a handler
 host_err = 0        # shared libraries: the exception that ended the last call from the host
+HOSTED = 0          # 1 in a library that a Python calls into (set by the compiler): see list_sort
 in_buf = 0
 in_pos = 0
 in_len = 0
@@ -1564,6 +1565,16 @@ def list_sort(xs, d, reverse):
     if __load64(d) < 2:     # ints and bools are compared right here
         plain = 1
     items = __load64(xs + ITEMS)
+    if HOSTED and __load64(d) == 8:
+        # Floats with a nan among them have no one order: what comes out depends on which pairs the
+        # sort compares, and Python's sort compares other pairs than this one. A Python that called
+        # this code can run its own function instead, so tell it to.
+        i = 0
+        while i < n:
+            x = __load64(items + i * 8)
+            if __feq(x, x) == 0:
+                raise_new(__exc("ValueError"), __addr("floats with nan among them cannot be sorted the way Python sorts them"), 0)
+            i += 1
     a = items
     b = alloc(n * 8)
     width = 8

@@ -325,10 +325,14 @@ class FunctionEmitter:
             o(f"{op} d0, d0, d1")
             o(f"fmov {d}, d0")
             self.done(ins.dst)
-        elif op in ("fsqrt", "frint", "itof"):
+        elif op in ("fsqrt", "frint", "itof", "fsingle"):
             a, d = self.src(s[0], "x16"), self.dst(ins.dst)
             if op == "itof":
                 o(f"scvtf d0, {a}")
+            elif op == "fsingle":       # to single precision and back: the processor does the rounding
+                o(f"fmov d0, {a}")
+                o("fcvt s0, d0")
+                o("fcvt d0, s0")
             else:
                 o(f"fmov d0, {a}")
                 o(f"{'fsqrt' if op == 'fsqrt' else 'frint' + e} d0, d0")

@@ -23,6 +23,7 @@ than once; control flow is labels and jumps.
     nonnull a            extra = "attr" or "type": raise AttributeError / TypeError if a is None
     fadd fsub fmul fdiv  d, a, b    floats, as bits in ordinary registers
     fsqrt  d, a          itof d, a  (int to float)      frint d, a   extra = "m" floor, "p" ceil, "z" trunc, "n" nearest
+    fsingle d, a         a rounded to the nearest number that fits in 32 bits (a float32), still kept in 64
     fcset  d, a, b       extra = cond     fbr a, b      extra = (cond, label); conds are ARM's: eq ne mi ls gt ge ...
     ccall  d, args       extra = (symbol, number of leading float arguments, result is a float): a C library function
     tryenter rec         extra = handler label: save the stack state in an exception record
@@ -115,7 +116,7 @@ PURE = ("const", "addr", "mov", "loadg", "load", "cset", "cseti", "genself")
 # to be dropped (see `borrow`): nothing that can free an object or run other code.
 QUIET = frozenset("""comment const addr mov neg mvn add sub mul lsl asr and orr eor floordiv mod addi subi andi asri
     cset cseti br bri jmp label load loadidx loadg store storeidx incref nonnull umul
-    fadd fsub fmul fdiv fsqrt itof frint fcset fbr genself""".split())
+    fadd fsub fmul fdiv fsqrt itof frint fsingle fcset fbr genself""".split())
 NO_RETURN = ("_rt_raise_new",)
 JUMPS = {"jmp": lambda e: e, "br": lambda e: e[-1], "bri": lambda e: e[-1], "fbr": lambda e: e[-1],
          "tryenter": lambda e: e}

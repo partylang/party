@@ -713,6 +713,119 @@ class CompiledModule:
             raise
         return self._checked(self._split_at(flat, sizes))
 
+    def _from_array(self, a, kind):
+        """A new native list holding a copy of a NumPy array of float64 or
+        int64 ("d" or "q"): one list for one dimension ("d1"), a list of rows
+        for two ("d2"). The numbers are copied as one block."""
+        np = sys.modules["numpy"]
+        if kind[0] in "dq":
+            flat = a if a.flags.c_contiguous else np.ascontiguousarray(a)
+        else:       # float32 as float64, int32 and uint8 as int64: every one of their numbers has an exact twin
+            flat = a.astype(np.float64 if kind[0] == "f" else np.int64)
+        n = flat.size
+        p = self._checked(self._list_new(n, 1))
+        if n:
+            ctypes.memmove(peek(p + ITEMS), flat.__array_interface__["data"][0], 8 * n)
+            poke(p + LEN, n)
+        if kind[1] == "2":
+            p = self._split(p, array.array("q", [a.shape[1]]) * a.shape[0])
+        return p
+
+    def _to_array(self, p, kind):
+        """The numbers of a native list, or of a native list of rows of one
+        length, as a new NumPy array."""
+        np = sys.modules["numpy"]
+        if kind[1] == "2":
+            rows = peek(p + LEN)
+            flat = self._checked(self._flat(p, 0))
+            try:
+                return self._to_array(flat, kind[0] + "1").reshape(rows, -1)
+            finally:
+                self._decref(flat)
+        n = peek(p + LEN)
+        out = np.empty(n, np.float64 if kind[0] in "df" else np.int64)
+        if n:
+            ctypes.memmove(out.ctypes.data, peek(p + ITEMS), 8 * n)
+        return out if kind[0] in "dq" else out.astype({"f": np.float32, "i": np.int32, "B": np.uint8}[kind[0]])
+
+    def _array_caller(self, name, kinds, writes, result):
+        """call(args) for a compiled function some of whose parameters are
+        NumPy arrays: `kinds` has "d1", "q2" ... for those (float64, int64,
+        float32, int32 or uint8, as d q f i B, and the dimensions) and None
+        for the others. The compiled code works on copies; the arrays whose
+        positions are in `writes` get the numbers back when the call has
+        ended well, and are untouched when it raised. `result` says what to
+        hand back: ("none",), ("plain",) for the value as it is, ("numpy",)
+        for the value as a NumPy number, ("tagged",) for a pair of the value
+        and whether it is a NumPy number, ("param", i) for the array passed
+        at i, ("new", kind) for a new array."""
+        spec = self._manifest["functions"][name]
+        fn = self._raw(spec["symbol"], len(spec["params"]))
+        params = spec["params"]
+        into = [None if kind else writer(self, s) for kind, s in zip(kinds, spec["specs"])]
+        held = [heap(s) for s in spec["specs"]]
+        how = result[0]
+        scalar = spec["rspec"][1] if how == "tagged" else spec["rspec"]
+        read = reader(self, spec["rspec"]) if how in ("plain", "numpy", "tagged") else None
+        release = how == "plain" and heap(spec["rspec"])
+        pending, decref, lock = self._pending, self._decref, self._lock
+        flush_first = self._manifest["prints"]
+        writes = sorted(writes)
+
+        def call(args):
+            np = sys.modules["numpy"]
+            with lock:
+                words = []
+                try:
+                    for write, kind, value, pname in zip(into, kinds, args, params):
+                        words.append(self._from_array(value, kind) if kind else write(value, pname))
+                except BaseException:
+                    for p, h in zip(words, held):
+                        if h:
+                            decref(p)
+                    raise
+                for i in writes:        # the compiled function gives up what it is passed: keep these alive
+                    poke(words[i], peek(words[i]) + 1)
+                if flush_first:
+                    sys.stdout.flush()
+                value = fn(*words)
+                try:
+                    if not value and pending.value:
+                        raise self._error()
+                    for i in writes:
+                        args[i][...] = self._to_array(words[i], kinds[i]).reshape(args[i].shape)
+                finally:
+                    for i in writes:
+                        decref(words[i])
+                if how == "none":
+                    return None
+                if how == "param":
+                    return args[result[1]]
+                if how == "new":
+                    try:
+                        return self._to_array(value, result[1])
+                    finally:
+                        decref(value)
+                if how == "tagged":
+                    try:
+                        answer, numpy_number = read(value)
+                    finally:
+                        decref(value)
+                elif release:           # a list, a str ...: only from a function that never sees a NumPy number
+                    try:
+                        return read(value)
+                    finally:
+                        decref(value)
+                else:
+                    answer, numpy_number = (read(value) if read is not None else value), how == "numpy"
+                if numpy_number:
+                    if len(result) > 1 and result[1]:       # a float32, an int32 ...: said by the caller
+                        return getattr(np, result[1])(answer)
+                    return {"float": np.float64, "int": np.int64, "bool": np.bool_}[scalar](answer)
+                return answer
+
+        return call
+
     def _exception_class(self, names):
         """The Python exception class for a compiled one, given its name and its bases' names."""
         top = names[0]

@@ -81,14 +81,15 @@ def always_returns(body):
     return False
 
 
-def problem(fn, functions, constants, has_math):
-    """Why this function must stay with CPython, or None. Also returns what it calls."""
+def problem(fn, functions, constants, has_math, arrays=()):
+    """Why this function must stay with CPython, or None. Also returns what it calls.
+    `arrays` are parameters that the rules for list parameters do not apply to (see arrays.py)."""
     a = fn.args
     if fn.decorator_list or a.vararg or a.kwarg or a.kwonlyargs or a.posonlyargs or len(a.args) > 8:
         return "its signature (decorators, *args, keyword-only or more than 8 parameters)", set()
     if any(not isinstance(d, ast.Constant) for d in a.defaults):
         return "a default value that is not a literal", set()
-    kinds = [type_name(p.annotation) for p in a.args]
+    kinds = ["" if p.arg in arrays else type_name(p.annotation) for p in a.args]
     if None in kinds or type_name(fn.returns) is None:
         return "a parameter or result type that cannot cross into compiled code", set()
     returns = [node for node in own(fn) if isinstance(node, ast.Return)]
@@ -155,13 +156,8 @@ def works(fn):
                for n in ast.walk(fn))
 
 
-def plan(source):
-    """(source of a module holding the functions to compile, names worth calling
-    from Python, {name: why not} for the others), or None if there is nothing to do."""
-    tree = ast.parse(source)
-    functions = {st.name: st for st in tree.body if isinstance(st, ast.FunctionDef)}
-    has_math = any(isinstance(st, ast.Import) and [a.name for a in st.names] == ["math"] and not st.names[0].asname
-                   for st in tree.body)
+def constants_of(tree, functions):
+    """{NAME: its statement} for every NAME = literal that is assigned exactly once in the whole file."""
     stores = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -170,13 +166,32 @@ def plan(source):
             for name in node.names:
                 stores[name] = stores.get(name, 0) + 2
     constants = {}
-    for st in tree.body:    # NAME = literal, assigned exactly once in the whole file
-        if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) \
-                and isinstance(st.value, ast.Constant) and type(st.value.value) in (int, float, str, bool):
-            name = st.targets[0].id
-            text = st.value.value
-            if stores.get(name) == 1 and name not in functions and not (isinstance(text, str) and not text.isascii()):
-                constants[name] = st
+    for st in tree.body:
+        if not (isinstance(st, ast.Assign) and len(st.targets) == 1):
+            continue
+        target, value = st.targets[0], st.value
+        if isinstance(target, ast.Name):
+            pairs = [(target, value, st)]
+        elif isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple) and len(target.elts) == len(value.elts):
+            pairs = [(t, v, None) for t, v in zip(target.elts, value.elts)]     # A, B = 0, 1
+        else:
+            continue
+        for t, v, whole in pairs:
+            if isinstance(t, ast.Name) and isinstance(v, ast.Constant) and type(v.value) in (int, float, str, bool):
+                text = v.value
+                if stores.get(t.id) == 1 and t.id not in functions and not (isinstance(text, str) and not text.isascii()):
+                    constants[t.id] = whole or ast.fix_missing_locations(ast.Assign([ast.Name(t.id, ast.Store())], v, lineno=st.lineno, col_offset=0))
+    return constants
+
+
+def plan(source):
+    """(source of a module holding the functions to compile, names worth calling
+    from Python, {name: why not} for the others), or None if there is nothing to do."""
+    tree = ast.parse(source)
+    functions = {st.name: st for st in tree.body if isinstance(st, ast.FunctionDef)}
+    has_math = any(isinstance(st, ast.Import) and [a.name for a in st.names] == ["math"] and not st.names[0].asname
+                   for st in tree.body)
+    constants = constants_of(tree, functions)
     reasons, calls = {}, {}
     for name, fn in functions.items():
         why, called = problem(fn, functions, constants, has_math)

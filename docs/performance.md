@@ -177,9 +177,102 @@ Reading the tables:
 
 The same two projects on other versions (Django 4.2, 5.2 and 6.1; FastAPI
 0.110 and 0.168; Python 3.12 to 3.15) gave the same answers every time, at
-20× to 28× for Django and 8× to 9× for FastAPI:
+18× to 27× for Django and 8× to 10× for FastAPI:
 [`demos/projects/RESULTS.md`](../demos/projects/RESULTS.md), which also has
-Flask, PyTorch, NumPy and a worker pool.
+Flask, a worker pool and the machine-learning programs below.
+
+## Machine learning
+
+```
+python3 demos/projects/ml.py
+```
+
+Six programs in which a framework does one part of the work and Python
+loops do another, each run on plain Python and boosted (`python -m
+party.boost`). Every program reports how long each of its stages took, so
+the two parts can be told apart. The times are medians of five runs of each
+kind, taken in turns, with Python 3.15.2 on Apple silicon; both ways print
+the same, which the script checks.
+
+**transformers 5.27.1: sampling, tagging, aligning** ([`hf_decode/`](../demos/projects/hf_decode/)). A GPT-2 and a BERT built with Hugging Face `transformers` (small ones, weights from a seed, nothing downloaded) hand back `float32` arrays. [`decode.py`](../demos/projects/hf_decode/decode.py) does what comes after the model: a repetition penalty, softmax and nucleus sampling for each of 48 tokens written; Viterbi over the tag scores of 24 sentences; dynamic time warping of 60 tokens against 400 audio frames, the way word timestamps are made.
+
+| Stage | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| transformers: the models | 90.1 ms | 87.4 ms | 1.0× |
+| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 262.6 ms | 61.9 ms | **4.2×** |
+| The whole run, imports included | 1.97 s | 1.82 s | 1.1× |
+
+**scikit-learn 1.10.0: a classifier and its report** ([`sklearn_report/`](../demos/projects/sklearn_report/)). scikit-learn makes 200,000 rows, fits a logistic regression on half and predicts the rest. [`metrics.py`](../demos/projects/sklearn_report/metrics.py) then computes the confusion matrix, top-k accuracy, calibration error, log loss and average precision as loops over the arrays scikit-learn handed back.
+
+| Stage | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| scikit-learn: data, training, predicting | 192.3 ms | 194.2 ms | 1.0× |
+| The report: Python loops, and NumPy's sorting | 213.3 ms | 65.6 ms | **3.3×** |
+| The whole run, imports included | 997.6 ms | 867.1 ms | 1.2× |
+
+**PyTorch 2.15.0: scoring a sequence model** ([`torch_wer/`](../demos/projects/torch_wer/)). PyTorch predicts a token for each of 600 frames of 300 utterances. [`scoring.py`](../demos/projects/torch_wer/scoring.py) merges the repeats, drops the blanks and counts the edit distance to what was said: the token error rate that speech models are judged by, as loops over `int64` arrays.
+
+| Stage | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| PyTorch: the model's predictions | 53.5 ms | 53.1 ms | 1.0× |
+| Scoring: Python loops over the token ids | 1.69 s | 351.0 ms | **4.8×** |
+| The whole run, imports included | 2.33 s | 1.01 s | 2.3× |
+
+**NumPy 2.5.5: Q-learning** ([`numpy_qlearning/`](../demos/projects/numpy_qlearning/)). NumPy holds the grid, the table of values and the random numbers. [`learn.py`](../demos/projects/numpy_qlearning/learn.py) is the textbook algorithm, 6,000 episodes of it, reading and updating the table item by item.
+
+| Stage | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| NumPy: the grid, the table, the random numbers | 12.9 ms | 12.4 ms | 1.0× |
+| Learning: Python loops over the arrays | 436.9 ms | 25.1 ms | **17.4×** |
+| The whole run, imports included | 501.3 ms | 114.5 ms | 4.4× |
+
+**MLX 0.32.5: a character model** ([`mlx_chars/`](../demos/projects/mlx_chars/)). [`data.py`](../demos/projects/mlx_chars/data.py) turns 1.5 million characters into ids, cuts them into half a million training rows and shuffles them, with loops that fill NumPy arrays. MLX trains a small network on the rows for 300 steps.
+
+| Stage | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| Data: Python loops fill the training rows | 1.61 s | 260.9 ms | **6.2×** |
+| MLX: training | 196.6 ms | 193.5 ms | 1.0× |
+| The whole run, imports included | 1.94 s | 620.9 ms | 3.1× |
+
+**PyTorch 2.15.0: training on made data** ([`torch_train/`](../demos/projects/torch_train/)). [`features.py`](../demos/projects/torch_train/features.py) makes 76,800 labelled points in plain Python, with lists, and PyTorch trains on them for 30 epochs.
+
+| Stage | Plain Python | Boosted | Faster |
+|---|---:|---:|---:|
+| Data: Python loops make the labels | 280.1 ms | 70.0 ms | **4.0×** |
+| PyTorch: training | 808.6 ms | 847.6 ms | 1.0× |
+| The whole run, imports included | 1.70 s | 1.60 s | 1.1× |
+
+Reading the tables:
+
+- **The stages that are Python loops are 3.3× to 17.4× faster.** Party compiles the
+  functions in them to assembly, for the arrays they are called with.
+- **The frameworks' own stages do not change.** Fitting, predicting and
+  training already run in the frameworks' compiled code, on CPython either
+  way. Party does not make PyTorch, scikit-learn, NumPy or MLX themselves
+  faster.
+- **The whole run gains 1.1× to 4.4×**, depending on how much of it was Python
+  loops, with starting Python and importing the framework included. The
+  PyTorch training script gains least, training being nearly all of it, and
+  so does the transformers program, where importing the library takes 1.6 of
+  its 2 seconds.
+- **The scikit-learn report gains less than its functions do.** Those are 5×
+  to 21× faster one by one; the stage also sorts the scores with NumPy four
+  times and formats the output, which is the same either way.
+- **The first boosted run is slower** (1.4 to 4.5 s here): Party compiles each
+  function the first time it is called, a few tenths of a second each, and
+  keeps the result on disk.
+- **Arrays of `float64`, `float32`, `int64`, `int32` and `uint8` are compiled.**
+  `float32` is what models hand back, and NumPy computes with it its own way:
+  every sum and product is rounded to single precision, also when the other
+  number is one of Python's. The compiled code does the same, step for step,
+  so the results are the same to the last bit. Where it cannot be sure which
+  kind a number is, and for `**`, `//` and `%` on `float32`, the function is
+  left to Python. So are arrays of other types (`float16`, `bool`, `int16`).
+
+What an array may be used for in a compiled function, and how the results
+are kept the same as Python's, is in [Boost](boost.md#numpy-arrays). The same
+programs on other versions of Python and of the frameworks are in
+[`demos/projects/RESULTS.md`](../demos/projects/RESULTS.md).
 
 ## Compiled functions inside Python programs
 

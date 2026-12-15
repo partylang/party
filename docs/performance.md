@@ -198,59 +198,59 @@ the same, which the script checks.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| transformers: the models | 90.1 ms | 86.1 ms | 1.0× |
-| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 290.7 ms | 62.5 ms | **4.7×** |
-| The whole run, imports included | 1.97 s | 1.79 s | 1.1× |
+| transformers: the models | 94.3 ms | 92.2 ms | 1.0× |
+| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 281.4 ms | 69.3 ms | **4.1×** |
+| The whole run, imports included | 2.10 s | 1.94 s | 1.1× |
 
 **scikit-learn 1.10.0: a classifier and its report** ([`sklearn_report/`](../demos/projects/sklearn_report/)). scikit-learn makes 200,000 rows, fits a logistic regression on half and predicts the rest. [`metrics.py`](../demos/projects/sklearn_report/metrics.py) then computes the confusion matrix, top-k accuracy, calibration error, log loss and average precision as loops over the arrays scikit-learn handed back.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| scikit-learn: data, training, predicting | 194.7 ms | 195.1 ms | 1.0× |
-| The report: Python loops, and NumPy's sorting | 227.6 ms | 65.4 ms | **3.5×** |
-| The whole run, imports included | 984.0 ms | 863.3 ms | 1.1× |
+| scikit-learn: data, training, predicting | 199.0 ms | 194.5 ms | 1.0× |
+| The report: Python loops, and NumPy's sorting | 217.2 ms | 60.5 ms | **3.6×** |
+| The whole run, imports included | 998.7 ms | 875.8 ms | 1.1× |
 
 **PyTorch 2.15.0: scoring a sequence model** ([`torch_wer/`](../demos/projects/torch_wer/)). PyTorch predicts a token for each of 600 frames of 300 utterances. [`scoring.py`](../demos/projects/torch_wer/scoring.py) merges the repeats, drops the blanks and counts the edit distance to what was said: the token error rate that speech models are judged by, as loops over `int64` arrays.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| PyTorch: the model's predictions | 53.8 ms | 53.3 ms | 1.0× |
-| Scoring: Python loops over the token ids | 1.61 s | 135.8 ms | **11.9×** |
-| The whole run, imports included | 2.21 s | 753.9 ms | 2.9× |
+| PyTorch: the model's predictions | 54.1 ms | 54.8 ms | 1.0× |
+| Scoring: Python loops over the token ids | 1.69 s | 137.7 ms | **12.3×** |
+| The whole run, imports included | 2.29 s | 762.9 ms | 3.0× |
 
 **NumPy 2.5.5: Q-learning** ([`numpy_qlearning/`](../demos/projects/numpy_qlearning/)). NumPy holds the grid, the table of values and the random numbers. [`learn.py`](../demos/projects/numpy_qlearning/learn.py) is the textbook algorithm, 6,000 episodes of it, reading and updating the table item by item.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: the grid, the table, the random numbers | 12.2 ms | 11.3 ms | 1.1× |
-| Learning: Python loops over the arrays | 412.5 ms | 24.0 ms | **17.2×** |
-| The whole run, imports included | 472.0 ms | 107.0 ms | 4.4× |
+| NumPy: the grid, the table, the random numbers | 12.2 ms | 10.8 ms | 1.1× |
+| Learning: Python loops over the arrays | 427.1 ms | 26.4 ms | **16.2×** |
+| The whole run, imports included | 488.6 ms | 107.5 ms | 4.5× |
 
 **MLX 0.32.5: a character model** ([`mlx_chars/`](../demos/projects/mlx_chars/)). [`data.py`](../demos/projects/mlx_chars/data.py) turns 1.5 million characters into ids, cuts them into half a million training rows and shuffles them, with loops that fill NumPy arrays. MLX trains a small network on the rows for 300 steps.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops fill the training rows | 1.53 s | 263.1 ms | **5.8×** |
-| MLX: training | 186.6 ms | 186.8 ms | 1.0× |
-| The whole run, imports included | 1.84 s | 601.0 ms | 3.1× |
+| Data: Python loops fill the training rows | 1.62 s | 199.8 ms | **8.1×** |
+| MLX: training | 190.6 ms | 191.8 ms | 1.0× |
+| The whole run, imports included | 1.94 s | 549.5 ms | 3.5× |
 
 **PyTorch 2.15.0: training on made data** ([`torch_train/`](../demos/projects/torch_train/)). [`features.py`](../demos/projects/torch_train/features.py) makes 76,800 labelled points in plain Python, with lists, and PyTorch trains on them for 30 epochs.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops make the labels | 273.8 ms | 67.8 ms | **4.0×** |
-| PyTorch: training | 779.4 ms | 799.8 ms | 1.0× |
-| The whole run, imports included | 1.67 s | 1.47 s | 1.1× |
+| Data: Python loops make the labels | 278.6 ms | 69.9 ms | **4.0×** |
+| PyTorch: training | 812.5 ms | 828.0 ms | 1.0× |
+| The whole run, imports included | 1.75 s | 1.55 s | 1.1× |
 
 Reading the tables:
 
-- **The stages that are Python loops are 3.5× to 17.2× faster.** Party compiles the
+- **The stages that are Python loops are 3.6× to 16.2× faster.** Party compiles the
   functions in them to assembly, for the arrays they are called with.
 - **The frameworks' own stages do not change.** Fitting, predicting and
   training already run in the frameworks' compiled code, on CPython either
   way. Party does not make PyTorch, scikit-learn, NumPy or MLX themselves
   faster.
-- **The whole run gains 1.1× to 4.4×**, depending on how much of it was Python
+- **The whole run gains 1.1× to 4.5×**, depending on how much of it was Python
   loops, with starting Python and importing the framework included. The
   PyTorch training script gains least, training being nearly all of it, and
   so does the transformers program, where importing the library takes 1.6 of
@@ -258,7 +258,7 @@ Reading the tables:
 - **The scikit-learn report gains less than its functions do.** Those are 5×
   to 21× faster one by one; the stage also sorts the scores with NumPy four
   times and formats the output, which is the same either way.
-- **The first boosted run is slower** (1.5 to 4.5 s here): Party compiles each
+- **The first boosted run is slower** (1.7 to 4.9 s here): Party compiles each
   function the first time it is called, a few tenths of a second each, and
   keeps the result on disk.
 - **Arrays of `float64`, `float32`, `int64`, `int32` and `uint8` are compiled.**

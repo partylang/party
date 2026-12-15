@@ -756,3 +756,19 @@ def viterbi(emissions, transitions):
         last = back[s, last]
         path[s - 1] = last
     return path
+
+
+# ---- two dimensions: the corners of indexing
+
+def corner(g, i, j):
+    return g[i, j]
+
+
+def corner_rows(g, i, j):
+    row = g[i]
+    return row[j] + len(row) + g.shape[0] + len(g) + g.size
+
+
+def put_corner(g, i, j, value):
+    g[i][j] = value
+    g[i, j] += 1

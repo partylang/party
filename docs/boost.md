@@ -76,7 +76,9 @@ that does not say what it is takes what it is given, an array or a number.
 - gone through: `for x in a`, `enumerate(a)`, `zip(a, b)`, and for one
   dimension `sum(a)`, `min(a)`, `max(a)`, `sorted(a)`, `any(...)`, `all(...)`
 - taken a row of (`row = g[i]`, `for row in g`): the row is an array of one
-  dimension, and writing into it writes into the array, as in NumPy
+  dimension, and writing into it writes into the array, as in NumPy. An
+  array of two dimensions travels as one block, with nothing made for each
+  row, unless a row is passed on whole (to another function, to `sum()`)
 - passed to another function of the file, and returned
 - made: `np.zeros`, `np.ones`, `np.empty` (of `n` or `(n, m)`, with
   `dtype=np.float32` or another of the five, or without), `np.zeros_like`

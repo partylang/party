@@ -713,46 +713,60 @@ class CompiledModule:
             raise
         return self._checked(self._split_at(flat, sizes))
 
-    def _from_array(self, a, kind):
-        """A new native list holding a copy of a NumPy array of float64 or
-        int64 ("d" or "q"): one list for one dimension ("d1"), a list of rows
-        for two ("d2"). The numbers are copied as one block."""
+    def _from_array(self, a, kind, flat=False):
+        """A new native list holding a copy of a NumPy array ("d" float64, "q"
+        int64, "f" float32, "i" int32, "B" uint8): one list for one dimension
+        ("d1"), and for two ("d2") a list of rows, or with `flat` one list
+        that starts with the number of columns and goes on with the rows one
+        after the other. The numbers are copied as one block."""
         np = sys.modules["numpy"]
         if kind[0] in "dq":
-            flat = a if a.flags.c_contiguous else np.ascontiguousarray(a)
+            block = a if a.flags.c_contiguous else np.ascontiguousarray(a)
         else:       # float32 as float64, int32 and uint8 as int64: every one of their numbers has an exact twin
-            flat = a.astype(np.float64 if kind[0] == "f" else np.int64)
-        n = flat.size
-        p = self._checked(self._list_new(n, 1))
+            block = a.astype(np.float64 if kind[0] == "f" else np.int64)
+        n = block.size
+        lead = 1 if kind[1] == "2" and flat else 0
+        p = self._checked(self._list_new(n + lead, 1))
+        items = peek(p + ITEMS)
+        if lead:
+            columns = a.shape[1]
+            poke(items, struct.unpack("<q", struct.pack("<d", float(columns)))[0] if kind[0] in "df" else columns)
         if n:
-            ctypes.memmove(peek(p + ITEMS), flat.__array_interface__["data"][0], 8 * n)
-            poke(p + LEN, n)
-        if kind[1] == "2":
+            ctypes.memmove(items + 8 * lead, block.__array_interface__["data"][0], 8 * n)
+        poke(p + LEN, n + lead)
+        if kind[1] == "2" and not flat:
             p = self._split(p, array.array("q", [a.shape[1]]) * a.shape[0])
         return p
 
-    def _to_array(self, p, kind):
-        """The numbers of a native list, or of a native list of rows of one
-        length, as a new NumPy array."""
+    def _to_array(self, p, kind, flat=False):
+        """The numbers of a native list as a new NumPy array: of a list, of a
+        list of rows of one length, or with `flat` of one list that starts
+        with the number of columns."""
         np = sys.modules["numpy"]
-        if kind[1] == "2":
+        if kind[1] == "2" and not flat:
             rows = peek(p + LEN)
-            flat = self._checked(self._flat(p, 0))
+            joined = self._checked(self._flat(p, 0))
             try:
-                return self._to_array(flat, kind[0] + "1").reshape(rows, -1)
+                return self._to_array(joined, kind[0] + "1").reshape(rows, -1)
             finally:
-                self._decref(flat)
-        n = peek(p + LEN)
+                self._decref(joined)
+        lead = 1 if kind[1] == "2" else 0
+        n = peek(p + LEN) - lead
+        items = peek(p + ITEMS)
         out = np.empty(n, np.float64 if kind[0] in "df" else np.int64)
         if n:
-            ctypes.memmove(out.ctypes.data, peek(p + ITEMS), 8 * n)
+            ctypes.memmove(out.ctypes.data, items + 8 * lead, 8 * n)
+        if lead:
+            first = peek(items)
+            out = out.reshape(-1, int(float_out(first)) if kind[0] in "df" else first)
         return out if kind[0] in "dq" else out.astype({"f": np.float32, "i": np.int32, "B": np.uint8}[kind[0]])
 
-    def _array_caller(self, name, kinds, writes, result):
+    def _array_caller(self, name, kinds, writes, result, flat=False):
         """call(args) for a compiled function some of whose parameters are
         NumPy arrays: `kinds` has "d1", "q2" ... for those (float64, int64,
         float32, int32 or uint8, as d q f i B, and the dimensions) and None
-        for the others. The compiled code works on copies; the arrays whose
+        for the others. With `flat`, arrays of two dimensions travel as one
+        list (see _from_array). The compiled code works on copies; the arrays whose
         positions are in `writes` get the numbers back when the call has
         ended well, and are untouched when it raised. `result` says what to
         hand back: ("none",), ("plain",) for the value as it is, ("numpy",)
@@ -778,7 +792,7 @@ class CompiledModule:
                 words = []
                 try:
                     for write, kind, value, pname in zip(into, kinds, args, params):
-                        words.append(self._from_array(value, kind) if kind else write(value, pname))
+                        words.append(self._from_array(value, kind, flat) if kind else write(value, pname))
                 except BaseException:
                     for p, h in zip(words, held):
                         if h:
@@ -793,7 +807,7 @@ class CompiledModule:
                     if not value and pending.value:
                         raise self._error()
                     for i in writes:
-                        args[i][...] = self._to_array(words[i], kinds[i]).reshape(args[i].shape)
+                        args[i][...] = self._to_array(words[i], kinds[i], flat).reshape(args[i].shape)
                 finally:
                     for i in writes:
                         decref(words[i])
@@ -803,7 +817,7 @@ class CompiledModule:
                     return args[result[1]]
                 if how == "new":
                     try:
-                        return self._to_array(value, result[1])
+                        return self._to_array(value, result[1], flat)
                     finally:
                         decref(value)
                 if how == "tagged":

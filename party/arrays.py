@@ -97,6 +97,20 @@ HELPERS = {
     "__party_u1": "def __party_u1(x: int) -> int:\n    if x < 0 or x > 255:\n        raise OverflowError('does not fit in a uint8')\n    return x\n",
 }
 NEEDS = {"__party_sum_i": "__party_i4", "__party_sum_B": "__party_u1"}
+# An array of two dimensions as one list: the number of columns first, then the rows one after the
+# other. Item [i, j] is at i * columns + j + 1. The checks NumPy makes on i and j are made here.
+HELPERS.update({
+    "__party_cell": "def __party_cell(i: int, j: int, n: int, m: int) -> int:\n    if i < 0:\n        i += n\n    if j < 0:\n        j += m\n"
+                    "    if i < 0 or i >= n or j < 0 or j >= m:\n        raise IndexError('index out of range')\n    return i * m + j + 1\n",
+    "__party_row": "def __party_row(i: int, n: int, m: int) -> int:\n    if i < 0:\n        i += n\n    if i < 0 or i >= n:\n"
+                   "        raise IndexError('index out of range')\n    return i * m + 1\n",
+    "__party_rowcell": "def __party_rowcell(at: int, j: int, m: int) -> int:\n    if j < 0:\n        j += m\n    if j < 0 or j >= m:\n"
+                       "        raise IndexError('index out of range')\n    return at + j\n",
+    "__party_flat_d0": "def __party_flat_d0(n: int, m: int) -> list[float]:\n    if n <= 0 or m <= 0:\n        raise ValueError('an array of no items')\n    return [float(m)] + [0.0] * (n * m)\n",
+    "__party_flat_d1": "def __party_flat_d1(n: int, m: int) -> list[float]:\n    if n <= 0 or m <= 0:\n        raise ValueError('an array of no items')\n    return [float(m)] + [1.0] * (n * m)\n",
+    "__party_flat_q0": "def __party_flat_q0(n: int, m: int) -> list[int]:\n    if n <= 0 or m <= 0:\n        raise ValueError('an array of no items')\n    return [m] + [0] * (n * m)\n",
+    "__party_flat_q1": "def __party_flat_q1(n: int, m: int) -> list[int]:\n    if n <= 0 or m <= 0:\n        raise ValueError('an array of no items')\n    return [m] + [1] * (n * m)\n",
+})
 for _c, _t in (("d", "float"), ("q", "int")):
     for _v in (0, 1):
         _value = f"{_v}.0" if _c == "d" else str(_v)
@@ -255,22 +269,23 @@ class Module:
             self.plain = calls
         return self.plain
 
-    def instance(self, name, kinds):
+    def instance(self, name, kinds, flat=False):
         """The function `name` rewritten for these arrays (a kind such as "d1" for every parameter
-        that is an array, None for the others). Raises Refused."""
-        key = (name, kinds)
+        that is an array, None for the others). With `flat`, arrays of two dimensions are kept as
+        one list and not as a list of rows. Raises Refused."""
+        key = (name, kinds, flat)
         found = self.instances.get(key)
         if found is not None:
             if isinstance(found, Refused):
                 raise found
             return found            # also one that is still being made: a function that calls itself
         fn = self.functions[name]
-        made = self.instances[key] = Instance(name + "__" + "_".join(k or "x" for k in kinds), kinds)
+        made = self.instances[key] = Instance(name + "__" + "_".join(k or "x" for k in kinds) + ("__f" if flat else ""), kinds)
         if len(kinds) != len(fn.args.args):
             self.instances[key] = Refused("it is called with another number of arguments")
             raise self.instances[key]
         try:
-            Rewriter(self, fn, made).run()
+            Rewriter(self, fn, made, flat=flat).run()
         except Refused as why:
             self.instances[key] = why
             raise
@@ -292,9 +307,15 @@ class Module:
 
     def derived(self, name, kinds):
         """(source, name of the compiled function, positions of the arrays it writes into, what it
-        returns, whether it handles NumPy's numbers) for a call of `name` from Python with these
-        arguments. Raises Refused."""
-        root = self.instance(name, kinds)
+        returns, whether it handles NumPy's numbers, whether arrays of two dimensions are kept as
+        one list) for a call of `name` from Python with these arguments. Raises Refused."""
+        try:        # as one list if every use of them allows it: no list for every row to make and to copy
+            return self.put_together(name, kinds, True) + (True,)
+        except Refused:
+            return self.put_together(name, kinds, False) + (False,)
+
+    def put_together(self, name, kinds, flat):
+        root = self.instance(name, kinds, flat)
         result = root.result
         export = root
         if result[0] == "scalar":
@@ -304,7 +325,7 @@ class Module:
                 result = ("numpy", root.numpy)
             else:                   # some returns give a NumPy number and some a plain one: say which
                 export = Instance(root.name + "__t", kinds)
-                Rewriter(self, self.functions[name], export, tagged=True).run()
+                Rewriter(self, self.functions[name], export, tagged=True, flat=flat).run()
                 result = ("tagged", root.numpy)
         parts, seen, todo = [], set(), [export]
         plain = self.plain_functions()
@@ -350,6 +371,8 @@ class Scope:
         self.arrays = {}            # name -> kind
         self.origin = {}            # name -> position of the parameter its numbers belong to, or None
         self.rows = set()           # names that are a row of an array of two dimensions
+        self.row_base = {}          # such a name -> the array it is a row of; None if of more than one
+        self.flat = False           # arrays of two dimensions as one list (set by the Rewriter)
         self.params = [p.arg for p in fn.args.args]
         self.types = None           # name -> "int", "float" or "bool"; "?" when it is not one thing
         self.given = {}             # the same for the parameters that are numbers
@@ -425,7 +448,7 @@ class Scope:
         if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in self.module.candidates \
                 and value.func.id not in self.arrays and not value.keywords:
             try:
-                callee = self.module.instance(value.func.id, self.call_kinds(value.func.id, value.args))
+                callee = self.module.instance(value.func.id, self.call_kinds(value.func.id, value.args), self.flat)
             except Refused:
                 return None
             if callee.result and callee.result[0] == "new":
@@ -454,11 +477,17 @@ class Scope:
                     found = self.made(node.value)
                     if found:
                         changed |= self.add(node.targets[0].id, found)
+                        if found[2]:
+                            self.belongs(node.targets[0].id, node.value.value.id)
                 elif isinstance(node, (ast.For, ast.comprehension)):
                     for target, source in self.pairs(node.target, node.iter):
                         whole = self.arrays.get(source.id) if isinstance(source, ast.Name) else None
                         if whole and whole[1] == "2" and isinstance(target, ast.Name):
                             changed |= self.add(target.id, (whole[0] + "1", self.origin.get(source.id), True))
+                            self.belongs(target.id, source.id)
+
+    def belongs(self, row, base):
+        self.row_base[row] = base if self.row_base.get(row, base) == base else None
 
     def call_kinds(self, name, args):
         """What a call of another function of the file passes it: the kind of every array, and the
@@ -823,7 +852,7 @@ class Classes:
                 return (None, value[1], 1) if value[2] else (None, ("made", id(node)), 1)
             if name in self.module.candidates:
                 try:
-                    result = self.module.instance(name, self.scope.call_kinds(name, args)).result
+                    result = self.module.instance(name, self.scope.call_kinds(name, args), self.scope.flat).result
                 except (Refused, AttributeError):       # also when looking at a function that has no arrays of its own
                     return E, None, 0
                 if result is None:          # the function being looked at, calling itself: nothing is known yet
@@ -1355,7 +1384,7 @@ class Narrow:
                 if any(g is not None and g & NARROW for g in given):
                     self.note(node, None)       # a float32 handed on as a number: the other function would not know
                 try:
-                    callee = self.module.instance(name, scope.call_kinds(name, args))
+                    callee = self.module.instance(name, scope.call_kinds(name, args), scope.flat)
                 except Refused:
                     return frozenset("?")
                 return callee.atoms if callee.result and callee.result[0] == "scalar" else frozenset("?")
@@ -1406,9 +1435,11 @@ def call(name, *args):
 class Rewriter(ast.NodeTransformer):
     """Turns one function into the Python that Party compiles, for one combination of arrays."""
 
-    def __init__(self, module, fn, instance, tagged=False):
+    def __init__(self, module, fn, instance, tagged=False, flat=False):
         self.module, self.original, self.instance, self.tagged = module, fn, instance, tagged
+        self.flat = flat            # arrays of two dimensions are one list: columns first, then row after row
         self.scope = Scope(module, fn, instance.kinds)
+        self.scope.flat = flat
         self.tags = {}              # id of a `return value` -> 1 if it gives a NumPy number
         self.written = set()        # positions of the parameters whose arrays it writes into
         self.look = None            # the classes of the numbers of the function as it was written
@@ -1465,10 +1496,14 @@ class Rewriter(ast.NodeTransformer):
             self.shadowed = self.shadows()
         new.name = inst.name
         new.returns = None
+        opening = []
         for p, kind in zip(new.args.args, inst.kinds):
             if kind:
-                p.annotation = ast.parse(LISTS.get(kind, kind), mode="eval").body
-        new.body = self.statements(new.body)
+                whole = kind in WORDS and kind[1] == "2" and self.flat
+                p.annotation = ast.parse(LISTS[kind[0] + "1"] if whole else LISTS.get(kind, kind), mode="eval").body
+                if whole:
+                    opening += self.measured(p.arg)
+        new.body = opening + self.statements(new.body)
         ast.fix_missing_locations(new)
         known = dict(self.module.plain_functions())
         known.update((used.name if isinstance(used, Instance) else used, None) for used in inst.uses)
@@ -1708,9 +1743,92 @@ class Rewriter(ast.NodeTransformer):
 
     def array(self, node):
         """An expression that is an array, rewritten: the name, or the row."""
+        if self.flat and (isinstance(node, ast.Subscript) or node.id in self.scope.rows):
+            raise Refused("a row of an array used as a whole")      # there is no list for a row when the array is one list
         if isinstance(node, ast.Name):
             return node
         return ast.Subscript(node.value, self.visit(node.slice), ast.Load())
+
+    # ---- arrays of two dimensions as one list (self.flat)
+
+    def whole(self, name):
+        return self.flat and self.scope.arrays.get(name, "  ")[1] == "2"
+
+    def base(self, row):
+        """The array a row belongs to, when arrays are one list; None for a name that is not a row then."""
+        if not self.flat or row not in self.scope.rows:
+            return None
+        base = self.scope.row_base.get(row)
+        if base is None:
+            raise Refused(f"'{row}' is a row of more than one array")
+        return base
+
+    @staticmethod
+    def size(name, which):
+        return ast.Name(f"{name}__{'nm'[which]}", ast.Load())
+
+    def measured(self, name):
+        """The statements that set name__m and name__n from a list that holds such an array."""
+        return [ast.Assign([ast.Name(name + "__m", ast.Store())], call("int", ast.Subscript(ast.Name(name, ast.Load()), ast.Constant(0), ast.Load()))),
+                ast.Assign([ast.Name(name + "__n", ast.Store())],
+                           ast.BinOp(ast.BinOp(call("len", ast.Name(name, ast.Load())), ast.Sub(), ast.Constant(1)), ast.FloorDiv(), self.size(name, 1)))]
+
+    @staticmethod
+    def plain_index(node):
+        """Cheap to compute twice: a name, a number, or one operation on those."""
+        leaf = (ast.Name, ast.Constant)
+        return isinstance(node, leaf) or (isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult))
+                                          and isinstance(node.left, leaf) and isinstance(node.right, leaf))
+
+    def cell(self, name, i, j):
+        """Where item [i, j] is in the list: worked out in place when both are within the array (the
+        usual case), by a function that follows NumPy for the rest (a negative index, one too far)."""
+        self.use("__party_cell")
+        n, m = self.size(name, 0), self.size(name, 1)
+        if not (self.plain_index(i) and self.plain_index(j)):
+            return call("__party_cell", i, j, n, m)
+        inside = ast.BoolOp(ast.And(), [ast.Compare(ast.Constant(0), [ast.LtE(), ast.Lt()], [copy.deepcopy(i), self.size(name, 0)]),
+                                        ast.Compare(ast.Constant(0), [ast.LtE(), ast.Lt()], [copy.deepcopy(j), self.size(name, 1)])])
+        direct = ast.BinOp(ast.BinOp(ast.BinOp(copy.deepcopy(i), ast.Mult(), self.size(name, 1)), ast.Add(), copy.deepcopy(j)), ast.Add(), ast.Constant(1))
+        return ast.IfExp(inside, direct, call("__party_cell", i, j, n, m))
+
+    def in_row(self, row, base, j):
+        self.use("__party_rowcell")
+        start = ast.Name(row + "__o", ast.Load())
+        if not self.plain_index(j):
+            return call("__party_rowcell", start, j, self.size(base, 1))
+        inside = ast.Compare(ast.Constant(0), [ast.LtE(), ast.Lt()], [copy.deepcopy(j), self.size(base, 1)])
+        return ast.IfExp(inside, ast.BinOp(start, ast.Add(), copy.deepcopy(j)),
+                         call("__party_rowcell", ast.Name(row + "__o", ast.Load()), j, self.size(base, 1)))
+
+    def flat_loop(self, node):
+        """A loop over the rows of an array, or over the items of a row, when arrays are one list:
+        a loop over a range, with the row or the item found from the number. None for any other loop."""
+        scope, it, target = self.scope, node.iter, node.target
+        counted = isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "enumerate" and len(it.args) == 1 \
+            and not it.keywords and isinstance(target, ast.Tuple) and len(target.elts) == 2 and all(isinstance(t, ast.Name) for t in target.elts)
+        source = it.args[0] if counted else it
+        inner = target.elts[1] if counted else target
+        if not isinstance(source, ast.Name) or not isinstance(inner, ast.Name):
+            return None
+        name = source.id
+        if self.whole(name):
+            if self.base(inner.id) != name:
+                raise Refused(f"a loop over its array '{name}' that Party does not compile")
+            number = target.elts[0].id if counted else inner.id + "__i"
+            first = ast.Assign([ast.Name(inner.id + "__o", ast.Store())],
+                               ast.BinOp(ast.BinOp(ast.Name(number, ast.Load()), ast.Mult(), self.size(name, 1)), ast.Add(), ast.Constant(1)))
+            bound = self.size(name, 0)
+        elif self.base(name):
+            base = self.base(name)
+            number = target.elts[0].id if counted else name + "__k"
+            first = ast.Assign([ast.Name(inner.id, ast.Store())],
+                               ast.Subscript(ast.Name(base, ast.Load()),
+                                             ast.BinOp(ast.Name(name + "__o", ast.Load()), ast.Add(), ast.Name(number, ast.Load())), ast.Load()))
+            bound = self.size(base, 1)
+        else:
+            return None
+        return ast.For(ast.Name(number, ast.Store()), call("range", bound), [first] + self.statements(node.body), self.statements(node.orelse))
 
     def item(self, node, ctx):
         """An item of an array, rewritten, or None if `node` is not one: a[i], a[i, j], a[i][j]."""
@@ -1731,6 +1849,11 @@ class Rewriter(ast.NodeTransformer):
             raise Refused(f"more indexes than its array '{name}' has dimensions")
         if not isinstance(ctx, ast.Load):
             self.wrote(name)
+        if self.whole(name):
+            return ast.Subscript(ast.Name(name, ast.Load()), self.cell(name, self.visit(parts[0]), self.visit(parts[1])), ctx)
+        base = self.base(name)
+        if base:
+            return ast.Subscript(ast.Name(base, ast.Load()), self.in_row(name, base, self.visit(parts[0])), ctx)
         out = ast.Name(name, ast.Load())
         for i, part in enumerate(parts):
             out = ast.Subscript(out, self.visit(part), ctx if i == len(parts) - 1 else ast.Load())
@@ -1741,7 +1864,7 @@ class Rewriter(ast.NodeTransformer):
         name = target
         while isinstance(name, ast.Subscript):
             name = name.value
-        code = self.scope.arrays[name.id][0]
+        code = self.scope.arrays[name.id][0]        # for a row kept as part of one list, `name` is the array: the same kind
         if code == "d":
             return call("float", value)
         if code == "f":             # what goes into a float32 array is rounded to a float32
@@ -1810,17 +1933,52 @@ class Rewriter(ast.NodeTransformer):
         target, value = node.targets[0], node.value
         if isinstance(target, ast.Tuple) and len(target.elts) == 2 and isinstance(value, ast.Attribute) and value.attr == "shape" \
                 and scope.kind(value.value) and scope.kind(value.value)[1] == "2" and all(isinstance(t, ast.Name) for t in target.elts):
+            if self.flat and isinstance(value.value, ast.Name):
+                return [ast.Assign([target.elts[0]], self.size(value.value.id, 0)), ast.Assign([target.elts[1]], self.size(value.value.id, 1))]
             whole = self.array(value.value)
             return [ast.Assign([target.elts[0]], call("len", whole)),
                     ast.Assign([target.elts[1]], call("len", ast.Subscript(copy.deepcopy(whole), ast.Constant(0), ast.Load())))]
         if isinstance(target, ast.Name) and target.id in scope.arrays:
             if not scope.made(value):
                 raise Refused(f"'{target.id}' is an array in one place and something else in another")
+            if self.flat and (target.id in scope.rows or scope.arrays[target.id][1] == "2"):
+                return self.flat_assignment(target.id, value)
             return ast.Assign([target], self.new_array(value))
         put = self.item(target, ast.Store())
         if put is not None:
             return ast.Assign([put], self.stored(put, self.visit(value)))
         return self.generic_visit(node)
+
+    def flat_assignment(self, name, value):
+        """name = a row of an array, or name = a new array of two dimensions, when arrays are one list."""
+        scope = self.scope
+
+        def given(n, m, made):
+            return [ast.Assign([ast.Name(name + "__n", ast.Store())], n), ast.Assign([ast.Name(name + "__m", ast.Store())], m),
+                    ast.Assign([ast.Name(name, ast.Store())], made)]
+        if name in scope.rows:
+            base = self.base(name)
+            if not (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) and value.value.id == base):
+                raise Refused(f"'{name}' is given a row in a way Party does not compile")
+            self.use("__party_row")
+            return ast.Assign([ast.Name(name + "__o", ast.Store())], call("__party_row", self.visit(value.slice), self.size(base, 0), self.size(base, 1)))
+        kind = scope.arrays[name]
+        made = scope.numpy_call(value)
+        if made in MAKERS:
+            helper = f"__party_flat_{stored_as(kind[0])}{MAKERS[made]}"
+            self.use(helper)
+            rows, columns = value.args[0].elts
+            return given(self.visit(rows), self.visit(columns), call(helper, self.size(name, 0), self.size(name, 1)))
+        like = value.args[0] if made else value.func.value if isinstance(value.func, ast.Attribute) else None
+        if like is not None:
+            if not (isinstance(like, ast.Name) and self.whole(like.id)):
+                raise Refused(f"'{name}' is made in a way Party does not compile")
+            if made:
+                helper = f"__party_flat_{stored_as(kind[0])}{MAKERS[made[:-5]]}"
+                self.use(helper)
+                return given(self.size(like.id, 0), self.size(like.id, 1), call(helper, self.size(name, 0), self.size(name, 1)))
+            return given(self.size(like.id, 0), self.size(like.id, 1), ast.Call(ast.Attribute(ast.Name(like.id, ast.Load()), "copy", ast.Load()), [], []))
+        return [ast.Assign([ast.Name(name, ast.Store())], self.visit_Call(value))] + self.measured(name)       # from another function
 
     def visit_AugAssign(self, node):
         recipe = self.how(node)
@@ -1842,6 +2000,10 @@ class Rewriter(ast.NodeTransformer):
         return self.followed(node, self.generic_visit(node))
 
     def visit_For(self, node):
+        if self.flat:
+            over_rows = self.flat_loop(node)
+            if over_rows is not None:
+                return over_rows
         node.iter = self.source(node.iter)
         node.target = self.target(node.target)
         node.body = self.statements(node.body)
@@ -1878,6 +2040,8 @@ class Rewriter(ast.NodeTransformer):
     def source(self, node):
         """What a loop goes through: an array, or enumerate() or zip() of arrays, or anything else."""
         if self.scope.kind(node):
+            if self.flat and isinstance(node, ast.Name) and self.whole(node.id):
+                raise Refused(f"a loop over its array '{node.id}' that Party does not compile")
             return self.array(node)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("enumerate", "zip") and not node.keywords:
             node.args = [self.source(a) for a in node.args]
@@ -1910,8 +2074,11 @@ class Rewriter(ast.NodeTransformer):
     def visit_Subscript(self, node):
         scope = self.scope
         if isinstance(node.value, ast.Attribute) and node.value.attr == "shape" and scope.kind(node.value.value):
-            whole, kind = self.array(node.value.value), scope.kind(node.value.value)
             which = node.slice.value if isinstance(node.slice, ast.Constant) else None
+            measured = self.flat_length(node.value.value, which)
+            if measured is not None:
+                return measured
+            whole, kind = self.array(node.value.value), scope.kind(node.value.value)
             if which == 0:
                 return call("len", whole)
             if which == 1 and kind[1] == "2":
@@ -1926,6 +2093,13 @@ class Rewriter(ast.NodeTransformer):
         scope = self.scope
         kind = scope.kind(node.value)
         if kind:
+            if node.attr == "ndim":
+                return ast.Constant(int(kind[1]))
+            if node.attr == "size" and self.flat and isinstance(node.value, ast.Name):
+                if self.whole(node.value.id):
+                    return ast.BinOp(self.size(node.value.id, 0), ast.Mult(), self.size(node.value.id, 1))
+                if self.base(node.value.id):
+                    return self.size(self.base(node.value.id), 1)
             whole = self.array(node.value)
             if node.attr == "size":
                 if kind[1] == "1":
@@ -1940,10 +2114,29 @@ class Rewriter(ast.NodeTransformer):
             raise Refused(f"np.{node.attr}")
         return self.generic_visit(node)
 
+    def flat_length(self, node, which):
+        """len() of an array of two dimensions or of a row, or .shape[which] of one, when arrays are
+        one list: the number kept beside the list. None for anything else."""
+        if not self.flat:
+            return None
+        if isinstance(node, ast.Name):
+            if self.whole(node.id) and which in (0, 1):
+                return self.size(node.id, which)
+            base = self.base(node.id)
+            return self.size(base, 1) if base and which == 0 else None
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and self.whole(node.value.id) and which == 0 \
+                and not isinstance(node.slice, (ast.Slice, ast.Tuple)):
+            return self.size(node.value.id, 1)          # len(g[i]): every row is as long
+        return None
+
     def visit_Call(self, node):
         scope = self.scope
         f = node.func
         recipe = self.how(node)
+        if isinstance(f, ast.Name) and f.id == "len" and len(node.args) == 1 and not node.keywords and scope.kind(node.args[0]):
+            measured = self.flat_length(node.args[0], 0)
+            if measured is not None:
+                return measured
         made = scope.numpy_call(node)
         if made:
             if made in ("sqrt", "abs", "fabs") and len(node.args) == 1 and not node.keywords:
@@ -1964,7 +2157,7 @@ class Rewriter(ast.NodeTransformer):
             if name in self.module.candidates:
                 if node.keywords:
                     raise Refused(f"a call of {name}() with keywords")
-                callee = self.module.instance(name, scope.call_kinds(name, node.args))
+                callee = self.module.instance(name, scope.call_kinds(name, node.args), self.flat)
                 self.use(callee)
                 for i, (arg, kind) in enumerate(zip(node.args, kinds)):
                     if kind and i in callee.writes:
@@ -2068,7 +2261,7 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
             began = time.perf_counter()
             try:
                 from . import accel
-                derived, export, writes, result, strict = about.derived(name, key)
+                derived, export, writes, result, strict, flat = about.derived(name, key)
                 stem = os.path.splitext(os.path.basename(path))[0]
                 copy_path = os.path.join(folder, f"{stem}__{name}__{'_'.join(k or 'x' for k in key)}.py")
                 try:
@@ -2086,12 +2279,12 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
                 scalar = spec["rspec"][1] if result[0] == "tagged" else spec["rspec"]
                 if result[0] in ("plain", "numpy", "tagged") and scalar not in ("int", "float", "bool") and (strict or result[0] != "plain"):
                     raise Refused("it returns something that is neither a number nor an array")
-                if result[0] == "new" and spec["rspec"] != accel_list(result[1]):
+                if result[0] == "new" and spec["rspec"] != accel_list(result[1][0] + "1" if flat else result[1]):
                     raise Refused("the array it returns is not of one type")
                 if result[0] in ("none", "param") and spec["rspec"] != "none":
                     raise Refused("it returns something on a path where Python gives None")
                 kinds = [k if k in WORDS else None for k in key]
-                fast = guarded(library._array_caller(export, kinds, writes, result), writes, [i for i, k in enumerate(kinds) if k])
+                fast = guarded(library._array_caller(export, kinds, writes, result, flat), writes, [i for i, k in enumerate(kinds) if k])
                 report(f"compiled {name} for {what} ({time.perf_counter() - began:.2f} s)")
             except Refused as why:
                 fast = None
@@ -2156,7 +2349,9 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
                             if state is False:
                                 counts[1] += 1
                                 return plain(*args, **kwargs)
-                            if state is None and size > SMALL:
+                            if size > SMALL and (state is None or state[0] < 0):
+                                # Larger arrays: two compiled calls first (the very first is slow for other
+                                # reasons). Only if one was quick is Python given its turns.
                                 began = clock()
                                 try:
                                     result = fast(args)
@@ -2165,7 +2360,11 @@ def dispatcher(plain, about, name, path, shown, folder, trial=True):
                                     return plain(*args, **kwargs)
                                 took = clock() - began
                                 counts[0] += 1
-                                trials[where] = [1, took, float("inf")] if took < QUICK else True
+                                if state is None:
+                                    trials[where] = [-1, took, float("inf")]
+                                else:
+                                    best = min(took, state[1])
+                                    trials[where] = [1, best, float("inf")] if best < QUICK else True
                                 return result
                             if state is None:
                                 state = trials[where] = [0, float("inf"), float("inf")]

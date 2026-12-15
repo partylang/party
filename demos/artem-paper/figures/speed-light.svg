@@ -4,32 +4,32 @@
 <text x="24.0" y="56.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#666666" text-anchor="start">Same file, same printed numbers. CPython 3.15.2: 31.1 s for all six. Party: 3.9 s.</text>
 <text x="24.0" y="100.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">samplers</text>
 <text x="24.0" y="116.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#666666" text-anchor="start">three samplers, 9 step counts, and the MMD</text>
-<path d="M300,90 h326.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-326.0 z" fill="#f47230"/>
+<path d="M300,90 h326.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-326.0 z" fill="#e81ca2"/>
 <text x="640.0" y="105.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">9.7×</text>
 <text x="688.0" y="105.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#666666" text-anchor="start">10.81 s to 1.12 s</text>
 <text x="24.0" y="144.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">guided</text>
 <text x="24.0" y="160.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#666666" text-anchor="start">guided sampling with two models</text>
-<path d="M300,134 h287.8 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-287.8 z" fill="#f47230"/>
+<path d="M300,134 h287.8 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-287.8 z" fill="#e81ca2"/>
 <text x="601.8" y="149.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">8.6×</text>
 <text x="649.8" y="149.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#666666" text-anchor="start">14.27 s to 1.67 s</text>
 <text x="24.0" y="188.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">rule</text>
 <text x="24.0" y="204.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#666666" text-anchor="start">fitting the rule at 6 noise levels</text>
-<path d="M300,178 h282.7 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-282.7 z" fill="#f47230"/>
+<path d="M300,178 h282.7 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-282.7 z" fill="#e81ca2"/>
 <text x="596.7" y="193.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">8.4×</text>
 <text x="644.7" y="193.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#666666" text-anchor="start">0.42 s to 0.05 s</text>
 <text x="24.0" y="232.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">deficit</text>
 <text x="24.0" y="248.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#666666" text-anchor="start">exact posterior at 120,000 noisy points</text>
-<path d="M300,222 h281.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-281.3 z" fill="#f47230"/>
+<path d="M300,222 h281.3 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-281.3 z" fill="#e81ca2"/>
 <text x="595.3" y="237.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">8.4×</text>
 <text x="643.3" y="237.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#666666" text-anchor="start">0.36 s to 0.04 s</text>
 <text x="24.0" y="276.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">checkpoint</text>
 <text x="24.0" y="292.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#666666" text-anchor="start">12,288 models: checkpoints and independent</text>
-<path d="M300,266 h174.1 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-174.1 z" fill="#f47230"/>
+<path d="M300,266 h174.1 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-174.1 z" fill="#e81ca2"/>
 <text x="488.1" y="281.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">5.2×</text>
 <text x="536.1" y="281.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#666666" text-anchor="start">1.45 s to 0.28 s</text>
 <text x="24.0" y="320.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">retrain</text>
 <text x="24.0" y="336.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#666666" text-anchor="start">7,168 retrained models, up to 4,096 points each</text>
-<path d="M300,310 h169.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-169.0 z" fill="#f47230"/>
+<path d="M300,310 h169.0 a4,4 0 0 1 4,4 v12 a4,4 0 0 1 -4,4 h-169.0 z" fill="#e81ca2"/>
 <text x="483.0" y="325.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#191919" text-anchor="start">5.1×</text>
 <text x="531.0" y="325.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#666666" text-anchor="start">3.77 s to 0.74 s</text>
 <text x="24.0" y="384.0" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#666666" text-anchor="start">Whole-process wall-clock time, best of the runs, measured by measure.py.</text>

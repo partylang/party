@@ -15,9 +15,10 @@
   --ink: #16181d;
   --muted: #5b6270;
   --line: #dde1e7;
-  --weak: #257de0;
-  --strong: #f47230;
-  --guided: #00b894;
+  --weak: #008ee6;
+  --strong: #ff4e0d;
+  --guided: #e81ca2;
+  --party: #e81ca2;
   --sans: "IBM Plex Sans", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -25,13 +26,13 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #101113; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030;
-    --weak: #338ced; --strong: #e76624; --guided: #00a888;
+    --weak: #008ee6; --strong: #ff4e0d; --guided: #e81ca2;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #101113; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030;
-  --weak: #338ced; --strong: #e76624; --guided: #00a888;
+  --weak: #008ee6; --strong: #ff4e0d; --guided: #e81ca2;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -164,7 +165,7 @@ footer { font-size: 14px; color: var(--muted); display: flex; flex-direction: co
   <h2 id="h-race">The six experiments: CPython against the Party binary</h2>
   <p class="lede" id="race-lede"></p>
   <div class="side">
-    <div class="lane"><span class="name">Party</span><div class="track"><div class="bar" id="bar-party" style="background:var(--strong)"></div></div><span class="num time" id="time-party">0.0 s</span></div>
+    <div class="lane"><span class="name">Party</span><div class="track"><div class="bar" id="bar-party" style="background:var(--party)"></div></div><span class="num time" id="time-party">0.0 s</span></div>
     <div class="lane"><span class="name">CPython</span><div class="track"><div class="bar" id="bar-python" style="background:var(--muted)"></div></div><span class="num time" id="time-python">0.0 s</span></div>
     <div class="row"><button class="primary" id="race" type="button">Run the race in real time</button><button id="race-fast" type="button">Run it 5× faster</button><span class="source" id="race-note"></span></div>
   </div>

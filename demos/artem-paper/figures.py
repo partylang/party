@@ -11,13 +11,14 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 POINTS = os.path.join(HERE, "build", "points")
 SANS = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
-# Three series colours, checked with the palette validator on each surface;
+# Three series colours, all from the Party icon (its blue, its flame orange,
+# its magenta), checked with the palette validator on each surface, every pair;
 # every series is also named in words, and the README has the numbers as tables.
 THEMES = {
     "dark": {"surface": "#191919", "text": "#efefef", "muted": "#9c9c9c", "grid": "#303030",
-             "weak": "#338ced", "strong": "#e76624", "guided": "#00a888", "bar": "#e76624", "band": "#2a2a2a"},
+             "weak": "#008ee6", "strong": "#ff4e0d", "guided": "#e81ca2", "bar": "#e81ca2", "band": "#2a2a2a"},
     "light": {"surface": "#ffffff", "text": "#191919", "muted": "#666666", "grid": "#e4e4e4",
-              "weak": "#257de0", "strong": "#f47230", "guided": "#00b894", "bar": "#f47230", "band": "#f0f0f0"},
+              "weak": "#008ee6", "strong": "#ff4e0d", "guided": "#e81ca2", "bar": "#e81ca2", "band": "#f0f0f0"},
 }
 WHAT = {"deficit": "exact posterior at 120,000 noisy points", "retrain": "7,168 retrained models, up to 4,096 points each",
         "checkpoint": "12,288 models: checkpoints and independent", "rule": "fitting the rule at 6 noise levels",

@@ -139,6 +139,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             with open(os.path.join(HERE, "page.html"), "rb") as f:
                 self.reply(200, f.read(), "text/html")
+        elif self.path == "/icon.svg":      # the Party icon, as the docs have it
+            with open(os.path.join(ROOT, "docs", "assets", "icon.svg"), "rb") as f:
+                self.reply(200, f.read(), "image/svg+xml")
         elif self.path == "/api/examples":
             self.reply(200, {"examples": examples(), "python": sys.version.split()[0],
                              "limit_seconds": LIMIT_SECONDS})

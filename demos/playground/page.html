@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Party playground</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
 /* Layout idea: the code on the left, the race and its results on the right; outputs underneath. */
 :root {
   --bg: #f4f5f7; --surface: #ffffff; --ink: #16181d; --muted: #5b6270; --line: #dde1e7;
-  --party: #f47230; --python: #257de0; --good: #0c8a3e; --bad: #c62828;
+  --party: #e81ca2; --python: #257de0; --good: #0c8a3e; --bad: #c62828;
   --sans: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -16,13 +17,13 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #101113; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030;
-    --party: #e76624; --python: #338ced; --good: #3fbf6f; --bad: #ef6b6b;
+    --party: #e81ca2; --python: #338ced; --good: #3fbf6f; --bad: #ef6b6b;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #101113; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030;
-  --party: #e76624; --python: #338ced; --good: #3fbf6f; --bad: #ef6b6b;
+  --party: #e81ca2; --python: #338ced; --good: #3fbf6f; --bad: #ef6b6b;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -31,6 +32,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(-
 main { max-width: 1280px; margin: 0 auto; padding: 22px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
 header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 h1 { font-size: 24px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+header h1 img { vertical-align: -5px; margin-right: 8px; }
 header p { margin: 0; color: var(--muted); }
 .grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -67,7 +69,7 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
 <body>
 <main>
 <header>
-  <h1>Party playground</h1>
+  <h1><img src="/icon.svg" alt="" width="30" height="30">Party playground</h1>
   <p>Write Python. Run it under CPython and as a Party binary, side by side.</p>
 </header>
 

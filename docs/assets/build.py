@@ -21,13 +21,15 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 SANS = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
-# One hue for magnitude: the magenta of the Party icon. Text stays in text
-# inks. Checked with the palette validator against each surface.
+# One hue for magnitude: the magenta of the Party icon. Where Python's own
+# time is drawn next to Party's, Python's bar is the blue the playground gives
+# it. Text stays in text inks. Checked with the palette validator against
+# each surface, the pair also for colour-blind readers.
 THEMES = {
     "dark": {"surface": "#191919", "text": "#efefef", "muted": "#9c9c9c", "grid": "#303030", "bar": "#e81ca2",
-             "box": "#232323", "line": "#4a4a4a"},
+             "python": "#338ced", "box": "#232323", "line": "#4a4a4a"},
     "light": {"surface": "#ffffff", "text": "#191919", "muted": "#666666", "grid": "#e4e4e4", "bar": "#e81ca2",
-              "box": "#f6f6f6", "line": "#bdbdbd"},
+              "python": "#257de0", "box": "#f6f6f6", "line": "#bdbdbd"},
 }
 
 # The banners' colours, all taken from the icon: its purples, pinks, gold and
@@ -51,6 +53,16 @@ BANNERS = {
 # Median milliseconds of the shop service's report endpoint over HTTP, from
 # demos/shop/measure.py (binary built with `party --hybrid`).
 SERVICE = [("analytics in Python", 309.1), ("analytics compiled by Party", 21.0)]
+
+# The wordmark's letters, as the logo set draws them (partylang/assets,
+# build.py): strokes, not a font, so a banner shows the same letters on every
+# machine. They are on the logo's grid, where the popper is a square of 330 at
+# (44, 96) and the letters start 291 to its right; the P's cap runs from y=150
+# to y=372 and the y hangs to y=440.
+STROKE = 58
+P = "M118,372 V150 H190 a62,62 0 0 1 0,124 H118"
+ARTY = ("M436,236 V372 M436,304 a61,68 0 1 0 -122,0 a61,68 0 1 0 122,0  "
+        "M530,372 V236 M530,300 a58,58 0 0 1 58,-58  M700,170 V372 M664,240 H744  M816,236 L876,372 M936,236 L846,440")
 
 
 # What each benchmark stresses, in a few words (the files' docstrings say more).
@@ -130,7 +142,7 @@ def service_chart(theme):
     for i, (label, ms) in enumerate(SERVICE):
         y = 88 + i * 38
         out.append(f'<text x="28" y="{y + 15}" font-family="{SANS}" font-size="13" fill="{t["text"]}">{escape(label)}</text>')
-        out.append(bar(left, y + 2, ms * scale, 16, t["bar"]))
+        out.append(bar(left, y + 2, ms * scale, 16, t["python"] if i == 0 else t["bar"]))
         out.append(f'<text x="{left + ms * scale + 8:.1f}" y="{y + 16}" font-family="{SANS}" font-size="13" '
                    f'font-weight="700" fill="{t["text"]}">{ms:.0f} ms</text>')
     out.append("</svg>")
@@ -188,6 +200,20 @@ def icon(x, y, size):
     return f'<g transform="translate({x},{y}) scale({size / 24:.5f})">{inner}</g>'
 
 
+def strokes(d, colour):
+    return (f'<path d="{d}" fill="none" stroke="{colour}" stroke-width="{STROKE}" stroke-linecap="round" '
+            f'stroke-linejoin="round"/>')
+
+
+def wordmark(x, y, scale, ink):
+    """The logo: the popper, then Party in the logo's own letters, on the
+    logo's grid scaled by `scale`. (x, y) is where the popper's square starts.
+    The P takes the gradient named "party", which is given in the letters'
+    own coordinates."""
+    return (f'<g transform="translate({x - 44 * scale:.2f},{y - 96 * scale:.2f}) scale({scale})">{icon(44, 96, 330)}'
+            f'<g transform="translate(291,0)">{strokes(P, "url(#party)")}{strokes(ARTY, ink)}</g></g>')
+
+
 def hero(theme, data, org=False):
     c = BANNERS[theme]
     rows = data["benchmarks"]
@@ -216,7 +242,7 @@ def hero(theme, data, org=False):
            '<defs>',
            f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["ground"][0]}"/>'
            f'<stop offset="0.55" stop-color="{c["ground"][1]}"/><stop offset="1" stop-color="{c["ground"][2]}"/></linearGradient>',
-           f'<linearGradient id="party" gradientUnits="userSpaceOnUse" x1="184" y1="152" x2="262" y2="62">{stops}</linearGradient>',
+           f'<linearGradient id="party" gradientUnits="userSpaceOnUse" x1="90" y1="400" x2="290" y2="120">{stops}</linearGradient>',
            glows,
            '<clipPath id="card"><rect width="1200" height="420" rx="22"/></clipPath>',
            '</defs>',
@@ -224,11 +250,11 @@ def hero(theme, data, org=False):
            '<rect width="1200" height="420" fill="url(#bg)"/>',
            '<ellipse cx="1040" cy="60" rx="420" ry="300" fill="url(#glow0)"/>',
            '<ellipse cx="120" cy="470" rx="380" ry="220" fill="url(#glow1)"/>',
-           icon(48, 44, 124),
-           f'<text x="178" y="150" font-family="{SANS}" font-size="118" font-weight="900" letter-spacing="-3">'
-           f'<tspan fill="url(#party)">P</tspan><tspan fill="{c["text"]}">arty</tspan></text>',
-           f'<text x="64" y="196" font-family="{SANS}" font-size="27" font-weight="600" fill="{c["lead"]}">{escape(sub)}</text>',
-           f'<text x="64" y="228" font-family="{SANS}" font-size="17" fill="{c["small"]}">No interpreter in the binary. '
+           # the popper's square starts at y=40; at this scale the letters stand on y=144 and the y hangs to
+           # y=167, which leaves the line below it clear
+           wordmark(55, 40, 0.34, c["text"]),
+           f'<text x="64" y="204" font-family="{SANS}" font-size="27" font-weight="600" fill="{c["lead"]}">{escape(sub)}</text>',
+           f'<text x="64" y="234" font-family="{SANS}" font-size="17" fill="{c["small"]}">No interpreter in the binary. '
            'Its runtime library is Python too, compiled by itself.</text>',
            # a terminal: dark in both, as terminals are
            '<g transform="translate(742,58)">',

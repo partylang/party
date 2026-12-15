@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Party: Python compiled straight to ARM64 assembly">
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a0f3f"/><stop offset="0.55" stop-color="#150a1f"/><stop offset="1" stop-color="#1f0b2e"/></linearGradient>
-<linearGradient id="party" gradientUnits="userSpaceOnUse" x1="184" y1="152" x2="262" y2="62"><stop offset="0" stop-color="#e100ff"><animate attributeName="stop-color" values="#e100ff;#ff40bf;#e100ff" dur="5s" repeatCount="indefinite"/></stop><stop offset="0.55" stop-color="#ff40bf"><animate attributeName="stop-color" values="#ff40bf;#ffcb4b;#ff40bf" dur="5s" repeatCount="indefinite"/></stop><stop offset="1" stop-color="#ffcb4b"></stop></linearGradient>
+<linearGradient id="party" gradientUnits="userSpaceOnUse" x1="90" y1="400" x2="290" y2="120"><stop offset="0" stop-color="#e100ff"><animate attributeName="stop-color" values="#e100ff;#ff40bf;#e100ff" dur="5s" repeatCount="indefinite"/></stop><stop offset="0.55" stop-color="#ff40bf"><animate attributeName="stop-color" values="#ff40bf;#ffcb4b;#ff40bf" dur="5s" repeatCount="indefinite"/></stop><stop offset="1" stop-color="#ffcb4b"></stop></linearGradient>
 <radialGradient id="glow0" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#9f00e8" stop-opacity="0.55"/><stop offset="1" stop-color="#9f00e8" stop-opacity="0"/></radialGradient><radialGradient id="glow1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#e81ca2" stop-opacity="0.3"/><stop offset="1" stop-color="#e81ca2" stop-opacity="0"/></radialGradient>
 <clipPath id="card"><rect width="1200" height="420" rx="22"/></clipPath>
 </defs>
@@ -9,7 +9,7 @@
 <rect width="1200" height="420" fill="url(#bg)"/>
 <ellipse cx="1040" cy="60" rx="420" ry="300" fill="url(#glow0)"/>
 <ellipse cx="120" cy="470" rx="380" ry="220" fill="url(#glow1)"/>
-<g transform="translate(48,44) scale(5.16667)"><path d="M4.25512 22.2516L17.1465 16.2744L7.93512 7.06299L1.95798 19.9487C1.87226 20.1544 1.54655 20.983 2.43226 21.7716C3.39226 22.623 4.0494 22.3373 4.25512 22.2516Z" fill="url(#paint0_linear)"/>
+<g transform="translate(40.04,7.36) scale(0.34)"><g transform="translate(44,96) scale(13.75000)"><path d="M4.25512 22.2516L17.1465 16.2744L7.93512 7.06299L1.95798 19.9487C1.87226 20.1544 1.54655 20.983 2.43226 21.7716C3.39226 22.623 4.0494 22.3373 4.25512 22.2516Z" fill="url(#paint0_linear)"/>
 <path d="M6.64365 9.8457L5.68365 11.9314C5.37508 12.68 10.8494 18.2057 13.9408 17.76L17.1465 16.2743C13.3465 18.0286 6.17508 10.8628 6.64365 9.8457Z" fill="url(#paint1_linear)"/>
 <path d="M4.70078 14.0513L4.47793 14.5256L3.72364 16.1484C3.71793 16.7884 7.01507 20.0798 9.07793 20.0113L11.6951 18.7998C8.86078 19.2913 4.37507 14.7427 4.70078 14.0513Z" fill="url(#paint2_linear)"/>
 <path d="M2.02075 19.8232C2.29504 20.3718 3.6379 21.7089 4.75218 22.0232L7.5179 20.7432L7.53504 20.7318C5.83218 21.5146 2.95218 18.6118 2.90075 17.9375L2.02075 19.8232Z" fill="url(#paint3_linear)"/>
@@ -157,10 +157,9 @@
 <stop stop-color="#FBE07A"/>
 <stop offset="1" stop-color="#E81CA2"/>
 </linearGradient>
-</defs></g>
-<text x="178" y="150" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="118" font-weight="900" letter-spacing="-3"><tspan fill="url(#party)">P</tspan><tspan fill="#ffffff">arty</tspan></text>
-<text x="64" y="196" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="27" font-weight="600" fill="#efe7f4">Python, compiled straight to ARM64 assembly.</text>
-<text x="64" y="228" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#b3a7bd">No interpreter in the binary. Its runtime library is Python too, compiled by itself.</text>
+</defs></g><g transform="translate(291,0)"><path d="M118,372 V150 H190 a62,62 0 0 1 0,124 H118" fill="none" stroke="url(#party)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/><path d="M436,236 V372 M436,304 a61,68 0 1 0 -122,0 a61,68 0 1 0 122,0  M530,372 V236 M530,300 a58,58 0 0 1 58,-58  M700,170 V372 M664,240 H744  M816,236 L876,372 M936,236 L846,440" fill="none" stroke="#ffffff" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+<text x="64" y="204" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="27" font-weight="600" fill="#efe7f4">Python, compiled straight to ARM64 assembly.</text>
+<text x="64" y="234" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#b3a7bd">No interpreter in the binary. Its runtime library is Python too, compiled by itself.</text>
 <g transform="translate(742,58)">
 <rect width="398" height="168" rx="14" fill="#0d0614" stroke="#ffffff" stroke-opacity="0.12"/>
 <circle cx="24" cy="22" r="6" fill="#ff5f57"/><circle cx="44" cy="22" r="6" fill="#febc2e"/><circle cx="64" cy="22" r="6" fill="#28c840"/>

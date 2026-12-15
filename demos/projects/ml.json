@@ -17,22 +17,22 @@
    "viterbi for float32[:, :], float32[:, :]"
   ],
   "left": [],
-  "first_boosted_run": 4.396706416970119,
+  "first_boosted_run": 5.276859042001888,
   "stages": [
    {
     "stage": "transformers: the models",
-    "plain": 0.0915,
-    "boosted": 0.0889
+    "plain": 0.0977,
+    "boosted": 0.0949
    },
    {
     "stage": "decoding: plain Python over the float32 arrays",
-    "plain": 0.2691,
-    "boosted": 0.062
+    "plain": 0.279,
+    "boosted": 0.0666
    }
   ],
   "whole": {
-   "plain": 2.0143646670039743,
-   "boosted": 1.843523332849145
+   "plain": 2.0983639168553054,
+   "boosted": 1.9628924999851733
   }
  },
  {
@@ -50,22 +50,22 @@
    "top_k_accuracy for float64[:, :], int64[:]"
   ],
   "left": [],
-  "first_boosted_run": 2.9815114999655634,
+  "first_boosted_run": 2.901400791015476,
   "stages": [
    {
     "stage": "scikit-learn: data, training, predicting",
-    "plain": 0.2086,
-    "boosted": 0.2013
+    "plain": 0.208,
+    "boosted": 0.2074
    },
    {
     "stage": "the report: plain Python over the arrays",
-    "plain": 0.2537,
-    "boosted": 0.0619
+    "plain": 0.2405,
+    "boosted": 0.0646
    }
   ],
   "whole": {
-   "plain": 1.0567301250994205,
-   "boosted": 0.8799479580484331
+   "plain": 1.0606481658760458,
+   "boosted": 0.928004665998742
   }
  },
  {
@@ -81,22 +81,22 @@
    "edit_distance for int64[:], int64[:]"
   ],
   "left": [],
-  "first_boosted_run": 1.6168447078671306,
+  "first_boosted_run": 2.011242958949879,
   "stages": [
    {
     "stage": "PyTorch: the model's predictions",
-    "plain": 0.0546,
-    "boosted": 0.055
+    "plain": 0.0569,
+    "boosted": 0.0571
    },
    {
     "stage": "scoring: plain Python over the token ids",
-    "plain": 1.7125,
-    "boosted": 0.1397
+    "plain": 1.7681,
+    "boosted": 0.1514
    }
   ],
   "whole": {
-   "plain": 2.321618916001171,
-   "boosted": 0.7870141670573503
+   "plain": 2.421460707904771,
+   "boosted": 0.8288964580278844
   }
  },
  {
@@ -112,22 +112,22 @@
    "values for float64[:, :]"
   ],
   "left": [],
-  "first_boosted_run": 1.6232182499952614,
+  "first_boosted_run": 1.601594417123124,
   "stages": [
    {
     "stage": "NumPy: the grid, the table, the random numbers",
-    "plain": 0.0129,
+    "plain": 0.0123,
     "boosted": 0.0111
    },
    {
     "stage": "learning: plain Python over the arrays",
-    "plain": 0.4313,
-    "boosted": 0.0264
+    "plain": 3.1874,
+    "boosted": 0.0914
    }
   ],
   "whole": {
-   "plain": 0.4897435831371695,
-   "boosted": 0.11050329101271927
+   "plain": 3.250735083129257,
+   "boosted": 0.17600537510588765
   }
  },
  {
@@ -146,27 +146,27 @@
    "windows for int64[:]"
   ],
   "left": [],
-  "first_boosted_run": 2.8907342080492526,
+  "first_boosted_run": 2.870352666825056,
   "stages": [
    {
     "stage": "the text",
-    "plain": 0.0435,
-    "boosted": 0.0402
+    "plain": 0.0397,
+    "boosted": 0.0385
    },
    {
     "stage": "data: plain Python makes the training rows",
-    "plain": 1.6204,
-    "boosted": 0.2052
+    "plain": 1.5471,
+    "boosted": 0.1952
    },
    {
     "stage": "MLX: training",
-    "plain": 0.1899,
-    "boosted": 0.1938
+    "plain": 0.1917,
+    "boosted": 0.1912
    }
   ],
   "whole": {
-   "plain": 1.9465835839509964,
-   "boosted": 0.549428666010499
+   "plain": 1.857601874973625,
+   "boosted": 0.5362125411629677
   }
  },
  {
@@ -180,22 +180,22 @@
    "escape_count, inside, labels"
   ],
   "left": [],
-  "first_boosted_run": 2.162209958070889,
+  "first_boosted_run": 2.0545574999414384,
   "stages": [
    {
     "stage": "data: plain Python makes the labels",
-    "plain": 0.3205,
-    "boosted": 0.0188
+    "plain": 0.2721,
+    "boosted": 0.0159
    },
    {
     "stage": "PyTorch: training",
-    "plain": 0.9246,
-    "boosted": 0.9533
+    "plain": 0.7897,
+    "boosted": 0.8091
    }
   ],
   "whole": {
-   "plain": 1.94327887496911,
-   "boosted": 1.7071337921079248
+   "plain": 1.6687850409653038,
+   "boosted": 1.4672713330946863
   }
  }
 ]

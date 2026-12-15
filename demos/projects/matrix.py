@@ -65,7 +65,7 @@ PROJECTS = [
     dict(name="PyTorch scoring", folder="torch_wer", file="score.py", args=["300", "600"], kind="script",
          pythons=["3.14", "3.15"], variants={"PyTorch (latest)": ["torch", "numpy"]},
          note="PyTorch predicts; loops over arrays of token ids count the errors"),
-    dict(name="NumPy Q-learning", folder="numpy_qlearning", file="train.py", args=["6000", "24"], kind="script",
+    dict(name="NumPy Q-learning", folder="numpy_qlearning", file="train.py", args=["60000", "24"], kind="script",
          pythons=["3.12", "3.13", "3.14", "3.15"], variants={"NumPy (latest)": ["numpy"], "NumPy 1.26": ["numpy==1.26.*"]},
          note="reinforcement learning as loops over NumPy arrays"),
     dict(name="MLX character model", folder="mlx_chars", file="train.py", args=["1500000", "300"], kind="script",
@@ -240,6 +240,21 @@ def reports(log_path):
     return compiled, left
 
 
+def timed(run, python, project, spec, env, log_path, boosted):
+    """One run of a server (it takes its own medians); for a program three runs, and the one with the middle time."""
+    if spec["kind"] != "script":
+        return run(python, project, spec, env, log_path, boosted)
+    runs = []
+    for _ in range(3):
+        one = run(python, project, spec, env, log_path, boosted)
+        if "error" in one:
+            return one
+        if runs and one["answers"] != runs[0]["answers"]:
+            return {"error": "it printed something else on a second run"}
+        runs.append(one)
+    return sorted(runs, key=lambda r: r["seconds"])[1]
+
+
 def cell(spec, variant, packages, key, version, base, party, logs):
     row = {"project": spec["name"], "variant": variant, "python": version, "status": "", "detail": "", "plain": None, "boosted": None, "compiled": {}, "versions": {}}
     python, versions, problem = venv_for(base, key, packages)
@@ -252,16 +267,18 @@ def cell(spec, variant, packages, key, version, base, party, logs):
     tag = f"{spec['folder']}-{variant}-py{key}".replace(" ", "_").replace("(", "").replace(")", "").replace(",", "")
     plain_log, boosted_log = os.path.join(logs, tag + "-plain.log"), os.path.join(logs, tag + "-boosted.log")
     if spec["kind"] == "script":
-        # a program is run once before the run that is timed, plain and boosted alike: the first run of anything
-        # also fills Python's own caches, and the first boosted run compiles the project (which is then kept)
+        # A program is run once before the runs that are timed, plain and boosted alike: the first run of anything
+        # also fills Python's own caches, and the first boosted run compiles the project (which is then kept).
+        # Then three runs each, and the middle time: one run of a program that imports a framework can be a
+        # quarter slower than the next for no reason of its own.
         run(python, project, spec, environment(False, party), plain_log, False)
-    plain = run(python, project, spec, environment(False, party), plain_log, False)
+    plain = timed(run, python, project, spec, environment(False, party), plain_log, False)
     if "error" in plain:
         row.update(status="does not run", detail="on plain Python, before Party is involved: " + plain["error"])
         return row
     if spec["kind"] == "script":
         run(python, project, spec, environment(True, party), boosted_log, True)
-    boosted = run(python, project, spec, environment(True, party), boosted_log, True)
+    boosted = timed(run, python, project, spec, environment(True, party), boosted_log, True)
     row["compiled"], left = reports(boosted_log)
     row["plain"] = plain["seconds"]
     if "error" in boosted:
@@ -295,9 +312,9 @@ def write(rows, pythons, party_version, path):
              f"**{ok} of {len(rows)} cells ran boosted with the same answers and something compiled.** "
              + "; ".join(f"{n} {s}" for s, n in sorted({s: sum(r['status'] == s for r in rows) for s in {r['status'] for r in rows} if s != 'same answers'}.items())) + ".", "",
              "For servers the time is for the requests listed in `matrix.py` (median of three each, after a first call); for "
-             "programs it is the whole run, start to exit, imports included, and the run that is timed is the second one, "
-             "plain and boosted alike: Python fills its caches on a first run, and Party compiles a module the first time "
-             "it is imported and keeps the result.", "",
+             "programs it is the whole run, start to exit, imports included: the middle time of three runs, after one run "
+             "that is not timed, plain and boosted alike (Python fills its caches on a first run, and Party compiles a "
+             "module the first time it is imported and keeps the result).", "",
              "Pythons used: " + ", ".join(f"{v[0]} (`{v[1]}`)" for _, v in sorted(pythons.items())) + ".", ""]
     for name in dict.fromkeys(r["project"] for r in rows):
         mine = [r for r in rows if r["project"] == name]

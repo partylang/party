@@ -131,53 +131,51 @@ is checked to be the same. Measured with Python 3.15.2 on Apple silicon.
 
 | Route | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| `/` (routing and a JSON reply, no computing) | 0.52 ms | 0.50 ms | 1.0× |
-| `/cards` (checks 60,000 card numbers) | 65.7 ms | 3.40 ms | **19.3×** |
-| `/prices` (prices 1,500 order sizes) | 33.6 ms | 1.85 ms | **18.1×** |
-| `/cards`, 8 clients at once | 14.7 per second | 292.6 per second | **19.9×** |
-| `/prices`, 8 clients at once | 29.9 per second | 596.7 per second | **19.9×** |
-| First answer after starting | 0.43 s | 0.54 s | |
-| The same, the first time (Party compiles) | | 1.02 s | |
-| Memory in use at the end | 96 MB | 100 MB | |
+| `/` (routing and a JSON reply, no computing) | 0.28 ms | 0.27 ms | 1.0× |
+| `/cards` (checks 60,000 card numbers) | 51.8 ms | 2.21 ms | **23.4×** |
+| `/prices` (prices 1,500 order sizes) | 24.9 ms | 1.05 ms | **23.8×** |
+| `/cards`, 8 clients at once | 18.9 per second | 453.3 per second | **24.0×** |
+| `/prices`, 8 clients at once | 40.0 per second | 971.4 per second | **24.3×** |
+| First answer after starting | 0.25 s | 0.27 s | |
+| The same, the first time (Party compiles) | | 0.77 s | |
+| Memory in use at the end | 95 MB | 100 MB | |
 
 **FastAPI 0.168.1** (uvicorn 0.57.0, one process). Party compiled four
 functions of [`scoring.py`](../demos/projects/fastapi_scores/scoring.py).
 
 | Route | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| `/` (routing and a JSON reply, no computing) | 0.45 ms | 0.44 ms | 1.0× |
-| `/score` (a 200,000-step walk, averaged and scored) | 49.0 ms | 5.82 ms | **8.4×** |
-| `/score`, 8 clients at once | 20.0 per second | 204.5 per second | **10.2×** |
-| First answer after starting | 0.30 s | 0.34 s | |
-| The same, the first time (Party compiles) | | 1.02 s | |
-| Memory in use at the end | 117 MB | 58 MB | |
+| `/` (routing and a JSON reply, no computing) | 0.43 ms | 0.38 ms | 1.1× |
+| `/score` (a 200,000-step walk, averaged and scored) | 38.5 ms | 2.00 ms | **19.3×** |
+| `/score`, 8 clients at once | 25.8 per second | 532.0 per second | **20.6×** |
+| First answer after starting | 0.18 s | 0.24 s | |
+| The same, the first time (Party compiles) | | 0.93 s | |
+| Memory in use at the end | 115 MB | 59 MB | |
 
 Reading the tables:
 
-- **A route that computes in plain Python is 18× to 19× faster in Django and
-  8× faster in FastAPI.** These routes were written to spend nearly all their
-  time in such functions.
+- **A route that computes in plain Python is 19× to 24× faster.** These
+  routes were written to spend nearly all their time in such functions:
+  integer loops in the Django site, float arithmetic over lists in the
+  FastAPI service.
 - **A route that does not compute is exactly as fast as before.** Routing,
   the ORM, templates, validation and the database driver are the framework's
   code and run on CPython either way. A view that reads rows and renders a
   template gains nothing; the gain of any route is the share of its time
   spent in functions Party compiled.
-- **FastAPI's route gains less** because its functions pass lists of 200,000
-  floats in and out, and those are checked and copied on every call. Django's
-  pass integers.
 - **Several clients gain by about the same factor**, not more: compiled code
   holds Python's interpreter lock, so one process still uses one core.
 - **Memory is the same for Django and lower for FastAPI.** The plain FastAPI
   server grows from 56 MB to about 120 MB while 8 clients each build lists of
   200,000 Python floats; boosted, those lists live in the compiled code and
-  are freed after each call, and the server stays at 58 MB.
-- **The first start costs about half a second more**, while Party compiles.
+  are freed after each call.
+- **The first start costs about 0.7 s more**, while Party compiles.
   The compiled modules are kept, and later starts take what plain Python
   takes, give or take a tenth of a second.
 
 The same two projects on other versions (Django 4.2, 5.2 and 6.1; FastAPI
 0.110 and 0.168; Python 3.12 to 3.15) gave the same answers every time, at
-18× to 27× for Django and 8× to 10× for FastAPI:
+19× to 26× for Django and 15× to 19× for FastAPI:
 [`demos/projects/RESULTS.md`](../demos/projects/RESULTS.md), which also has
 Flask, a worker pool and the machine-learning programs below.
 
@@ -198,67 +196,68 @@ the same, which the script checks.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| transformers: the models | 91.5 ms | 88.9 ms | 1.0× |
-| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 269.1 ms | 62.0 ms | **4.3×** |
-| The whole run, imports included | 2.01 s | 1.84 s | 1.1× |
+| transformers: the models | 97.7 ms | 94.9 ms | 1.0× |
+| Decoding: Python loops over the `float32` arrays, and NumPy's sorting | 279.0 ms | 66.6 ms | **4.2×** |
+| The whole run, imports included | 2.10 s | 1.96 s | 1.1× |
 
 **scikit-learn 1.10.0: a classifier and its report** ([`sklearn_report/`](../demos/projects/sklearn_report/)). scikit-learn makes 200,000 rows, fits a logistic regression on half and predicts the rest. [`metrics.py`](../demos/projects/sklearn_report/metrics.py) then computes the confusion matrix, top-k accuracy, calibration error, log loss and average precision as loops over the arrays scikit-learn handed back.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| scikit-learn: data, training, predicting | 208.6 ms | 201.3 ms | 1.0× |
-| The report: Python loops, and NumPy's sorting | 253.7 ms | 61.9 ms | **4.1×** |
-| The whole run, imports included | 1.06 s | 879.9 ms | 1.2× |
+| scikit-learn: data, training, predicting | 208.0 ms | 207.4 ms | 1.0× |
+| The report: Python loops, and NumPy's sorting | 240.5 ms | 64.6 ms | **3.7×** |
+| The whole run, imports included | 1.06 s | 928.0 ms | 1.1× |
 
 **PyTorch 2.15.0: scoring a sequence model** ([`torch_wer/`](../demos/projects/torch_wer/)). PyTorch predicts a token for each of 600 frames of 300 utterances. [`scoring.py`](../demos/projects/torch_wer/scoring.py) merges the repeats, drops the blanks and counts the edit distance to what was said: the token error rate that speech models are judged by, as loops over `int64` arrays.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| PyTorch: the model's predictions | 54.6 ms | 55.0 ms | 1.0× |
-| Scoring: Python loops over the token ids | 1.71 s | 139.7 ms | **12.3×** |
-| The whole run, imports included | 2.32 s | 787.0 ms | 2.9× |
+| PyTorch: the model's predictions | 56.9 ms | 57.1 ms | 1.0× |
+| Scoring: Python loops over the token ids | 1.77 s | 151.4 ms | **11.7×** |
+| The whole run, imports included | 2.42 s | 828.9 ms | 2.9× |
 
-**NumPy 2.5.5: Q-learning** ([`numpy_qlearning/`](../demos/projects/numpy_qlearning/)). NumPy holds the grid, the table of values and the random numbers. [`learn.py`](../demos/projects/numpy_qlearning/learn.py) is the textbook algorithm, 6,000 episodes of it, reading and updating the table item by item.
+**NumPy 2.5.5: Q-learning** ([`numpy_qlearning/`](../demos/projects/numpy_qlearning/)). NumPy holds the grid, the table of values and the random numbers. [`learn.py`](../demos/projects/numpy_qlearning/learn.py) is the textbook algorithm, 60,000 episodes of it, reading and updating the table item by item.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: the grid, the table, the random numbers | 12.9 ms | 11.1 ms | 1.2× |
-| Learning: Python loops over the arrays | 431.3 ms | 26.4 ms | **16.3×** |
-| The whole run, imports included | 489.7 ms | 110.5 ms | 4.4× |
+| NumPy: the grid, the table, the random numbers | 12.3 ms | 11.1 ms | 1.1× |
+| Learning: Python loops over the arrays | 3.19 s | 91.4 ms | **34.9×** |
+| The whole run, imports included | 3.25 s | 176.0 ms | 18.5× |
 
 **MLX 0.32.5: a character model** ([`mlx_chars/`](../demos/projects/mlx_chars/)). [`data.py`](../demos/projects/mlx_chars/data.py) turns 1.5 million characters into ids, cuts them into half a million training rows and shuffles them, with loops that fill NumPy arrays. MLX trains a small network on the rows for 300 steps.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops fill the training rows | 1.62 s | 205.2 ms | **7.9×** |
-| MLX: training | 189.9 ms | 193.8 ms | 1.0× |
-| The whole run, imports included | 1.95 s | 549.4 ms | 3.5× |
+| Data: Python loops fill the training rows | 1.55 s | 195.2 ms | **7.9×** |
+| MLX: training | 191.7 ms | 191.2 ms | 1.0× |
+| The whole run, imports included | 1.86 s | 536.2 ms | 3.5× |
 
 **PyTorch 2.15.0: training on made data** ([`torch_train/`](../demos/projects/torch_train/)). [`features.py`](../demos/projects/torch_train/features.py) makes 76,800 labelled points in plain Python, with lists, and PyTorch trains on them for 30 epochs.
 
 | Stage | Plain Python | Boosted | Faster |
 |---|---:|---:|---:|
-| Data: Python loops make the labels | 320.5 ms | 18.8 ms | **17.0×** |
-| PyTorch: training | 924.6 ms | 953.3 ms | 1.0× |
-| The whole run, imports included | 1.94 s | 1.71 s | 1.1× |
+| Data: Python loops make the labels | 272.1 ms | 15.9 ms | **17.1×** |
+| PyTorch: training | 789.7 ms | 809.1 ms | 1.0× |
+| The whole run, imports included | 1.67 s | 1.47 s | 1.1× |
 
 Reading the tables:
 
-- **The stages that are Python loops are 4.1× to 17.0× faster.** Party compiles the
+- **The stages that are Python loops are 3.7× to 34.9× faster.** Party compiles the
   functions in them to assembly, for the arrays they are called with.
 - **The frameworks' own stages do not change.** Fitting, predicting and
   training already run in the frameworks' compiled code, on CPython either
   way. Party does not make PyTorch, scikit-learn, NumPy or MLX themselves
   faster.
-- **The whole run gains 1.1× to 4.4×**, depending on how much of it was Python
+- **The whole run gains 1.1× to 18.5×**, depending on how much of it was Python
   loops, with starting Python and importing the framework included. The
-  PyTorch training script gains least, training being nearly all of it, and
-  so does the transformers program, where importing the library takes 1.6 of
-  its 2 seconds.
+  Q-learning run is nearly all Python loops, so nearly all of it gets
+  faster. The PyTorch training script gains least, training being nearly all
+  of it, and so does the transformers program, where importing the library
+  takes 1.6 of its 2 seconds.
 - **The scikit-learn report gains less than its functions do.** Those are 5×
   to 21× faster one by one; the stage also sorts the scores with NumPy four
   times and formats the output, which is the same either way.
-- **The first boosted run is slower** (1.6 to 4.4 s here): Party compiles each
+- **The first boosted run is slower** (1.6 to 5.3 s here): Party compiles each
   function the first time it is called, a few tenths of a second each, and
   keeps the result on disk.
 - **Arrays of `float64`, `float32`, `int64`, `int32` and `uint8` are compiled.**

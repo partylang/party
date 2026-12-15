@@ -16,7 +16,7 @@ exactly what it did, and how much faster is the part Party compiled?
 | [`workers/`](workers/) | a pool of worker processes | `main.py` | `primes.py`: each worker imports and runs it for itself |
 | [`sklearn_report/`](sklearn_report/) | a scikit-learn classifier and its report | `report.py 200000` | `metrics.py`: confusion matrix, top-k accuracy, calibration error, average precision, as loops over the arrays scikit-learn hands back |
 | [`torch_wer/`](torch_wer/) | a PyTorch sequence model and its score | `score.py 300 600` | `scoring.py`: CTC collapse and edit distance over arrays of token ids |
-| [`numpy_qlearning/`](numpy_qlearning/) | reinforcement learning with NumPy | `train.py 6000 24` | `learn.py`: tabular Q-learning, loops over the table and the grid |
+| [`numpy_qlearning/`](numpy_qlearning/) | reinforcement learning with NumPy | `train.py 60000 24` | `learn.py`: tabular Q-learning, loops over the table and the grid |
 | [`mlx_chars/`](mlx_chars/) | a character model trained with MLX | `train.py 1500000 300` | `data.py`: text to ids, training rows, shuffling, as loops that fill arrays |
 | [`hf_decode/`](hf_decode/) | a GPT-2 and a BERT from Hugging Face `transformers`, and the decoding around them | `run.py 48 24 400` | `decode.py`: repetition penalty, softmax, nucleus sampling, Viterbi and dynamic time warping, over the models' `float32` output |
 

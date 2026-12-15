@@ -32,7 +32,7 @@ PROGRAMS = [
     dict(name="transformers: sampling, tagging, aligning", folder="hf_decode", file="run.py", args=["48", "24", "400"], packages=["transformers", "torch", "numpy"]),
     dict(name="scikit-learn: a classifier's report", folder="sklearn_report", file="report.py", args=["200000"], packages=["scikit-learn"]),
     dict(name="PyTorch: scoring a sequence model", folder="torch_wer", file="score.py", args=["300", "600"], packages=["torch", "numpy"]),
-    dict(name="NumPy: Q-learning", folder="numpy_qlearning", file="train.py", args=["6000", "24"], packages=["numpy"]),
+    dict(name="NumPy: Q-learning", folder="numpy_qlearning", file="train.py", args=["60000", "24"], packages=["numpy"]),
     dict(name="MLX: a character model", folder="mlx_chars", file="train.py", args=["1500000", "300"], packages=["mlx", "numpy"]),
     dict(name="PyTorch: training on made data", folder="torch_train", file="train.py", args=["320", "240", "30"], packages=["torch"]),
 ]

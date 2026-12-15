@@ -119,10 +119,10 @@ A Django site and a FastAPI service, run as they are with
 
 | Route | Plain Python 3.15 | Boosted | Faster |
 |---|---:|---:|---:|
-| Django 6.1: checks 60,000 card numbers | 65.7 ms | 3.40 ms | **19.3×** |
-| Django 6.1: prices 1,500 order sizes | 33.6 ms | 1.85 ms | **18.1×** |
-| FastAPI 0.168: scores a 200,000-step walk | 49.0 ms | 5.82 ms | **8.4×** |
-| Either: a route that does not compute | 0.5 ms | 0.5 ms | 1.0× |
+| Django 6.1: checks 60,000 card numbers | 51.8 ms | 2.21 ms | **23.4×** |
+| Django 6.1: prices 1,500 order sizes | 24.9 ms | 1.05 ms | **23.8×** |
+| FastAPI 0.168: scores a 200,000-step walk | 38.5 ms | 2.00 ms | **19.3×** |
+| Either: a route that does not compute | 0.3 ms | 0.3 ms | 1.0× |
 
 - **Same answers**, checked on every request, on Django 4.2 to 6.1, FastAPI
   0.110 and 0.168, and Python 3.12 to 3.15.
@@ -149,15 +149,15 @@ annotations.
 
 | The Python part of | Plain Python 3.15 | Boosted | Faster |
 |---|---:|---:|---:|
-| NumPy: Q-learning on a grid, 6,000 episodes | 431.3 ms | 26.4 ms | **16.3×** |
-| transformers: sampling, Viterbi and alignment over a model's `float32` output | 269.1 ms | 62.0 ms | **4.3×** |
-| MLX: making half a million training rows from text | 1.62 s | 205.2 ms | **7.9×** |
-| PyTorch: token error rate of 300 utterances | 1.71 s | 139.7 ms | **12.3×** |
-| PyTorch: making 76,800 labelled points | 320.5 ms | 18.8 ms | **17.0×** |
-| scikit-learn: a classifier's report over 100,000 rows | 253.7 ms | 61.9 ms | **4.1×** |
+| NumPy: Q-learning on a grid, 60,000 episodes | 3.19 s | 91.4 ms | **34.9×** |
+| transformers: sampling, Viterbi and alignment over a model's `float32` output | 279.0 ms | 66.6 ms | **4.2×** |
+| MLX: making half a million training rows from text | 1.55 s | 195.2 ms | **7.9×** |
+| PyTorch: token error rate of 300 utterances | 1.77 s | 151.4 ms | **11.7×** |
+| PyTorch: making 76,800 labelled points | 272.1 ms | 15.9 ms | **17.1×** |
+| scikit-learn: a classifier's report over 100,000 rows | 240.5 ms | 64.6 ms | **3.7×** |
 
 - **The frameworks' own work is unchanged**: fitting, predicting and training
-  take the same time. Whole programs, imports included, run 1.1× to 4.4×
+  take the same time. Whole programs, imports included, run 1.1× to 18.5×
   faster, depending on how much of them was Python loops.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.

@@ -15,8 +15,9 @@ import importlib.machinery
 import importlib.metadata
 import sys
 
-CUPS = {"numpy": "party.numpy", "torch": "party.torch"}
-FOLLOWS = {"numpy": "2.5.5", "torch": "2.15.0"}         # the version whose behaviour each has
+CUPS = {"numpy": "party.numpy", "torch": "party.torch", "yaml": "party.yaml"}
+FOLLOWS = {"numpy": "2.5.5", "torch": "2.15.0", "yaml": "6.0.5"}         # the version whose behaviour each has
+CALLED = {"pyyaml": "yaml"}                # packages that are installed by another name than they are imported by
 
 
 class _Distribution(importlib.metadata.Distribution):
@@ -26,7 +27,7 @@ class _Distribution(importlib.metadata.Distribution):
         self._name = name
 
     def read_text(self, filename):
-        return f"Metadata-Version: 2.1\nName: {self._name}\nVersion: {FOLLOWS[self._name]}\n" if filename == "METADATA" else None
+        return f"Metadata-Version: 2.1\nName: {self._name}\nVersion: {FOLLOWS[CALLED.get(self._name.lower(), self._name)]}\n" if filename == "METADATA" else None
 
     def locate_file(self, path):
         return path
@@ -72,7 +73,7 @@ class _Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         pass
 
     def find_distributions(self, context=importlib.metadata.DistributionFinder.Context()):
-        if context.name in self.names:
+        if context.name and CALLED.get(context.name.lower(), context.name) in self.names:
             yield _Distribution(context.name)
 
 

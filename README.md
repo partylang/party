@@ -165,6 +165,7 @@ annotations.
 - **Cups**: Party's own versions of libraries, under the same names. The same programs with the
   same output run 2.3× as fast on [party.numpy](docs/numpy.md) as on NumPy (ten programs) and
   5.3× as fast on [party.torch](docs/torch.md) as on PyTorch (five): [the table](docs/performance.md#the-cups).
+  [party.yaml](docs/yaml.md) loads a 100 KB file 250× as fast as PyYAML, 29× as fast as its C library.
   See them race in the [notebooks](demos/notebooks/README.md): a GPT that writes Shakespeare 2× sooner, letter for letter the same.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.
@@ -320,7 +321,7 @@ More in [How it works](docs/how-it-works.md).
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first program, the command line |
 | [Language](docs/language.md) · [Standard library](docs/standard-library.md) | What you can write |
-| [Programs that need all of Python](docs/hybrid.md) · [Boost](docs/boost.md) · [Accelerator](docs/accelerator.md) · [party.torch](docs/torch.md) · [party.numpy](docs/numpy.md) | Running programs that need all of Python; the first cups: PyTorch and NumPy programs on Party's own engine |
+| [Programs that need all of Python](docs/hybrid.md) · [Boost](docs/boost.md) · [Accelerator](docs/accelerator.md) · [party.torch](docs/torch.md) · [party.numpy](docs/numpy.md) · [party.yaml](docs/yaml.md) | Running programs that need all of Python; the first cups: PyTorch and NumPy programs on Party's own engine |
 | [Performance](docs/performance.md) | Every measurement, and how to repeat it |
 | [Demos](demos/README.md) | Flask, Django, FastAPI, a command-line tool and the accelerator, one command each |
 | [Differences from Python](docs/differences.md) | Where a compiled program behaves differently |

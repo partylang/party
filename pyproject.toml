@@ -19,12 +19,13 @@ classifiers = [
 party = "party.cli:main"
 
 [tool.setuptools]
-packages = ["party", "party.torch", "party.torch.nn", "party.numpy"]
+packages = ["party", "party.torch", "party.torch.nn", "party.numpy", "party.yaml"]
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 
 [tool.setuptools.package-data]
 party = ["lib/*.py", "boostsite/*.py"]
 "party.numpy" = ["*.s"]
+"party.yaml" = ["*.s"]
 
 [tool.setuptools.dynamic]
 version = {attr = "party.__version__"}

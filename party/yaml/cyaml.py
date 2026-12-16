@@ -90,6 +90,13 @@ class CEmitter:
         self._after_alias = simple_key and isinstance(self.event, AliasEvent)
         super().expect_node(root, sequence, mapping, simple_key)
 
+    def choose_scalar_style(self):
+        event, how = self.event, self._analysed()
+        if not event.style and not self.canonical and not any(event.implicit) and not (self.simple_key_context and (how.empty or how.multiline)):
+            if how.allow_flow_plain if self.flow_level else how.allow_block_plain:
+                return ""                   # its tag is written, so nobody will take it for something else
+        return super().choose_scalar_style()
+
     def process_tag(self):
         event = self.event
         if isinstance(event, ScalarEvent) and event.implicit[0] and not event.implicit[1]:

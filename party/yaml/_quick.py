@@ -5,6 +5,7 @@ do: a class that overrides a method goes the long way, and so does one whose met
 tags and resolvers are no hindrance: a text with a tag goes the long way by itself, and for characters whose resolvers are
 others than YAML's own it asks.
 """
+import copyreg as _copyreg
 import ctypes as _ct
 import datetime as _datetime
 import io as _io
@@ -23,6 +24,7 @@ from .constructor import BaseConstructor, SafeConstructor
 from .emitter import Emitter
 from .nodes import MappingNode, ScalarNode, SequenceNode, TextOfNodes
 from .resolver import BaseResolver, Resolver
+from .serializer import Serializer
 
 _dll = _ct.PyDLL(_accel.load(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "_native.py"))._lib._name)
 _dll.pyx_begin.restype = _ct.py_object
@@ -43,7 +45,7 @@ def _kinds():
 
 _read, _write = _dll.pyx_begin(_marked("\0\t\n\r:#", ",?[]{}", "\0 \t\n\r-?:,[]{}#&*!|>'\"%@`"), _marked("0123456789+-_.:eEbBxXabcdefABCDEFtTzZ \tiInN"), _kinds(),
                                "ascii, and long enough to be no letter alone",
-                               tuple(map(_sys.intern, "_text _span tag value style flow_style".split())))
+                               tuple(map(_sys.intern, "_text _span tag value style flow_style __reduce_ex__ __getstate__".split())))
 
 _YAML = "tag:yaml.org,2002:"
 _BOOLS = dict(SafeConstructor.bool_values)
@@ -336,12 +338,16 @@ def _only_indents(cls, base):
     return cls.__name__ not in function.__code__.co_names or function.__globals__.get(cls.__name__) is cls
 
 
+class _Plain:
+    """A class like most."""
+
+
 class _WayOut:
     """How one class of dumpers writes."""
 
     def __init__(self, cls):
         self.fine = False
-        self.representers = dict(cls.yaml_representers)
+        self.representers, self.multi = dict(cls.yaml_representers), dict(cls.yaml_multi_representers)
         self.resolvers = {c: list(known) for c, known in cls.yaml_implicit_resolvers.items()}
         base = next((b for b in cls.__mro__ if b in _ways), None)
         if base is None or hasattr(cls, "__getattr__"):
@@ -356,11 +362,12 @@ class _WayOut:
             return
         self.python, self.c = issubclass(base, _dumper.Dumper), issubclass(base, _cyaml.CEmitter)
         self.table = _table(self.resolvers)
+        self.any = self.python and self.multi.get(object) is _dumper.Representer.yaml_multi_representers[object]
         self.fine = self.ask("a") and self.ask("\u00e9")
 
     def holds(self, cls):
-        return (self.get(cls) == self.methods and cls.yaml_representers == self.representers and cls.yaml_implicit_resolvers == self.resolvers
-                and not cls.yaml_path_resolvers)
+        return (self.get(cls) == self.methods and cls.yaml_representers == self.representers and cls.yaml_multi_representers == self.multi
+                and cls.yaml_implicit_resolvers == self.resolvers and not cls.yaml_path_resolvers)
 
     def ask(self, text):
         """Whether a reader takes these characters for text."""
@@ -369,6 +376,17 @@ class _WayOut:
             if pattern.match(text):
                 return tag == _YAML + "str"
         return True
+
+    def shape(self, cls):
+        """The tag for objects of a class, if they are written as their __dict__ and nothing else has a say in it: what
+        represent_object() finds out for each of them. An error for all other classes."""
+        if not (self.any and cls not in self.representers and next((b for b in cls.__mro__ if b in self.multi), None) is object and cls not in _copyreg.dispatch_table
+                and cls.__basicsize__ == _Plain.__basicsize__ and cls.__itemsize__ == 0 and cls.__dictoffset__ == _Plain.__dictoffset__
+                and all(getattr(cls, n, None) is getattr(object, n, None) for n in ("__reduce__", "__reduce_ex__", "__getstate__", "__getattribute__"))
+                and not hasattr(cls, "__getnewargs__") and not hasattr(cls, "__getnewargs_ex__") and not _copyreg._slotnames(cls) and type(cls.__module__) is str
+                and all(type(vars(b)["__dict__"]) is _types.GetSetDescriptorType for b in cls.__mro__[:-1] if "__dict__" in vars(b))):
+            raise TypeError(cls)
+        return f"{_YAML}python/object:{cls.__module__}.{cls.__name__}"
 
     def when(self, date):
         """How a date is written; an error if it would need a tag."""
@@ -397,5 +415,75 @@ def text(documents, cls, encoding, default_style, default_flow_style, canonical,
     width = width if width and width > step * 2 else 80
     width = 1 << 40 if width >= 1 << 40 else int(width)         # (more than 80.5 is more than 80)
     got = _write(documents, way.table, way.ask, way.when, _DATES, 2 if default_flow_style is None else int(default_flow_style), int(bool(sort_keys)), int(bool(allow_unicode)),
-                 int(way.python), step, width, way.less, int(bool(explicit_start)), int(bool(explicit_end)), int(way.c))
+                 int(way.python), step, width, way.less, int(bool(explicit_start)), int(bool(explicit_end)), int(way.c), _KINDS, way.shape, 0)
     return None if got is NotImplemented else got
+
+
+# ---- nodes, for dumpers with representers of their own ----
+
+class _WayFromNodes:
+    """Whether a dumper serializes, resolves and emits as ours do, whatever made the nodes."""
+
+    def __init__(self, cls):
+        self.fine = False
+        self.resolvers = {c: list(known) for c, known in cls.yaml_implicit_resolvers.items()}
+        base = next((b for b in cls.__mro__ if b in _writer_methods), None)
+        if base is None or hasattr(cls, "__getattr__"):
+            return
+        self.get, self.names, self.methods = _writer_methods[base]
+        self.less, self.c = 1, issubclass(base, _cyaml.CEmitter)
+        if self.get(cls) != self.methods and _only_indents(cls, base):
+            self.less = 0
+            self.methods = tuple(cls.increase_indent if n == "increase_indent" else m for n, m in zip(self.names, self.methods))
+        self.table = _table(self.resolvers)
+        self.fine = self.holds(cls)
+
+    def holds(self, cls):
+        return self.get(cls) == self.methods and cls.yaml_implicit_resolvers == self.resolvers and not cls.yaml_path_resolvers
+
+    def tag(self, text):
+        known = self.resolvers
+        for tag, pattern in known.get(text[:1], []) + known.get(None, []):
+            if pattern.match(text):
+                return tag
+        return _YAML + "str"
+
+    def ask(self, text):
+        return self.tag(text) == _YAML + "str"
+
+
+_WRITERS = (_cyaml.CEmitter, Emitter, Serializer, BaseResolver)
+_writer_methods = {}
+for _cls in (_dumper.SafeDumper, _dumper.Dumper, _dumper.BaseDumper, _cyaml.CSafeDumper, _cyaml.CDumper, _cyaml.CBaseDumper):
+    _names = [n for n in _methods(_cls) if any(n in vars(part) for part in _WRITERS) and n not in ("__init__", "__new__")] + ["__getattribute__"]
+    _writer_methods[_cls] = _attrgetter(*_names), _names, _seen(_cls, _names)
+_writers_known = _weakref.WeakKeyDictionary()
+
+
+def serialize(dumper, node):
+    """Writes a document from its nodes, if the dumper is between documents and does nothing of its own. Whether it did."""
+    cls = type(dumper)
+    way = _writers_known.get(cls)
+    if way is None or way.fine and not way.holds(cls):
+        way = _writers_known[cls] = _WayFromNodes(cls)
+    if (not way.fine or dumper.events or dumper.canonical or dumper.use_version or dumper.use_tags or dumper.best_line_break != "\n" or dumper.encoding not in (None, "utf-8")
+            or dumper.column or not dumper.whitespace or not dumper.indention or dumper.indent is not None or dumper.flow_level or not _CHANGED.isdisjoint(vars(dumper))):
+        return False
+    first = dumper.state == dumper.expect_first_document_start
+    if not first and dumper.state != dumper.expect_document_start:
+        return False
+    width = 1 << 40 if dumper.best_width >= 1 << 40 else int(dumper.best_width)
+    got = _write([node], way.table, way.ask, None, _DATES, 0, 0, int(bool(dumper.allow_unicode)), 0, dumper.best_indent, width, way.less,
+                 int(not first or bool(dumper.use_explicit_start)), int(bool(dumper.use_explicit_end)), int(way.c), _KINDS, way.tag, 1)
+    if got is NotImplemented:
+        return False
+    written, dumper.open_ended = got
+    dumper.line += written.count("\n")
+    dumper._write(written)
+    dumper.flush_stream()
+    dumper.state = dumper.expect_document_start
+    return True
+
+
+_CHANGED = {"write_line_break", "write_indent", "increase_indent", "analyze_scalar", "resolve", "emit", "_write"}      # (put on the object itself)
+Serializer._native = staticmethod(serialize)

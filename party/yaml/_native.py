@@ -1580,18 +1580,19 @@ def read(self: int, args: int, nargs: int) -> int:
 # tells which come twice and get an anchor. Then the tape is written out.
 
 # a record of the tape
-N_KIND, N_WHAT, N_COUNT, N_ANCHOR, N_FLOW, RECORD = 0, 8, 16, 24, 32, 40
-K_TEXT, K_WORD, K_LIST, K_MAP, K_ALIAS, K_TUPLE = 1, 2, 3, 4, 5, 6      # N_WHAT: str; str that needs no thought; -; -; record; -
-TAG_OF = 1              # for K_WORD, in N_COUNT: how long its tag would be, which counts for keys
+N_KIND, N_WHAT, N_COUNT, N_ANCHOR, N_FLOW, N_TAG, RECORD = 0, 8, 16, 24, 32, 40, 48
+K_TEXT, K_WORD, K_LIST, K_MAP, K_ALIAS, K_TUPLE, K_NODE = 1, 2, 3, 4, 5, 6, 7      # N_WHAT: str; str that needs no thought; -; -; record; -
+# For K_WORD, N_COUNT is how long its tag would be, which counts for keys. K_NODE is a scalar that was a node: N_WHAT is its text, N_FLOW
+# its style, and N_TAG its tag if that is not str. Lists and mappings that were nodes have an N_TAG if it is not their usual one.
 
 # the state of one writing
 W_TAPE, W_USED, W_TROOM, W_SEEN, W_SMASK, W_SUSED, W_KEEP, W_IDS, W_FLOWS, W_SORT, W_UNICODE, W_TABLE, W_ASK, W_WHEN, W_PYTHON = 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112
-W_OUT, W_LEN, W_ROOM, W_COL, W_BLANK, W_FRESH, W_INDENT, W_STEP, W_WIDTH, W_LEVEL, W_OPEN, W_DEEP, W_DATE, W_DATETIME, W_LESS, W_C = 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248
+W_OUT, W_LEN, W_ROOM, W_COL, W_BLANK, W_FRESH, W_INDENT, W_STEP, W_WIDTH, W_LEVEL, W_OPEN, W_DEEP, W_DATE, W_DATETIME, W_LESS, W_C, W_KINDS, W_TAGS, W_NODES, W_SHAPES = 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280
 W_PAIRS = 512           # (in front of it is room for a few numbers) the items of a small mapping while they are sorted
 PAIRS = 24              # so many for each depth
 W_ALL = 40960           # 512 + DEEPEST * PAIRS * 16, and some
 
-A_FLOW, A_BLOCK, A_SINGLE, A_LINES, A_EMPTY = 1, 2, 4, 8, 16          # in which ways a text can be written, from _analyse
+A_FLOW, A_BLOCK, A_SINGLE, A_LINES, A_EMPTY, A_TEXT = 1, 2, 4, 8, 16, 32          # in which ways a text can be written, from _analyse
 NONE = -1
 
 C_ROOT, C_ITEM, C_VALUE, C_KEY = 0, 1, 2, 3
@@ -1609,6 +1610,7 @@ def _record(w: int, kind: int, what: int, count: int) -> int:
     __store64(r + N_COUNT, count)
     __store64(r + N_ANCHOR, 0)
     __store64(r + N_FLOW, 0)
+    __store64(r + N_TAG, 0)
     __store64(w + W_USED, i + 1)
     return i
 
@@ -1705,7 +1707,170 @@ def _look(w: int, o: int) -> bool:
             return False
         _record(w, K_WORD, _kept(w, text), 11)
         return True
-    return False
+    return _look_object(w, o, t)
+
+
+def _look_object(w: int, o: int, t: int) -> bool:
+    """An object that is no more than its __dict__, under a tag with the name of its class. Python says for each class
+    whether it is one of those, once for every text."""
+    shapes = __load64(w + W_SHAPES)
+    tag = __c("PyDict_GetItem", shapes, t)
+    if tag == 0:
+        tag = __c("PyObject_CallOneArg", __load64(w + W_TAGS), t)
+        if tag == 0:
+            __c("PyErr_Clear")
+            return False
+        __c("PyDict_SetItem", shapes, t, tag)
+        __c("Py_DecRef", tag)
+    i = _met(w, o)
+    if i != NONE:
+        return _again(w, i)
+    d = _kept(w, __c("PyObject_GenericGetDict", o, 0))
+    if d == 0:
+        __c("PyErr_Clear")
+        return False
+    if __load64(d + 8) != __extern("PyDict_Type") or __c("PyDict_Contains", d, __load64(ST + T_NAMES + 48)) != 0 or __c("PyDict_Contains", d, __load64(ST + T_NAMES + 56)) != 0:
+        return False
+    return _look_pairs(w, d, tag)
+
+
+def _part(o: int, name: int) -> int:
+    """An attribute of a node, or 0. The node holds it."""
+    v = __c("PyObject_GenericGetAttr", o, __load64(ST + T_NAMES + name * 8))
+    if v == 0:
+        __c("PyErr_Clear")
+        return 0
+    __c("Py_DecRef", v)
+    return v
+
+
+def _same(a: int, b: int) -> bool:
+    return a == b or __c("PyUnicode_Compare", a, b) & 4294967295 == 0
+
+
+def _look_node(w: int, o: int) -> bool:
+    """The same for a tree of nodes. W_KINDS: (ScalarNode, SequenceNode, MappingNode, and the tags str, int, seq, map ...)."""
+    kinds = __load64(w + W_KINDS)
+    t = __load64(o + 8)
+    i = _met(w, o)
+    if i != NONE:
+        return _again(w, i)
+    tag = _part(o, 2)
+    value = _part(o, 3)
+    if tag == 0 or value == 0 or __load64(tag + 8) != __extern("PyUnicode_Type"):
+        return False
+    if t == __c("PyTuple_GetItem", kinds, 0):
+        style = _part(o, 4)
+        if style == 0 or __load64(value + 8) != __extern("PyUnicode_Type"):
+            return False
+        sign = 0
+        if style != __extern("_Py_NoneStruct"):
+            if __load64(style + 8) != __extern("PyUnicode_Type") or __c("PyUnicode_GetLength", style) > 1:
+                return False
+            sign = __load8(__c("PyUnicode_AsUTF8", style))
+            if sign != 0 and sign != APOSTROPHE and sign != QUOTE and sign != 124 and sign != 62:
+                return False
+        i = _record(w, K_NODE, value, 0)
+        r = __load64(w + W_TAPE) + i * RECORD
+        __store64(r + N_FLOW, sign)
+        if not _same(tag, __c("PyTuple_GetItem", kinds, 3)):
+            __store64(r + N_TAG, tag)
+        return True
+    map = t == __c("PyTuple_GetItem", kinds, 2)
+    if not map and t != __c("PyTuple_GetItem", kinds, 1) or __load64(value + 8) != __extern("PyList_Type"):
+        return False
+    flow = _part(o, 5)
+    deep = __load64(w + W_DEEP)
+    if flow == 0 or deep >= DEEPEST:
+        return False
+    __store64(w + W_DEEP, deep + 1)
+    n = __c("PyList_Size", value)
+    i = _record(w, K_LIST + map, o, n)
+    r = __load64(w + W_TAPE) + i * RECORD
+    __store64(r + N_FLOW, __c("PyObject_IsTrue", flow) & 1)
+    if not _same(tag, __c("PyTuple_GetItem", kinds, 5 + map)):
+        __store64(r + N_TAG, tag)
+    for k in range(n):
+        x = __c("PyList_GetItem", value, k)
+        if map:
+            if __load64(x + 8) != __extern("PyTuple_Type") or __c("PyTuple_Size", x) != 2:
+                return False
+            if not _look_node(w, __c("PyTuple_GetItem", x, 0)) or not _look_node(w, __c("PyTuple_GetItem", x, 1)):
+                return False
+        elif not _look_node(w, x):
+            return False
+    __store64(w + W_DEEP, deep)
+    return True
+
+
+def _tag_text(w: int, tag: int) -> int:
+    """A tag as it is written, as a str that is kept: !!name, !name or !<...>. 0 if a character in it needs an escape."""
+    p = __c("PyUnicode_AsUTF8", tag)
+    if p == 0:
+        __c("PyErr_Clear")
+        return 0
+    n = __c("strlen", p)
+    if n == 0:
+        return 0
+    usual = __c("PyUnicode_AsUTF8", __c("PyTuple_GetItem", __load64(w + W_KINDS), 7))
+    long = __c("strlen", usual)
+    made = __c("malloc", n + 8)
+    at = 0
+    k = 0
+    bang = False                            # whether a ! may be in the rest
+    if n > long and __c("strncmp", p, usual, long) & 4294967295 == 0:
+        __store8(made, 33)
+        __store8(made + 1, 33)
+        at = 2
+        k = long
+        bang = True
+    elif __load8(p) == 33:
+        __store8(made, 33)
+        at = 1
+        k = 1
+    else:
+        __store8(made, 33)
+        __store8(made + 1, 60)
+        at = 2
+        bang = True
+    closed = at == 2 and k == 0
+    stops = __load64(ST + T_KINDS) + 768
+    while k < n:
+        c = __load8(p + k)
+        if __load8(stops + c) == 0 and not (c == 33 and bang):
+            __c("free", made)
+            return 0
+        __store8(made + at, c)
+        at += 1
+        k += 1
+    if closed:
+        __store8(made + at, 62)
+        at += 1
+    o = _kept(w, __c("PyUnicode_FromStringAndSize", made, at))
+    __c("free", made)
+    return o
+
+
+def _found(w: int, o: int, tag: int, p: int, n: int) -> int:
+    """Whether a reader finds the tag of a scalar by itself when it has no quotes. tag: 0 for str. -1 if asking went wrong."""
+    if tag == 0:
+        if n == 0:
+            return 0
+        return _is_text(w, o, p, n)
+    if n > 0 and __load8(__load64(w + W_TABLE) + __load8(p)) == 1 and _same(tag, __c("PyTuple_GetItem", __load64(w + W_KINDS), 4)):
+        digits = 0                          # a whole number, the plain way
+        for i in range(n):
+            c = __load8(p + i)
+            digits += c >= ZERO and c <= 57
+        if digits == n and (n == 1 or __load8(p) != ZERO):
+            return 1
+    got = __c("PyObject_CallOneArg", __load64(w + W_TAGS), o)
+    if got == 0:
+        __c("PyErr_Clear")
+        return -1
+    same = _same(got, tag)
+    __c("Py_DecRef", got)
+    return 1 if same else 0
 
 
 def _look_float(w: int, o: int) -> bool:
@@ -1800,12 +1965,18 @@ def _look_dict(w: int, o: int) -> bool:
     i = _met(w, o)
     if i != NONE:
         return _again(w, i)
+    return _look_pairs(w, o, 0)
+
+
+def _look_pairs(w: int, o: int, tag: int) -> bool:
+    """The items of a dict, and a record for what they are the items of."""
     n = __c("PyDict_Size", o)
     deep = __load64(w + W_DEEP)
     if deep >= DEEPEST:
         return False
     __store64(w + W_DEEP, deep + 1)
     i = _record(w, K_MAP, o, n)
+    __store64(__load64(w + W_TAPE) + i * RECORD + N_TAG, tag)
     pairs = w + W_PAIRS + deep * PAIRS * 16
     sort = __load64(w + W_SORT) != 0 and n > 1
     texts = True
@@ -2039,6 +2210,8 @@ def _analyse(w: int, p: int, n: int) -> int:
             how |= A_BLOCK
     if not break_space:
         how |= A_SINGLE
+    if before != SPACE:
+        how |= A_TEXT
     return how
 
 
@@ -2268,6 +2441,132 @@ def _write_double_c(w: int, p: int, n: int, split: bool):
     _sign(w, __cstr('"'), 1, False, False, False)
 
 
+def _write_text(w: int, p: int, n: int, sign: int):
+    """After a | or >, by lines."""
+    at = w + W_PAIRS - 64
+    __store8(at, sign)
+    k = 1
+    c = __load8(p)
+    last = __load8(p + n - 1)
+    if c == SPACE or c == LF:               # hints: the indentation, if it cannot be seen; what becomes of the breaks at the end
+        __store8(at + k, ZERO + __load64(w + W_STEP))
+        k += 1
+    more = last == LF and (n == 1 or __load8(p + n - 2) == LF)
+    if last != LF or more:
+        __store8(at + k, DASH if last != LF else PLUS)
+        k += 1
+    _sign(w, at, k, True, False, False)
+    if more:
+        __store64(w + W_OPEN, 1)
+    _break(w)
+    if sign == 124:
+        q = 0
+        while q < n:
+            if __load8(p + q) == LF:
+                _break(w)
+                q += 1
+                continue
+            e = q
+            while e < n and __load8(p + e) != LF:
+                e += 1
+            _indent(w)
+            _out(w, p + q, e - q)
+            q = e
+            if q < n:
+                _break(w)
+                q += 1
+        if last != LF:
+            _break(w)
+        return
+    width = __load64(w + W_WIDTH)
+    blank = True                            # whether the line began with a space: its break is kept as it is
+    q = 0
+    first = c != LF
+    while q < n or first:
+        c = LF if first else __load8(p + q)
+        e = q
+        if c == LF:
+            while e < n and __load8(p + e) == LF:
+                e += 1
+            if not first and not blank and e < n and __load8(p + e) != SPACE:
+                _break(w)
+            blank = e < n and __load8(p + e) == SPACE
+            for i in range(e - q):
+                _break(w)
+            if e < n:
+                _indent(w)
+            first = False
+        elif c == SPACE:
+            while e < n and __load8(p + e) == SPACE:
+                e += 1
+            if e == q + 1 and __load64(w + W_COL) > width:
+                _indent(w)
+            else:
+                _word(w, p + q, e - q)
+        else:
+            while e < n and c != SPACE and c != LF:
+                e += 1
+                c = __load8(p + e)
+            _word(w, p + q, e - q)
+            if e == n:
+                _break(w)
+        q = e
+
+
+def _write_node(w: int, r: int, role: int) -> bool:
+    """A scalar that was a node, in its style if that can be."""
+    o = __load64(r + N_WHAT)
+    tag = __load64(r + N_TAG)
+    style = __load64(r + N_FLOW)
+    p = __c("PyUnicode_AsUTF8AndSize", o, w + W_PAIRS - 32)
+    if p == 0:
+        __c("PyErr_Clear")
+        return False
+    n = __load64(w + W_PAIRS - 32)
+    how = _analyse(w, p, n)
+    if how < 0:
+        return False
+    found = _found(w, o, tag, p, n)
+    if found < 0:
+        return False
+    level = __load64(w + W_LEVEL) != 0
+    key = role == C_KEY
+    lines = how & A_LINES != 0
+    sign = QUOTE
+    if style != QUOTE:
+        wanted = A_FLOW if level else A_BLOCK
+        if style == 0 and (found == 1 or tag != 0 and __load64(w + W_C) != 0) and not (key and (n == 0 or lines)) and how & wanted != 0:
+            sign = 0
+        elif (style == 124 or style == 62) and not level and not key and how & A_TEXT != 0 and n > 0:
+            sign = style
+        elif (style == 0 or style == APOSTROPHE) and how & A_SINGLE != 0 and not (key and lines):
+            sign = APOSTROPHE
+    if tag != 0 and not (sign == 0 and found == 1):
+        if found == 1 and __load64(w + W_C) != 0:
+            _sign(w, __cstr("!"), 1, True, False, False)
+        else:
+            text = _tag_text(w, tag)
+            if text == 0:
+                return False
+            _sign(w, __c("PyUnicode_AsUTF8", text), __c("PyUnicode_GetLength", text), True, False, False)
+    was = _deeper(w, True)
+    if sign == 0:
+        if role == C_ROOT:
+            __store64(w + W_OPEN, 1 - __load64(w + W_C))
+        if n > 0:
+            _write_plain(w, p, n, not key)
+    elif sign == APOSTROPHE:
+        _write_single(w, p, n, not key)
+    elif sign != QUOTE:
+        _write_text(w, p, n, sign)
+    elif __load64(w + W_C) != 0:
+        _write_double_c(w, p, n, not key)
+    else:
+        _write_double(w, p, n, not key)
+    __store64(w + W_INDENT, was)
+    return True
+
+
 def _write_id(w: int, sign: int, id: int):
     """&id001 or *id001."""
     at = w + W_PAIRS - 64
@@ -2301,9 +2600,24 @@ def _simple(w: int, i: int) -> int:
         return 1
     if __load64(r + N_ANCHOR) != 0:
         n = _id_length(__load64(r + N_ANCHOR))
-    if kind == K_TEXT:
+    if kind == K_TEXT or kind == K_NODE:
         o = __load64(r + N_WHAT)
-        n += 5 + __c("PyUnicode_GetLength", o)
+        tag = 5
+        if kind == K_NODE and __load64(r + N_TAG) != 0:
+            text = _tag_text(w, __load64(r + N_TAG))
+            if text == 0:
+                return -1
+            tag = __c("PyUnicode_GetLength", text)
+            if __load64(w + W_C) != 0:
+                q = __c("PyUnicode_AsUTF8", o)
+                if q == 0:
+                    __c("PyErr_Clear")
+                    return -1
+                got = _found(w, o, __load64(r + N_TAG), q, __c("strlen", q))
+                if got < 0:
+                    return -1
+                n += 0 if got == 1 else tag
+        n += tag + __c("PyUnicode_GetLength", o)
         if n >= 128 and __load64(w + W_C) == 0:
             return 0
         p = __c("PyUnicode_AsUTF8AndSize", o, w + W_PAIRS - 32)
@@ -2312,9 +2626,7 @@ def _simple(w: int, i: int) -> int:
             return -1
         size = __load64(w + W_PAIRS - 32)
         if __load64(w + W_C) != 0:          # libyaml counts bytes, and no tag
-            if __load64(r + N_ANCHOR) != 0:
-                size += 5
-            if size > 128:
+            if size + n - tag - __c("PyUnicode_GetLength", o) > 128:
                 return 0
             size = __load64(w + W_PAIRS - 32)
         elif size == 0:
@@ -2325,7 +2637,14 @@ def _simple(w: int, i: int) -> int:
         return 1
     if kind == K_WORD:
         return 1
-    return 1 if __load64(r + N_COUNT) == 0 else 0
+    if __load64(r + N_COUNT) != 0:
+        return 0
+    if __load64(r + N_TAG) != 0:            # [] and {} are, if their tag is not too long
+        text = _tag_text(w, __load64(r + N_TAG))
+        if text == 0:
+            return -1
+        n += __c("PyUnicode_GetLength", text)
+    return 1 if n < 120 else -1
 
 
 def _write(w: int, i: int, role: int) -> int:
@@ -2337,6 +2656,8 @@ def _write(w: int, i: int, role: int) -> int:
         return i + 1
     if __load64(r + N_ANCHOR) != 0:
         _write_id(w, 38, __load64(r + N_ANCHOR))
+    if kind == K_NODE:
+        return i + 1 if _write_node(w, r, role) else -1
     if kind <= K_WORD:
         o = __load64(r + N_WHAT)
         p = __c("PyUnicode_AsUTF8AndSize", o, w + W_PAIRS - 32)
@@ -2378,6 +2699,11 @@ def _write(w: int, i: int, role: int) -> int:
         return i + 1
     if kind == K_TUPLE:
         _sign(w, __cstr("!!python/tuple"), 14, True, False, False)
+    elif __load64(r + N_TAG) != 0:
+        text = _tag_text(w, __load64(r + N_TAG))
+        if text == 0:
+            return -1
+        _sign(w, __c("PyUnicode_AsUTF8", text), __c("PyUnicode_GetLength", text), True, False, False)
     n = __load64(r + N_COUNT)
     flow = __load64(w + W_LEVEL) != 0 or __load64(r + N_FLOW) != 0 or n == 0
     if kind == K_MAP:
@@ -2495,7 +2821,10 @@ def _whole(w: int, documents: int, start: bool, end: bool) -> bool:
         __store64(w + W_SUSED, 0)
         if __load64(w + W_SEEN) != 0:
             __c("bzero", __load64(w + W_SEEN), (__load64(w + W_SMASK) + 1) * 16)
-        fine = _look(w, o)
+        if __load64(w + W_NODES) != 0:
+            fine = _look_node(w, o)
+        else:
+            fine = _look(w, o)
         __c("Py_DecRef", o)
         if not fine:
             return False
@@ -2508,16 +2837,18 @@ def _whole(w: int, documents: int, start: bool, end: bool) -> bool:
         if end:
             _sign(w, __cstr("..."), 3, True, False, False)
             _indent(w)
-    if __load64(w + W_OPEN) != 0:
+    if __load64(w + W_OPEN) != 0 and __load64(w + W_NODES) == 0:
         _sign(w, __cstr("..."), 3, True, False, False)
         _indent(w)
     return True
 
 
 def write(self: int, args: int, nargs: int) -> int:
-    """(documents, table, ask, when, (date, datetime), flow, sort, unicode, python, step, width, less, start, end, c): the text, or
+    """(documents, table, ask, when, (date, datetime), flow, sort, unicode, python, step, width, less, start, end, c, kinds, tag, nodes): the text, or
     NotImplemented. ask(str): whether a reader takes it for text; when(date): how it is written; flow: 0 blocks, 1 brackets, 2 brackets
-    for what holds only scalars; python: tuples get their tag; less: dashes stand under the key they belong to; c: as libyaml does it."""
+    for what holds only scalars; python: tuples get their tag; less: dashes stand under the key they belong to; c: as libyaml does it;
+    kinds: as in S_KINDS; tag(class): the tag for objects that are no more than their __dict__, an error for all others. nodes: not 0 if the
+    documents are nodes; then tag(str) is that of a text without quotes, and the result is (text, whether a ... is missing at the end)."""
     w = __c("calloc", 1, W_ALL)
     __store64(w + W_KEEP, __c("PyList_New", 0))
     __store64(w + W_SMASK, 15)
@@ -2534,6 +2865,10 @@ def write(self: int, args: int, nargs: int) -> int:
     __store64(w + W_WIDTH, __c("PyLong_AsLongLong", __load64(args + 80)))
     __store64(w + W_LESS, __c("PyLong_AsLongLong", __load64(args + 88)))
     __store64(w + W_C, __c("PyLong_AsLongLong", __load64(args + 112)))
+    __store64(w + W_KINDS, __load64(args + 120))
+    __store64(w + W_TAGS, __load64(args + 128))
+    __store64(w + W_NODES, __c("PyLong_AsLongLong", __load64(args + 136)))
+    __store64(w + W_SHAPES, __c("PyDict_New"))
     __store64(w + W_SEEN, __c("calloc", 16, 16))
     __store64(w + W_BLANK, 1)
     __store64(w + W_FRESH, 1)
@@ -2543,7 +2878,13 @@ def write(self: int, args: int, nargs: int) -> int:
         o = __c("PyUnicode_FromStringAndSize", __load64(w + W_OUT), __load64(w + W_LEN))
         if o == 0:
             __c("PyErr_Clear")
+        elif __load64(w + W_NODES) != 0:
+            both = __c("PyTuple_New", 2)
+            __c("PyTuple_SetItem", both, 0, o)
+            __c("PyTuple_SetItem", both, 1, __c("PyBool_FromLong", __load64(w + W_OPEN)))
+            o = both
     __c("Py_DecRef", __load64(w + W_KEEP))
+    __c("Py_DecRef", __load64(w + W_SHAPES))
     __c("free", __load64(w + W_TAPE))
     __c("free", __load64(w + W_SEEN))
     __c("free", __load64(w + W_OUT))
@@ -2579,7 +2920,7 @@ def begin(stops: int, words: int, kinds: int, ascii: int, names: int) -> int:
     __store64(st + T_NULL, __c("PyUnicode_InternFromString", __cstr("null")))
     __store64(st + T_TRUE, __c("PyUnicode_InternFromString", __cstr("true")))
     __store64(st + T_FALSE, __c("PyUnicode_InternFromString", __cstr("false")))
-    for i in range(6):
+    for i in range(8):
         __store64(st + T_NAMES + i * 8, _new(__c("PyTuple_GetItem", names, i)))
     ST = st
     both = __c("PyTuple_New", 2)

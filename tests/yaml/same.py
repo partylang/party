@@ -347,6 +347,95 @@ def writing():
     return ("dump", which, options, data), *(outcome(lambda: Y.dump(data, Dumper=cls_of(Y, which), **options)) for Y in (R, M))
 
 
+def sorts():
+    """Objects of all sorts of classes: which of them are only their __dict__ is decided once for each class, and has to be right."""
+    import collections
+    import dataclasses
+    import decimal
+    import enum
+    import fractions
+    import pathlib
+    import types
+
+    class Plain:
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    class Slots:
+        __slots__ = ("a",)
+
+        def __init__(self):
+            self.a = 1
+
+    class Both(Plain):
+        __slots__ = ("z",)
+
+    class State(Plain):
+        def __getstate__(self):
+            return {"only": 1}
+
+    class Reduced(Plain):
+        def __reduce__(self):
+            return Plain, (), {"r": 1}
+
+    class NewArgs(Plain):
+        def __getnewargs__(self):
+            return ()
+
+    class Dynamic(Plain):
+        def __getattr__(self, name):
+            raise AttributeError(name)
+
+    class OwnDict(Plain):
+        __dict__ = property(lambda self: {"other": 2})
+
+        def __init__(self):
+            pass
+
+    class List(list):
+        pass
+
+    class Tuple(tuple):
+        pass
+
+    class Number(int):
+        pass
+
+    class Text(str):
+        pass
+
+    class Colour(enum.Enum):
+        RED = 1
+
+    @dataclasses.dataclass
+    class Data:
+        x: int
+        y: str = "b: c"
+    for cls in (Plain, Slots, Both, State, Reduced, NewArgs, Dynamic, OwnDict, List, Tuple, Number, Text, Colour, Data):
+        cls.__qualname__, cls.__module__ = cls.__name__, "some.module"
+    again, itself, odd, both = Plain(v=2), Plain(a=1, b=[1, 2]), Plain(a=1), Both(b=1)
+    itself.me, both.z = itself, 5
+    odd.__dict__["__reduce_ex__"] = lambda n: (Plain, (), {"k": 1})
+    return [Plain(), itself, [again, again, {"k": again}], Slots(), both, State(a=1), Reduced(), NewArgs(a=1), Dynamic(a=1), OwnDict(), List([1]), Tuple((1,)), Number(3), Text("t"), Colour.RED,
+            Data(1), odd, Plain(**{"b: ": 1, "": 2}), Plain(d=Plain(d=Plain(d=[]))), {Plain: 1}, fractions.Fraction(1, 3), decimal.Decimal("1.5"), collections.OrderedDict(a=1),
+            collections.defaultdict(list, a=[1]), collections.Counter("aab"), types.SimpleNamespace(a=1), pathlib.PurePosixPath("/a"), Plain, len, sys, 1 + 2j, ValueError("x"), frozenset([1]),
+            bytearray(b"ab"), range(3), lambda: 1, again.__init__]
+
+
+def objects():
+    count = bad = 0
+    for thing in sorts():
+        for which in ("Dumper", "SafeDumper", "CDumper", "CSafeDumper"):
+            for options in ({}, {"default_flow_style": True}, {"default_flow_style": None}, {"sort_keys": False}, {"explicit_start": True, "width": 20}):
+                a, b = (outcome(lambda: Y.dump(thing, Dumper=getattr(Y, which), **options)) for Y in (R, M))
+                count += 1
+                if a != b:
+                    bad += 1
+                    print(f"DIFFERENT {type(thing).__name__} {which} {options}\n  PyYAML {a!r:.300}\n  party  {b!r:.300}")
+    print(f"objects of all sorts: {count} cases, {bad} different")
+    return bad
+
+
 def main():
     quick = {}
 
@@ -370,7 +459,7 @@ def main():
             if bad <= 8:
                 print(f"DIFFERENT {case[:3]}\n  {case[3]!r:.600}\n  PyYAML {a!r:.700}\n  party  {b!r:.700}")
     print(f"{sum(count.values())} cases ({fine} without an error in PyYAML), {bad} different; natively read {quick['_read'][0]} of {sum(quick['_read'])} tried, written {quick['_write'][0]} of {sum(quick['_write'])}", count)
-    return 1 if bad else 0
+    return 1 if objects() + bad else 0
 
 
 if __name__ == "__main__":

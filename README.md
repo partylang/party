@@ -165,7 +165,7 @@ annotations.
 - **Cups**: Party's own versions of libraries, under the same names. The same programs with the
   same output run 2.3× as fast on [party.numpy](docs/numpy.md) as on NumPy (ten programs) and
   5.3× as fast on [party.torch](docs/torch.md) as on PyTorch (five): [the table](docs/performance.md#the-cups).
-  [party.yaml](docs/yaml.md) loads a 100 KB file 250× as fast as PyYAML, 29× as fast as its C library.
+  [party.yaml](docs/yaml.md) loads a 100 KB file 270× as fast as PyYAML, 32× as fast as its C library.
   See them race in the [notebooks](demos/notebooks/README.md): a GPT that writes Shakespeare 2× sooner, letter for letter the same.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.

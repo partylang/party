@@ -24,21 +24,21 @@ PyYAML 6.0.5: as `yaml.safe_load` runs it, and over libyaml, the C library that
 
 | | PyYAML | libyaml | party.yaml | against PyYAML | against libyaml |
 |---|---:|---:|---:|---:|---:|
-| load, 3 lines | 0.056 | 0.007 | 0.003 | **18×** | **2.4×** |
-| load, 100 KB | 71.1 | 8.26 | 0.282 | **252×** | **29×** |
-| load, 100 KB in brackets | 75.2 | 8.57 | 0.286 | **263×** | **30×** |
-| load with a tag of one's own | 72.4 | 8.34 | 5.90 | **12×** | **1.4×** |
-| dump, 3 lines | 0.032 | 0.008 | 0.003 | **10×** | **2.6×** |
-| dump, 100 KB | 39.1 | 7.78 | 0.499 | **78×** | **16×** |
-| dump 500 objects of a class | 13.2 | 3.40 | 12.5 | 1.1× | 0.3× |
-| `compose` | 67.8 | 5.08 | 1.84 | **37×** | **2.8×** |
-| `parse` | 61.1 | 4.24 | 45.7 | 1.3× | 0.1× |
-| `scan` | 46.2 | 5.65 | 36.6 | 1.3× | 0.2× |
-| `serialize` | 34.6 | 4.22 | 25.2 | 1.4× | 0.2× |
-| `emit` | 25.0 | 1.43 | 15.8 | 1.6× | 0.1× |
+| load, 3 lines | 0.057 | 0.007 | 0.003 | **20×** | **2.6×** |
+| load, 100 KB | 73.5 | 8.66 | 0.27 | **272×** | **32×** |
+| load, 100 KB in brackets | 76.4 | 8.73 | 0.288 | **265×** | **30×** |
+| load with a tag of one's own | 74.3 | 8.59 | 6.05 | **12×** | **1.4×** |
+| dump, 3 lines | 0.032 | 0.008 | 0.003 | **11×** | **3.0×** |
+| dump, 100 KB | 40.2 | 7.96 | 0.508 | **79×** | **16×** |
+| dump 500 objects of a class | 13.4 | 3.48 | 0.16 | **84×** | **22×** |
+| `compose` | 68.9 | 5.33 | 1.86 | **37×** | **2.9×** |
+| `serialize` | 35 | 4.27 | 1.03 | **34×** | **4.2×** |
+| `parse` | 62.1 | 4.14 | 46.9 | **1.3×** | 0.1× |
+| `scan` | 46.8 | 5.74 | 37.5 | **1.2×** | 0.2× |
+| `emit` | 25.4 | 1.53 | 16.3 | **1.6×** | 0.1× |
 
-The last four, and objects with a representer of their own, are still worked
-in Python: faster than PyYAML, slower than libyaml.
+The last three, as steps by themselves, are still worked in Python: faster than
+PyYAML, slower than libyaml.
 
 ## The same answers
 
@@ -47,7 +47,7 @@ random changes among them, and compares everything with PyYAML: the objects
 and which of them are one and the same, the written text, tokens, events and
 nodes with their places, and the errors word for word. It takes loaders and
 dumpers that were changed in the usual ways too. In the last run on four
-cores, 1,493,410 cases, none was different.
+cores, 1,541,828 cases, none was different.
 
 `CSafeLoader`, `CSafeDumper` and the others over libyaml are there. libyaml
 has some ways of its own (a tab may stand between things, no `...` after a
@@ -67,7 +67,9 @@ names and methods, read the text from the start and say what is wrong and where.
 A class that overrides a method goes the long way too. One that only adds
 constructors, resolvers or representers does not lose the fast one: a text
 without its tags is read as ever, and for one with them the tree of nodes is
-made natively and only the rest is Python.
+made natively and only the rest is Python. Writing is the same the other way
+round: an object that is no more than its `__dict__` is written natively, and
+for representers of one's own the nodes they make are.
 
 ## What is different
 

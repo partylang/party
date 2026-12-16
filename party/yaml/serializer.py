@@ -12,6 +12,7 @@ class SerializerError(YAMLError):
 
 class Serializer:
     ANCHOR_TEMPLATE = "id%03d"
+    _native = None              # serialize() of _quick.py
 
     def __init__(self, encoding=None, explicit_start=None, explicit_end=None, version=None, tags=None):
         self.use_encoding, self.use_explicit_start, self.use_explicit_end = encoding, explicit_start, explicit_end
@@ -35,6 +36,8 @@ class Serializer:
     def serialize(self, node):
         if self.closed is not False:
             raise SerializerError("serializer is not opened" if self.closed is None else "serializer is closed")
+        if self._native(self, node):
+            return
         self.emit(DocumentStartEvent(explicit=self.use_explicit_start, version=self.use_version, tags=self.use_tags))
         self.anchor_node(node)
         self.serialize_node(node, None, None)

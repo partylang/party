@@ -78,6 +78,50 @@ Reading the table:
   because there is no interpreter to load. `strings` is the one benchmark
   where Party uses more, since it stores four bytes per character.
 
+## The cups
+
+A cup is a Party package that stands in for a library: [party.numpy](numpy.md)
+for NumPy, [party.torch](torch.md) for PyTorch.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/cups-dark.svg">
+  <img src="assets/cups-light.svg" alt="Bar chart of 15 programs: party.torch is 2.9 to 6.9 times as fast as PyTorch, party.numpy 1.0 to 4.3 times as fast as NumPy" width="100%">
+</picture>
+
+```
+python3 bench/cups/run.py
+```
+
+Fifteen whole programs, each an ordinary file that says `import numpy` or
+`import torch`. The same file runs with the library and with the cup under the
+library's name, in a process of its own, and both must print the same; all
+fifteen do. Timed from the first line to the last, without the import. The
+best of 5 runs; PyTorch with the 6 threads it picks itself or with one,
+whichever was faster. NumPy 2.5.5, PyTorch 2.15.0, Python 3.15.2, Apple M5 Max.
+
+| Program | Library | The library | The cup | |
+|---|---|---:|---:|---:|
+| A convolutional network learns to tell ten kinds of 28 x 28 pictures apart, 120 steps | PyTorch | 1,323 ms | 192 ms | **6.9×** |
+| An LSTM learns to continue a wave, 150 steps of 32 sequences of 60 | PyTorch | 869 ms | 140 ms | **6.2×** |
+| An autoencoder squeezes pictures of 784 numbers into 16 and back, 200 steps on batches of 128 | PyTorch | 546 ms | 91 ms | **6.0×** |
+| A network for tables: 20 numbers to a price, 1,500 steps on batches of 64 | PyTorch | 490 ms | 90 ms | **5.4×** |
+| Grouping 60,000 points into 12 clusters (k-means) | NumPy | 328 ms | 77 ms | **4.3×** |
+| Blurring a picture of 1,200 x 1,200 and finding its edges, 12 times | NumPy | 107 ms | 31 ms | **3.5×** |
+| A million visits to a site: per hour, per visitor, the busiest pages | NumPy | 249 ms | 86 ms | **2.9×** |
+| Heat spreading over a plate of 400 x 400 points, 1,500 steps | NumPy | 685 ms | 236 ms | **2.9×** |
+| A small GPT that learns to spell from a text, 150 steps, then writes 200 letters | PyTorch | 1,333 ms | 463 ms | **2.9×** |
+| The price of an option from 400,000 simulated paths of 50 days | NumPy | 101 ms | 36 ms | **2.8×** |
+| Fitting 200 models to 2,000 rows of 60 measurements (least squares), with their errors | NumPy | 46 ms | 19 ms | **2.4×** |
+| Cleaning a noisy signal of 2 ** 18 samples through its spectrum, 40 times | NumPy | 214 ms | 107 ms | **2.0×** |
+| A neural network of two layers, its gradients by hand, 400 steps on batches of 256 | NumPy | 64 ms | 37 ms | **1.7×** |
+| The Mandelbrot set on 900 x 600 points, 80 steps | NumPy | 133 ms | 91 ms | **1.5×** |
+| Conway's game of life on 512 x 512 cells, 400 generations | NumPy | 113 ms | 113 ms | **1.0×** |
+
+As a geometric mean party.numpy is **2.3×** as fast as NumPy and party.torch
+**5.3×** as fast as PyTorch. The game of life is a draw: it is nearly all
+copying of small numbers, which memory decides. Importing party.torch takes
+65 ms, PyTorch 382 ms; party.numpy takes longer than NumPy, 70 ms to 27.
+
 ## A real service
 
 <picture>

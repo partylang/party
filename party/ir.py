@@ -7,6 +7,7 @@ than once; control flow is labels and jumps.
 
     const   d            extra = value            add sub mul lsl asr   d, a, b   (overflow-checked)
     addr    d            extra = data label       and orr eor   d, a, b
+    got     d            extra = symbol: the address of something another library defines
                                                   floordiv mod  d, a, b   extra = divisor may be -1
     mov     d, a                                  addi subi   d, a   extra = imm (checked)
     neg mvn d, a                                  andi asri   d, a   extra = imm
@@ -111,12 +112,12 @@ class Function:
 MOST_PARAMS = 64        # of a function: the first eight arrive in registers, the others on the stack (arm64.py)
 CALLS = ("call", "callr", "syscall", "ccall")
 CHECKED = ("add", "sub", "mul", "lsl", "asr", "addi", "subi", "neg", "floordiv", "mod")
-PURE = ("const", "addr", "mov", "loadg", "load", "cset", "cseti", "genself")
+PURE = ("const", "addr", "got", "mov", "loadg", "load", "cset", "cseti", "genself")
 
 
 # What may stand between taking a reference and giving it back for the pair
 # to be dropped (see `borrow`): nothing that can free an object or run other code.
-QUIET = frozenset("""comment const addr mov neg mvn add sub mul lsl asr and orr eor floordiv mod addi subi andi asri
+QUIET = frozenset("""comment const addr got mov neg mvn add sub mul lsl asr and orr eor floordiv mod addi subi andi asri
     cset cseti br bri jmp label load loadidx loadg store storeidx incref nonnull umul
     fadd fsub fmul fdiv fsqrt itof frint fsingle fcset fbr genself""".split())
 NO_RETURN = ("_rt_raise_new",)

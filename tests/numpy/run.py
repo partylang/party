@@ -6,6 +6,7 @@ raise the same kind of error. Run it with a Python that has NumPy:
 
     path/to/python tests/numpy/run.py
 """
+import ctypes
 import os
 import sys
 
@@ -112,24 +113,15 @@ def check(ok, what, detail=""):
 
 
 def plain(x):
-    """What a value is, in a form the two libraries can be compared by: (shape, kind, flat list)."""
+    """What a value is, in a form the two libraries can be compared by: (shape, dtype, flat list)."""
     if isinstance(x, (real.ndarray, mine.ndarray)):
-        kind = "bfi"["biu".find(x.dtype.kind)] if isinstance(x, real.ndarray) and x.dtype.kind in "biu" else None
-        if isinstance(x, real.ndarray):
-            kind = {"b": "bool", "i": "int", "u": "int", "f": "float"}[x.dtype.kind]
-        else:
-            kind = {0: "float", 1: "int", 2: "bool"}[x.dtype.kind]
-        return (tuple(x.shape), kind, [float(v) for v in real.asarray(x.tolist(), dtype=float).reshape(-1)] if isinstance(x, mine.ndarray) else [float(v) for v in x.reshape(-1)])
-    if isinstance(x, (real.generic,)):
-        x = x.item()
+        return (tuple(x.shape), x.dtype.name, x.reshape(-1).tolist() if x.size else [])
+    if isinstance(x, (real.generic, mine.generic)):
+        return ((), x.dtype.name, [x.item()])
     if isinstance(x, (tuple, list)):
         return ("seq", type(x).__name__, [plain(v) for v in x])
-    if isinstance(x, bool):
-        return ((), "bool", [float(x)])
-    if isinstance(x, int):
-        return ((), "int", [float(x)])
-    if isinstance(x, float):
-        return ((), "float", [x])
+    if isinstance(x, (bool, int, float, complex)):
+        return ((), "Python " + type(x).__name__, [x])
     return ((), "other", [x])
 
 
@@ -139,6 +131,10 @@ def same(p, q, exact):
     if p[:2] != q[:2] or len(p[2]) != len(q[2]):
         return False
     for x, y in zip(p[2], q[2]):
+        if isinstance(x, complex) and isinstance(y, complex):
+            x, y = abs(x - y), 0.0
+            if exact and x != 0.0:
+                return False
         if isinstance(x, float) and isinstance(y, float):
             if x != x or y != y:
                 if not (x != x and y != y):
@@ -198,17 +194,22 @@ for line in ERRORS.strip().splitlines():
                 raised.append(None)
             except Exception as e:
                 raised.append(type(e))
-        ok = raised[0] is not None and raised[1] is not None and (issubclass(raised[1], raised[0]) or issubclass(raised[0], raised[1]) or {raised[0].__name__, raised[1].__name__} <= {"IndexError", "ValueError", "LinAlgError", "TypeError"})
+        ok = raised[0] is not None and raised[1] is not None and (issubclass(raised[1], raised[0]) or issubclass(raised[0], raised[1]) or raised[0].__name__ == raised[1].__name__ or {raised[0].__name__, raised[1].__name__} <= {"IndexError", "ValueError", "LinAlgError", "TypeError"})
         check(ok, case, f"NumPy: {raised[0]}, Party: {raised[1]}")
 
 # what is not in party.numpy goes to NumPy, and says so
 before = set(mine.fallbacks)
-hist = mine.histogram(mine.array(DATA["s"]), bins=3)
-count += 3
-check(same(plain(real.histogram(real.array(DATA["s"]), bins=3)[0]), plain(hist[0]), True) and "histogram" in mine.fallbacks - before, "a name party.numpy does not have is answered by NumPy, and listed in fallbacks", mine.fallbacks)
-spectrum = mine.fft.rfft(mine.array([1.0, 2.0, 0.0, -1.0]))
-check(list(real.fft.rfft(real.array([1.0, 2.0, 0.0, -1.0]))) == list(spectrum) and "fft.rfft" in mine.fallbacks, "so is a function of a part of NumPy it does not have (numpy.fft)", mine.fallbacks)
-check(mine.array(DATA["a"]).trace() == real.array(DATA["a"]).trace() and "ndarray.trace" in mine.fallbacks, "and a method of an array", mine.fallbacks)
+count += 5
+check(mine.get_include() == real.get_include() and "get_include" in mine.fallbacks - before, "a name party.numpy does not have is answered by NumPy, and listed in fallbacks", mine.fallbacks)
+memory = (ctypes.c_double * 3)(1, 2, 3)
+check(list(mine.ctypeslib.as_array(memory)) == [1, 2, 3] and "ctypeslib.as_array" in mine.fallbacks, "so is a function of a part of NumPy it does not have (numpy.ctypeslib)", mine.fallbacks)
+path = mine.einsum_path("ij,jk->ik", mine.array(DATA["a"]), mine.array(DATA["a"]).T)
+check(path == real.einsum_path("ij,jk->ik", real.array(DATA["a"]), real.array(DATA["a"]).T) and "einsum_path" not in mine.fallbacks, "einsum_path is the cup's own", path)
+loud = mine.char.upper(["ab", "cd"])
+check(list(real.char.upper(["ab", "cd"])) == [str(x) for x in loud] and "char.upper" not in mine.fallbacks, "and so is numpy.char", loud)
+picked = mine.array(DATA["a"])
+check(mine.take_along_axis(picked, picked.argpartition(1), -1)[..., 1].tolist() == real.partition(real.array(DATA["a"]), 1)[..., 1].tolist()
+      and "ndarray.argpartition" not in mine.fallbacks, "and no method of an array is", mine.fallbacks)
 alive = mine._core.alive()
 for _ in range(50):
     x = mine.array(DATA["a"])

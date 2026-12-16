@@ -1,3 +1,4 @@
+# party: system
 """The engine under party.numpy: arrays of any shape, the operations on them,
 written in the Python that Party compiles.
 
@@ -1263,3 +1264,31 @@ def permutation(n: int) -> int:
         out[i] = out[j]
         out[j] = t
     return _fresh(out, [n], INT)
+
+
+# ---- to and from the native front (_front.py), whose arrays are plain memory ------
+
+def from_address(address: int, shape: list[int], kind: int) -> int:
+    """An array of this shape from the numbers at an address, in row order."""
+    n = _size(shape)
+    out = [0.0] * n
+    for i in range(n):
+        out[i] = __loadf(address + i * 8)
+    return _fresh(out, shape, kind)
+
+
+def to_address(h: int, address: int):
+    """The array's numbers, in row order, to the memory at an address."""
+    x = _values(h)
+    for i in range(len(x)):
+        __storef(address + i * 8, x[i])
+
+
+def spread_to(h: int, shape: list[int], kind: int) -> int:
+    """The array broadcast to a shape and held as an array of `kind` holds its numbers: what is assigned."""
+    x = _spread(_values(h), A_SHAPE[h], shape)
+    if kind != FLOAT and A_KIND[h] != kind and not (kind == INT and A_KIND[h] == BOOL):
+        x = _cast(x, kind)
+    else:
+        x = x[:]
+    return _fresh(x, shape[:], kind)

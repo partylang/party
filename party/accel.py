@@ -29,11 +29,13 @@ import array
 import ast
 import builtins
 import ctypes
+import glob
 import hashlib
 import itertools
 import json
 import os
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -89,6 +91,21 @@ def assembly(source, path):
     tail = ["", "    .section __TEXT,__const", "    .globl _party_manifest", "_party_manifest:"]
     tail += ["    .byte " + ", ".join(str(b) for b in text[i:i + 32]) for i in range(0, len(text), 32)]
     tail += ["    .globl _rtg_host_err", "    .globl _rtg_live"]
+    if low.cstrings:
+        tail += ["", "    .section __TEXT,__cstring,cstring_literals"]
+        for text, label in low.cstrings.items():
+            tail.append(f"{label}: .asciz {json.dumps(text)}")
+    missing = sorted(name for name in low.entries_wanted if name not in low.exports)
+    if missing:
+        raise AccelError(f"{os.path.basename(path)}: __fn() needs a top-level function that Python could call: {', '.join(missing)}"
+                         + "".join(f"\n  {name}: {why}" for name, why in low.skipped.items()))
+    # hand-written assembly that goes with a system module: <module>.s, and <module>.<part>.s
+    stem = os.path.splitext(path)[0]
+    for kernels in [stem + ".s"] + sorted(glob.glob(glob.escape(stem) + ".*.s")) if low.main.system else []:
+        if os.path.isfile(kernels):
+            with open(kernels, encoding="utf-8") as f:
+                tail += ["", f"// ---- {os.path.basename(kernels)} ----", f.read()]
+            manifest["deps"][kernels] = digest(kernels)
     return arm64.emit_program(os.path.basename(path), sections, low.strings, records, data, tail), manifest
 
 
@@ -131,7 +148,9 @@ def build(path, out=None):
         with open(asm_path, "w", encoding="utf-8") as f:
             f.write(text)
         staged = os.path.join(tmp, "module.dylib")
-        more = ["-framework", "Accelerate"] if "bl _cblas_" in text else []    # a matrix product went there
+        more = ["-framework", "Accelerate"] if re.search(r"bl _(cblas_|vDSP_|vv)", text) else []    # a matrix product went there
+        if re.search(r"_Py[A-Z_]", text):           # a system module that serves CPython: its names are found when it is loaded
+            more += ["-undefined", "dynamic_lookup"]
         done = subprocess.run(["cc", "-dynamiclib", "-o", staged, asm_path] + more, capture_output=True, text=True)
         if done.returncode:
             raise AccelError("the assembler rejected the generated code; this is a bug in Party\n" + done.stderr)

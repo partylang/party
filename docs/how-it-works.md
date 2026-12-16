@@ -56,3 +56,14 @@ source.py
   plus a few intrinsics for raw memory and system calls, and is compiled into
   each program by the same pipeline. Only the functions a program uses are
   included.
+- **System modules.** A module whose first line is `# party: system` may use
+  those intrinsics too, typed: `__load64(a)` `__store64(a, v)` and the 32- and
+  8-bit ones, `__loadf` `__storef` for floats, `__c("name", ...)` and
+  `__call("name", floats, float_result, ...)` to call C, `__cstr("text")`,
+  `__fn("name")` (where C can call one of the module's functions),
+  `__job("name")` (the same for a helper thread, which has no Python state),
+  `__extern("symbol")` and `__call1(address, x)`. Its whole-number constants
+  become numbers in the code. A file `<module>.s` beside it, assembly written
+  by hand, is assembled into the same library. This is how a cup's fast path
+  is written: `party/numpy/_front.py` is a CPython extension type in Python,
+  compiled by Party, over the loops in `party/numpy/_front.s`.

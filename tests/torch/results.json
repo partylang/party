@@ -1,0 +1,137 @@
+{
+ "python": "3.15.2",
+ "rows": [
+  {
+   "what": "GPT step, 64 wide, 2 layers, 4 x 32 tokens",
+   "torch_us": 1584.31,
+   "torch_one_us": 1010.16,
+   "party_us": 611.16
+  },
+  {
+   "what": "GPT step, 128 wide, 4 layers, 12 x 64 tokens",
+   "torch_us": 10201.34,
+   "torch_one_us": 12243.86,
+   "party_us": 5036.46
+  },
+  {
+   "what": "GPT step, 384 wide, 6 layers, 16 x 128 tokens",
+   "torch_us": 123565.79,
+   "torch_one_us": 189929.67,
+   "party_us": 100601.33
+  },
+  {
+   "what": "GPT next token, 128 wide, 4 layers, 64 tokens",
+   "torch_us": 702.9,
+   "torch_one_us": 535.05,
+   "party_us": 392.36
+  },
+  {
+   "what": "MLP step, 10-32-32-3, 16 rows",
+   "torch_us": 130.93,
+   "torch_one_us": 66.11,
+   "party_us": 27.5
+  },
+  {
+   "what": "MLP step, 784-256-128-10, 64 rows",
+   "torch_us": 276.26,
+   "torch_one_us": 177.88,
+   "party_us": 121.38
+  },
+  {
+   "what": "pictures step, 16 of 28 x 28, 8 channels",
+   "torch_us": 2279.25,
+   "torch_one_us": 1249.87,
+   "party_us": 355.68
+  },
+  {
+   "what": "pictures step, 32 of 32 x 32, 32 channels",
+   "torch_us": 11346.56,
+   "torch_one_us": 11054.79,
+   "party_us": 1618.4
+  },
+  {
+   "what": "LSTM step, 64 wide, 8 x 32 tokens",
+   "torch_us": 1505.8,
+   "torch_one_us": 1345.78,
+   "party_us": 334.93
+  },
+  {
+   "what": "a + b, 16 numbers",
+   "torch_us": 0.31,
+   "torch_one_us": 0.31,
+   "party_us": 0.14
+  },
+  {
+   "what": "a + b, 1,000 numbers",
+   "torch_us": 0.37,
+   "torch_one_us": 0.38,
+   "party_us": 0.18
+  },
+  {
+   "what": "a + b, 100,000 numbers",
+   "torch_us": 15.16,
+   "torch_one_us": 6.76,
+   "party_us": 2.8
+  },
+  {
+   "what": "a * 2.5 + 1, 1,000 numbers",
+   "torch_us": 1.43,
+   "torch_one_us": 1.47,
+   "party_us": 0.34
+  },
+  {
+   "what": "exp(a), 1,000 numbers",
+   "torch_us": 0.77,
+   "torch_one_us": 0.77,
+   "party_us": 0.37
+  },
+  {
+   "what": "a.sum(), 100,000 numbers",
+   "torch_us": 17.56,
+   "torch_one_us": 3.28,
+   "party_us": 1.25
+  },
+  {
+   "what": "a @ b, 16 x 16",
+   "torch_us": 0.87,
+   "torch_one_us": 0.88,
+   "party_us": 0.52
+  },
+  {
+   "what": "a @ b, 256 x 256",
+   "torch_us": 22.28,
+   "torch_one_us": 21.83,
+   "party_us": 18.61
+  },
+  {
+   "what": "softmax, 64 x 64",
+   "torch_us": 19.44,
+   "torch_one_us": 3.57,
+   "party_us": 1.75
+  },
+  {
+   "what": "layer_norm, 64 x 128",
+   "torch_us": 19.83,
+   "torch_one_us": 2.91,
+   "party_us": 1.75
+  },
+  {
+   "what": "gelu, 8,192 numbers",
+   "torch_us": 5.4,
+   "torch_one_us": 5.4,
+   "party_us": 2.68
+  },
+  {
+   "what": "a[10:20, ::2]",
+   "torch_us": 0.61,
+   "torch_one_us": 0.61,
+   "party_us": 0.14
+  },
+  {
+   "what": "view, transpose",
+   "torch_us": 0.6,
+   "torch_one_us": 0.6,
+   "party_us": 0.23
+  }
+ ]
+}

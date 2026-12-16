@@ -48,7 +48,11 @@ FLOAT_OPS = {ast.Add: "fadd", ast.Sub: "fsub", ast.Mult: "fmul", ast.Div: "fdiv"
 NUMBER = (INT, BOOL, FLOAT)
 INTRINSICS = {"__load64": 8, "__load32": 4, "__load8": 1, "__store64": 8, "__store32": 4, "__store8": 1,
               "__syscall": 0, "__addr": 0, "__exc": 0, "__call1": 0, "__call2": 0, "__umul": 0, "__unwind": 0,
-              "__c": 0, "__cd": 0, "__dc": 0, "__dd": 0, "__feq": 0, "__flt": 0, "__ranges": 0}
+              "__c": 0, "__cd": 0, "__dc": 0, "__dd": 0, "__feq": 0, "__flt": 0, "__ranges": 0,
+              # for system modules (vals.Module.system), which are typed: floats in memory, C strings,
+              # the address of one of the module's own functions as C calls it, of a name another
+              # library defines, and a C call with any mix of arguments
+              "__loadf": 8, "__storef": 8, "__cstr": 0, "__fn": 0, "__job": 0, "__extern": 0, "__call": 0}
 RANGES = {}     # tables for __ranges, made once per run of the compiler
 
 
@@ -125,6 +129,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
         # Python's to the last bit: `party --exact`, or PARTY_EXACT=1 for what is compiled inside Python.
         self.fast = not os.environ.get("PARTY_EXACT") if fast is None else fast
         self.accelerate = False     # ... and one did: the program must be linked with it
+        self.cstrings = {}          # system modules: text -> label of its bytes, ending in zero
+        self.entries_wanted = set() # ... functions whose entry point's address was taken
         self.proven = {}            # id of a subscript whose index is known to be in range -> where its items are (kernels.py)
         self.shared = shared        # building a library for a Python host, not a program
         self.exports = {}           # shared: function name -> how the host calls it
@@ -312,7 +318,7 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
             # (see lower_gen.py): no parameters, the arguments are in the object.
             fn = ir.Function(info.symbol + ("$body" if info.gen else ""), info.name)
             fn.info = info
-            if not info.rt:     # too deep a recursion raises RecursionError
+            if not info.rt and not info.module.system:      # too deep a recursion raises RecursionError (a system module's functions also run on threads, whose stacks are elsewhere)
                 fn.stack_check = True
                 self.stubs.add("stack_overflow")
             s = self.s = Scope(info, fn, local_names(info.node))
@@ -574,6 +580,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
         self.emit("jmp", extra=done)
         self.place(failed)
         self.rt("host_error", self.rt("exc_take"), typ=NONE)
+        if self.main.system:        # CPython itself calls into such a library: the error has to be one of its own
+            self.rt("host_error_python", typ=NONE)
         for i in release:           # a function with `tryenter` keeps its values in memory: they are still there
             self.rt("decref", fn.params[i], typ=NONE)
         self.emit("const", s.ret, extra=0)
@@ -1363,6 +1371,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
                 reg = self.new(INT)
                 self.emit("loadg", reg, extra="_rtg_" + name)
                 return Val(reg, INT)
+        elif name in self.cur.consts:       # a system module's own constants
+            return self.int_val(self.cur.consts[name])
         elif name in self.globals:
             return self.load_global(self.cur, name)
         elif name in self.cur.aliases:
@@ -1581,6 +1591,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
     # ---- calls ----------------------------------------------------------
 
     def expr_Call(self, n):
+        if isinstance(n.func, ast.Name) and n.func.id in INTRINSICS and self.cur.system and not self.s.rt:
+            return self.intrinsic(n)
         if any(k.arg is None for k in n.keywords):
             raise CompileError("** in calls is not supported", n)
         func = n.func
@@ -1698,13 +1710,47 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
 
     def intrinsic(self, n):
         name, args = n.func.id, n.args
+        typed = not self.s.rt       # a system module: values have types, floats are floats
+        if name == "__cstr":
+            label = self.cstrings.setdefault(args[0].value, f"Lcstr{len(self.cstrings)}")
+            reg = self.new(INT)
+            self.emit("addr", reg, extra=label)
+            return Val(reg, INT)
+        if name == "__fn":          # the entry point of an exported function of this module
+            reg = self.new(INT)
+            self.emit("addr", reg, extra="_pyx_" + mangle(args[0].value))
+            self.entries_wanted.add(args[0].value)
+            return Val(reg, INT)
+        if name == "__job":         # one of the module's functions as a thread of no interpreter may call it: without the entry around it
+            reg = self.new(INT)
+            self.emit("addr", reg, extra="_py_" + self.cur.prefix + mangle(args[0].value))
+            self.entries_wanted.add(args[0].value)
+            return Val(reg, INT)
+        if name == "__extern":
+            reg = self.new(INT)
+            self.emit("got", reg, extra="_" + args[0].value)
+            return Val(reg, INT)
+        if name == "__loadf":
+            reg = self.new(FLOAT)
+            self.emit("load", reg, [self.int_reg(args[0])], (0, 8))
+            return Val(reg, FLOAT)
+        if name == "__storef":
+            self.emit("store", srcs=[self.as_float(self.expr(args[1]), n), self.int_reg(args[0])], extra=(0, 8))
+            return self.none_val()
+        if name == "__call":        # __call("name", how many leading float arguments, the result is a float, arguments...)
+            floats, gives_float = args[1].value, bool(args[2].value)
+            regs = [self.as_float(self.expr(a), n) if i < floats else self.expr(a).reg for i, a in enumerate(args[3:])]
+            dst = self.new(FLOAT if gives_float else INT)
+            self.emit("ccall", dst, regs, ("_" + args[0].value, floats, gives_float))
+            return Val(dst, FLOAT if gives_float else INT)
         if name == "__addr":
             return Val(self.expr(args[0]).reg, INT)
         if name == "__exc":
             return Val(self.cls_addr(self.classes[args[0].value]), INT)
         if name == "__ranges":
             return Val(self.str_lit(unicode_ranges(args[0].value)), INT)
-        dst = self.new(INT)
+        gives = FLOAT if typed and name in ("__cd", "__dd") else INT
+        dst = self.new(gives)
         if name == "__syscall":
             regs = [self.expr(a).reg for a in args[1:]]
             if isinstance(args[0], ast.Constant):
@@ -1728,7 +1774,8 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
             address, offset = args[0], 0
             if isinstance(address, ast.BinOp) and isinstance(address.op, ast.Add):
                 right = address.right
-                c = right.value if isinstance(right, ast.Constant) else self.rt_consts.get(getattr(right, "id", None))
+                consts = self.rt_consts if self.s.rt else self.cur.consts
+                c = right.value if isinstance(right, ast.Constant) else consts.get(getattr(right, "id", None))
                 if c is not None and 0 <= c <= 4095 * size and c % size == 0:
                     address, offset = address.left, c   # use the offset addressing mode
             base = self.expr(address)
@@ -1737,4 +1784,4 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
             else:
                 self.emit("store", srcs=[self.expr(args[1]).reg, base.reg], extra=(offset, size))
                 return self.none_val()
-        return Val(dst, INT)
+        return Val(dst, gives)

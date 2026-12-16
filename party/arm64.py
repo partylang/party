@@ -265,6 +265,11 @@ class FunctionEmitter:
             o(f"adrp {d}, {e}@PAGE")
             o(f"add {d}, {d}, {e}@PAGEOFF")
             self.done(ins.dst)
+        elif op == "got":
+            d = self.dst(ins.dst)
+            o(f"adrp {d}, {e}@GOTPAGE")
+            o(f"ldr {d}, [{d}, {e}@GOTPAGEOFF]")
+            self.done(ins.dst)
         elif op == "mov":
             self.move(self.loc[ins.dst], self.loc[s[0]])
         elif op in ("add", "sub"):

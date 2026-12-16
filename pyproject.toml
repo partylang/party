@@ -23,6 +23,7 @@ packages = ["party", "party.torch", "party.torch.nn", "party.numpy"]
 
 [tool.setuptools.package-data]
 party = ["lib/*.py", "boostsite/*.py"]
+"party.numpy" = ["*.s"]
 
 [tool.setuptools.dynamic]
 version = {attr = "party.__version__"}

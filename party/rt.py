@@ -2291,6 +2291,48 @@ def host_error(exc):
     host_err = exc
 
 
+def cstring(s):
+    """The text of a str as bytes that end in zero, in memory from malloc: what the system's
+    functions take. A code point above 255 becomes a question mark."""
+    n = __load64(s + LEN)
+    p = __c("malloc", n + 1)
+    i = 0
+    while i < n:
+        c = __load32(s + CHARS + i * 4)
+        if c > 255:
+            c = 63
+        __store8(p + i, c)
+        i += 1
+    __store8(p + n, 0)
+    return p
+
+
+def host_error_python():
+    """In a library that CPython itself calls into (a system module): the exception that was
+    kept for the host becomes a Python exception of the same name, or a RuntimeError."""
+    if host_err == 0:
+        return
+    name = cstring(host_error_class(0))
+    message = host_error_message()
+    text = cstring(message)
+    decref(message)
+    where = cstring(__addr("builtins"))
+    module = __c("PyImport_ImportModule", where)
+    cls = __c("PyObject_GetAttrString", module, name)
+    if cls == 0:
+        __c("PyErr_Clear")
+        other = cstring(__addr("RuntimeError"))
+        cls = __c("PyObject_GetAttrString", module, other)
+        __c("free", other)
+    __c("PyErr_SetString", cls, text)
+    __c("Py_DecRef", cls)
+    __c("Py_DecRef", module)
+    __c("free", name)
+    __c("free", text)
+    __c("free", where)
+    host_error_clear()
+
+
 def host_error_class(depth):
     """Name of the pending exception's class (depth 0) or of its base
     classes (1, 2 ...); 0 past the last one."""

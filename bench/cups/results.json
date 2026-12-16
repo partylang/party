@@ -1,0 +1,193 @@
+{
+ "machine": "arm64",
+ "system": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+ "python": "3.15.2",
+ "versions": {
+  "numpy": "2.5.5",
+  "party.numpy": "2.5.5+party",
+  "torch": "2.15.0",
+  "party.torch": "0.2.0+party"
+ },
+ "rows": [
+  {
+   "program": "np_heat",
+   "library": "numpy",
+   "what": "heat on a plate",
+   "about": "Heat spreading over a plate of 400 x 400 points, 1,500 steps.",
+   "seconds": 0.6845385418273509,
+   "cup_seconds": 0.23625395796261728,
+   "times": 2.8974690952507394,
+   "import_seconds": 0.03665137500502169,
+   "cup_import_seconds": 0.10943679185584188,
+   "same_output": true
+  },
+  {
+   "program": "np_kmeans",
+   "library": "numpy",
+   "what": "k-means, 60,000 points",
+   "about": "Grouping 60,000 points into 12 clusters (k-means).",
+   "seconds": 0.3278107079677284,
+   "cup_seconds": 0.07687458279542625,
+   "times": 4.264227473469058,
+   "import_seconds": 0.04265987500548363,
+   "cup_import_seconds": 0.09619254199787974,
+   "same_output": true
+  },
+  {
+   "program": "np_life",
+   "library": "numpy",
+   "what": "game of life",
+   "about": "Conway's game of life on 512 x 512 cells, 400 generations.",
+   "seconds": 0.11323550017550588,
+   "cup_seconds": 0.11347737489268184,
+   "times": 0.9978685203336374,
+   "import_seconds": 0.03884916682727635,
+   "cup_import_seconds": 0.09850758383981884,
+   "same_output": true
+  },
+  {
+   "program": "np_mandelbrot",
+   "library": "numpy",
+   "what": "Mandelbrot set",
+   "about": "The Mandelbrot set on 900 x 600 points, 80 steps.",
+   "seconds": 0.13275075005367398,
+   "cup_seconds": 0.09106729202903807,
+   "times": 1.4577215056679687,
+   "import_seconds": 0.030946792103350163,
+   "cup_import_seconds": 0.07659712503664196,
+   "same_output": true
+  },
+  {
+   "program": "np_network",
+   "library": "numpy",
+   "what": "a network by hand",
+   "about": "A neural network of two layers, its gradients by hand, 400 steps on batches of 256.",
+   "seconds": 0.0636694161221385,
+   "cup_seconds": 0.03700549993664026,
+   "times": 1.7205392774358248,
+   "import_seconds": 0.030607666121795774,
+   "cup_import_seconds": 0.0712259579449892,
+   "same_output": true
+  },
+  {
+   "program": "np_options",
+   "library": "numpy",
+   "what": "option pricing",
+   "about": "The price of an option from 400,000 simulated paths of 50 days.",
+   "seconds": 0.10148333292454481,
+   "cup_seconds": 0.036317375022917986,
+   "times": 2.794346586461825,
+   "import_seconds": 0.026693584164604545,
+   "cup_import_seconds": 0.07037474983371794,
+   "same_output": true
+  },
+  {
+   "program": "np_picture",
+   "library": "numpy",
+   "what": "blur and edges",
+   "about": "Blurring a picture of 1,200 x 1,200 and finding its edges, 12 times.",
+   "seconds": 0.10658191703259945,
+   "cup_seconds": 0.030500583816319704,
+   "times": 3.4944221944883402,
+   "import_seconds": 0.03599012503400445,
+   "cup_import_seconds": 0.08486308297142386,
+   "same_output": true
+  },
+  {
+   "program": "np_regression",
+   "library": "numpy",
+   "what": "200 regressions",
+   "about": "Fitting 200 models to 2,000 rows of 60 measurements (least squares), with their errors.",
+   "seconds": 0.04595979186706245,
+   "cup_seconds": 0.01945575000718236,
+   "times": 2.3622729450211764,
+   "import_seconds": 0.04033124982379377,
+   "cup_import_seconds": 0.08831070805899799,
+   "same_output": true
+  },
+  {
+   "program": "np_spectrum",
+   "library": "numpy",
+   "what": "cleaning a signal (FFT)",
+   "about": "Cleaning a noisy signal of 2 ** 18 samples through its spectrum, 40 times.",
+   "seconds": 0.21371499984525144,
+   "cup_seconds": 0.10680120880715549,
+   "times": 2.001054128808071,
+   "import_seconds": 0.035435917088761926,
+   "cup_import_seconds": 0.09700899990275502,
+   "same_output": true
+  },
+  {
+   "program": "np_visits",
+   "library": "numpy",
+   "what": "a million site visits",
+   "about": "A million visits to a site: per hour, per visitor, the busiest pages.",
+   "seconds": 0.2485938328318298,
+   "cup_seconds": 0.08578216703608632,
+   "times": 2.897966342203186,
+   "import_seconds": 0.039528375025838614,
+   "cup_import_seconds": 0.08731087506748736,
+   "same_output": true
+  },
+  {
+   "program": "torch_autoencoder",
+   "library": "torch",
+   "what": "autoencoder",
+   "about": "An autoencoder squeezes pictures of 784 numbers into 16 and back, 200 steps on batches of 128.",
+   "seconds": 0.5463825420010835,
+   "cup_seconds": 0.09113500011153519,
+   "times": 5.995309610274817,
+   "import_seconds": 0.46887387498281896,
+   "cup_import_seconds": 0.0753149171359837,
+   "same_output": true
+  },
+  {
+   "program": "torch_lstm",
+   "library": "torch",
+   "what": "LSTM",
+   "about": "An LSTM learns to continue a wave, 150 steps of 32 sequences of 60.",
+   "seconds": 0.8686235419008881,
+   "cup_seconds": 0.14026620890945196,
+   "times": 6.1926785407141285,
+   "import_seconds": 0.40794012509286404,
+   "cup_import_seconds": 0.07088525011204183,
+   "same_output": true
+  },
+  {
+   "program": "torch_pictures",
+   "library": "torch",
+   "what": "convolutional network",
+   "about": "A convolutional network learns to tell ten kinds of 28 x 28 pictures apart, 120 steps.",
+   "seconds": 1.3228437500074506,
+   "cup_seconds": 0.19181691692210734,
+   "times": 6.896387301150443,
+   "import_seconds": 0.3877814582083374,
+   "cup_import_seconds": 0.06773387501016259,
+   "same_output": true
+  },
+  {
+   "program": "torch_table",
+   "library": "torch",
+   "what": "network for tables",
+   "about": "A network for tables: 20 numbers to a price, 1,500 steps on batches of 64.",
+   "seconds": 0.48956683301366866,
+   "cup_seconds": 0.09027629182673991,
+   "times": 5.42298341133966,
+   "import_seconds": 0.38202237500809133,
+   "cup_import_seconds": 0.06506754201836884,
+   "same_output": true
+  },
+  {
+   "program": "torch_transformer",
+   "library": "torch",
+   "what": "GPT: train and write",
+   "about": "A small GPT that learns to spell from a text, 150 steps, then writes 200 letters.",
+   "seconds": 1.3329286249354482,
+   "cup_seconds": 0.46283879107795656,
+   "times": 2.879898251032596,
+   "import_seconds": 0.3899496670346707,
+   "cup_import_seconds": 0.06676470814272761,
+   "same_output": true
+  }
+ ]
+}

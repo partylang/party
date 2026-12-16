@@ -633,13 +633,58 @@ def without_nonlocals(tree):
     return tree
 
 
+def system_constants(tree):
+    """The whole-number constants of a system module: names the top of the file gives a number
+    once and nothing gives another. They are put in the code as numbers, not read from memory."""
+    values, times = {}, collections.Counter()
+
+    def number(n):
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
+            v = number(n.operand)
+            return None if v is None else -v
+        if isinstance(n, ast.Constant) and type(n.value) is int:
+            return n.value
+        return None
+
+    for st in tree.body:
+        if isinstance(st, ast.Assign) and len(st.targets) == 1:
+            target, value = st.targets[0], st.value
+            if isinstance(target, ast.Name):
+                pairs = [(target, value)]
+            elif isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple) and len(target.elts) == len(value.elts):
+                pairs = list(zip(target.elts, value.elts))
+            else:
+                pairs = []
+            for t, v in pairs:
+                if isinstance(t, ast.Name):
+                    times[t.id] += 1
+                    if number(v) is not None:
+                        values[t.id] = number(v)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Global):
+            for name in n.names:
+                values.pop(name, None)
+    return {name: v for name, v in values.items() if times[name] == 1}
+
+
 class Module:
     """One source file: the program itself, a file it imports, or one of
     Party's own versions of a standard library module (party/lib)."""
 
     def __init__(self, name, path, source, builtins, native=False, main=False):
         self.name, self.path, self.native, self.main = name, path, native, main
+        # A system module is typed Party Python that may also reach memory and the C library
+        # directly (the intrinsics of rt.py): what a cup's native front is written in.
+        self.system = source.lstrip().startswith("# party: system")
         self.tree = prepare(ast.parse(source, path))
+        self.consts = system_constants(self.tree) if self.system else {}
+        if self.system:                 # Python lets a later function take an earlier one's name; here it is always a slip
+            seen = {}
+            for node in self.tree.body:
+                if isinstance(node, ast.FunctionDef):
+                    if node.name in seen:
+                        raise CompileError(f"{node.name}() is already defined on line {seen[node.name]}", node)
+                    seen[node.name] = node.lineno
         self.lines = source.splitlines()
         self.filename = os.path.basename(path)
         self.prefix = "" if main else mangle(name).replace(".", "$") + "$"

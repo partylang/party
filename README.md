@@ -162,6 +162,9 @@ annotations.
 - **To take the framework's share too**, the model itself has to run on Party: written in
   plain Python, as in [the transformer below](#a-transformer-in-plain-python), or on
   [party.torch](docs/torch.md), which runs a PyTorch program on Party's own engine.
+- **Cups**: Party's own versions of libraries, under the same names. The same programs with the
+  same output run 2.3× as fast on [party.numpy](docs/numpy.md) as on NumPy (ten programs) and
+  5.3× as fast on [party.torch](docs/torch.md) as on PyTorch (five): [the table](docs/performance.md#the-cups).
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.
 - **Classes included.** A method that loops is compiled when it is first called

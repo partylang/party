@@ -45,8 +45,19 @@ python3 tests/run.py
 - `tests/numpy/run.py` checks [party.numpy](numpy.md) against NumPy: 390 expressions worked out by
   both, which must agree in shape, kind and values, or in the error they raise. It needs a Python
   that has NumPy.
-- `tests/torch/run.py` checks [party.torch](torch.md) against PyTorch: the same model with the
-  same weights on the same batch must give the same loss, gradients and Adam steps. It needs
+- `tests/numpy/dtypes.py`, `native.py`, `lib.py` and `rng.py` do the same for every operation on
+  every pair of dtypes, the operations of the native type, the functions of the library and the
+  random numbers, by bytes. `tests/numpy/measure.py` times both.
+- `bench/cups/run.py` runs fifteen whole programs on NumPy and PyTorch and on the cups, and checks
+  that both print the same; `--chart` draws the figure in [Performance](performance.md#the-cups).
+- `tests/numpy/suite.py` runs NumPy's own tests on the cup.
+- `tests/torch/speed.py` times single operations; `layers.py`, `more.py`, `draws.py`, `engine.py` and
+  `complex.py` check what their names say.
+- `tests/torch/core.py` checks [party.torch](torch.md) against PyTorch: each operation, its
+  gradient and the gradient of that, by bytes. `whole.py` does it for layers, optimizers and
+  small programs, `views.py` for changes in place and hooks, `rng.py` for random numbers,
+  `loops.py` and `mathloops.py` for the native loops, and `functional.py`, `modules.py` and
+  `optim.py` for the Python of `torch.nn` and `torch.optim`. `measure.py` times both. They need
   a Python that has PyTorch.
 - `tests/methods/run.py` checks [methods](boost.md#methods): each called on two equal objects,
   one of the class as it is and one with Party in front of its methods. The
@@ -113,8 +124,8 @@ the plan are kept in [conversion.md](conversion.md).
 | `party/methods.py` | Methods: rewritten into functions of what they use of the object, and compiled when first called |
 | `party/kernels.py` | Loops: matrix products handed to Accelerate (unless `--exact`), and simple loops whose indexes are proven in range once |
 | `party/accel.py` | Loading compiled functions into a Python program |
-| `party/numpy/` | party.numpy, the NumPy cup: `_core.py` is the engine (arrays as windows on buffers), the rest is NumPy's interface and the fallback to NumPy itself |
-| `party/torch/` | party.torch: `_core.py` is the engine, in Python that Party compiles; the rest is PyTorch's interface over it |
+| `party/numpy/` | party.numpy, the NumPy cup: `_front.py` is the array type (a system module, compiled to assembly), `_front.s` its loops in hand-written NEON assembly and its thread pool, `_core.py` the engine for everything the type does not do itself, the rest NumPy's interface and the fallback to NumPy |
+| `party/torch/` | party.torch, the PyTorch cup: `_tensor.py` is the tensor and autograd (its fields and the graph's places are native, in `party/numpy/_front.py`), `_ops.py` the operations, `_fast.py` the native way for the usual cases of what networks are made of, `nn/` and the rest PyTorch's interface |
 | `party/cli.py` | The `party` command |
 | `osx.sh` | Builds, signs and notarizes the macOS installer package |
 | `assets/` | The logo set and banners: the [partylang/assets](https://github.com/partylang/assets) repository as a git submodule (`git clone --recurse-submodules`, or `git submodule update --init` afterwards) |

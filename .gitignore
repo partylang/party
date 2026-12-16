@@ -11,7 +11,7 @@ dist/*
 *.dylib
 *.s
 # assembly written by hand is source
-!party/numpy/*.s
+!party/*/**/*.s
 *.o
 *.db
 

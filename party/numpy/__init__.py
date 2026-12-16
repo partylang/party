@@ -4143,6 +4143,7 @@ random._np = _sys.modules[__name__]
 random._make = lambda flat, dims, name: array(flat, dtype=name).reshape(dims)
 _sys.modules[__name__ + ".random"] = random
 random._go_native(_f_draw_method)
+random._faster = lambda: random._go_faster(_ct.PyDLL(_accel.load(_os.path.join(_here, "_draws.py"))._lib._name), _dll, _f_draw_method)     # when the first generator is made
 
 
 # ---- what NumPy itself answers ---------------------------------------------------

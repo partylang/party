@@ -17,6 +17,7 @@ tensor never changes dtype because of the value of a Python number.
 """
 import builtins as _b
 import functools as _functools
+import inspect as _inspect
 import heapq as _heapq
 import math as _math
 
@@ -60,7 +61,7 @@ int8, int16, int32, int64 = (dtype(n, 1) for n in ("int8", "int16", "int32", "in
 float16, float32, float64 = (dtype(n, 2) for n in ("float16", "float32", "float64"))
 complex64, complex128 = dtype("complex64", 3), dtype("complex128", 3)
 _DTYPES = {d.name: d for d in (bool_, uint8, int8, int16, int32, int64, float16, float32, float64, complex64, complex128)}
-_STATE = {"float": float32, "grad": True}
+_STATE = {"float": float32, "grad": True, "device": None}
 
 class _AbsentDtype(dtype):
     """A dtype PyTorch has and this does not: it has a name, so that it can be asked for and compared."""
@@ -167,7 +168,7 @@ def set_default_dtype(d):
     if d.category != 2:
         raise TypeError("only floating-point types are supported as the default type")
     _STATE["float"] = d
-    _np._o_usual(d.np._t)
+    _tell_usual()
 
 
 # ---- gradients on and off -----------------------------------------------------------------
@@ -178,19 +179,42 @@ def _record(on):
 
 
 class _GradMode:
+    """Whether operations are recorded, for a block or a function. `on` None leaves it as it is."""
+
     def __init__(self, on):
-        self._on = on
+        self._on, self._was = on, []
 
     def __enter__(self):
-        self._was = _STATE["grad"]
-        _record(self._on)
+        self._was.append(_STATE["grad"])
+        if self._on is not None:
+            _record(self._on)
 
     def __exit__(self, *exc):
-        _record(self._was)
+        _record(self._was.pop())
         return False
 
     def __call__(self, fn):
         on = self._on
+        if _inspect.isgeneratorfunction(fn):            # the mode is for what the generator does, not for who asks it
+            @_functools.wraps(fn)
+            def wrapped(*args, **kwargs):
+                steps, told, asked = fn(*args, **kwargs), None, "send"
+                try:
+                    while True:
+                        with _GradMode(on):
+                            value = getattr(steps, asked)(told)
+                        try:
+                            told, asked = (yield value), "send"
+                        except GeneratorExit:
+                            raise
+                        except BaseException as e:
+                            told, asked = e, "throw"
+                except StopIteration as e:
+                    return e.value
+                finally:
+                    with _GradMode(on):
+                        steps.close()
+            return wrapped
 
         @_functools.wraps(fn)
         def wrapped(*args, **kwargs):
@@ -200,23 +224,43 @@ class _GradMode:
 
 
 class no_grad(_GradMode):
-    def __init__(self):
+    def __new__(cls, orig_func=None):           # @torch.no_grad without parentheses
+        return object.__new__(cls) if orig_func is None else cls()(orig_func)
+
+    def __init__(self, orig_func=None):
         super().__init__(False)
 
 
 class enable_grad(_GradMode):
-    def __init__(self):
+    def __new__(cls, orig_func=None):
+        return object.__new__(cls) if orig_func is None else cls()(orig_func)
+
+    def __init__(self, orig_func=None):
         super().__init__(True)
+
+
+class inference_mode(_GradMode):
+    """no_grad, or with mode=False nothing."""
+
+    def __new__(cls, mode=True):
+        return cls()(mode) if callable(mode) else object.__new__(cls)
+
+    def __init__(self, mode=True):
+        super().__init__(False if mode else None)
 
 
 class set_grad_enabled(_GradMode):
     def __init__(self, mode):
         super().__init__(_b.bool(mode))
-        self._was = _STATE["grad"]
+        self._was.append(_STATE["grad"])        # it holds from now on, also without a block
         _record(self._on)
 
     def __enter__(self):
         pass
+
+    def __call__(self, fn):
+        _record(self._was.pop())                # as a decorator it holds only inside the function
+        return super().__call__(fn)
 
 
 def is_grad_enabled():
@@ -249,7 +293,8 @@ class Tensor(_Base):
     dtype = property(lambda self: _DTYPES[self._a.dtype.name])
     ndim = property(lambda self: self._a.ndim)
     is_leaf = property(lambda self: self.grad_fn is None)
-    device = property(lambda self: _CPU)
+    device = property(lambda self: _META if _is_meta(self) else _CPU)
+    is_meta = property(lambda self: _is_meta(self))
     T = property(lambda self: self.permute(*range(self.ndim - 1, -1, -1)))
     mT = property(lambda self: self.transpose(-2, -1))
     itemsize = property(lambda self: self._a.itemsize)
@@ -421,12 +466,22 @@ class Tensor(_Base):
 
     # -- conversions
     def to(self, *args, **kwargs):
-        target = kwargs.get("dtype")
+        target, where = kwargs.get("dtype"), kwargs.get("device")
         for arg in args:
             if isinstance(arg, Tensor):
-                target = arg.dtype
+                target, where = arg.dtype, arg.device
+            elif isinstance(arg, (device, str)):
+                where = arg
             elif isinstance(arg, dtype) or arg in (_b.float, _b.int, _b.bool, complex):
                 target = arg
+        if where is not None or _BLANKS:
+            here = _is_meta(self)
+            if where is not None and _on_meta(where) or where is None and here:
+                d = self.dtype if target is None else _as_dtype(target)
+                return self if here and d is self.dtype else _meta(self._a.shape, d)
+            if here:
+                raise NotImplementedError("Cannot copy out of meta tensor; no data! Please use torch.nn.Module.to_empty() instead of torch.nn.Module.to() when moving module "
+                                          "from meta to a different device.")
         if target is None or _as_dtype(target) is self.dtype:
             return self.clone() if kwargs.get("copy") else self
         return _cast(self, _as_dtype(target))
@@ -561,22 +616,90 @@ _set_types(Tensor, Parameter, _slow, _rest, Size, lambda t: _renew(t), lambda *t
 _NOTHING = _wrap(_np.zeros(()))             # stands in a graph for an operand that wants no gradient
 
 
+_KINDS = ("cpu", "meta", "cuda", "mps", "xpu", "xla", "hpu", "npu", "ipu", "mtia", "vulkan", "privateuseone")
+
+
 class device:
-    def __init__(self, kind="cpu", index=None):
-        kind = kind.type if isinstance(kind, device) else kind
-        if not str(kind).startswith("cpu"):
-            raise RuntimeError(f"party.torch computes on the CPU only; there is no device {kind!r}")
-        self.type, self.index = "cpu", None
+    """Where a tensor is. Every device can be named; tensors are on the CPU, or on "meta": a shape and a dtype without any numbers.
+    As a context (`with torch.device("meta"):`) it is where new tensors go."""
+    __slots__ = ("type", "index", "_was")
+
+    def __init__(self, type="cpu", index=None):
+        if isinstance(type, device):
+            type, index = type.type, type.index
+        elif isinstance(type, _b.int):
+            raise RuntimeError("Cannot access accelerator device when none is available.")
+        kind, colon, number = str(type).partition(":")
+        if kind not in _KINDS:
+            raise RuntimeError(f"Expected one of cpu, cuda, ipu, xpu, mkldnn, opengl, opencl, ideep, hip, ve, fpga, maia, xla, lazy, vulkan, mps, meta, hpu, mtia, "
+                               f"privateuseone device type at start of device string: {kind}")
+        if colon:
+            if not number.isdigit():
+                raise RuntimeError(f"Invalid device string: '{type}'")
+            index = _b.int(number)
+        self.type, self.index, self._was = kind, index, []
 
     def __repr__(self):
-        return "device(type='cpu')"
+        return f"device(type='{self.type}')" if self.index is None else f"device(type='{self.type}', index={self.index})"
 
-    __str__ = lambda self: "cpu"
-    __eq__ = lambda self, other: str(other) == "cpu" or isinstance(other, device)
-    __hash__ = lambda self: hash("cpu")
+    __str__ = lambda self: self.type if self.index is None else f"{self.type}:{self.index}"
+    __eq__ = lambda self, other: isinstance(other, device) and (self.type, self.index) == (other.type, other.index)
+    __hash__ = lambda self: hash((self.type, self.index))
+    __reduce__ = lambda self: (device, (self.type, self.index))
+
+    def __enter__(self):
+        self._was.append(_STATE["device"])
+        _set_default_device(self)
+        return self
+
+    def __exit__(self, *error):
+        _set_default_device(self._was.pop())
+        return False
 
 
-_CPU = device()
+_CPU, _META = device(), device("meta")
+
+
+def _on_meta(where):
+    """Whether a new tensor goes to the device "meta" rather than to the CPU; an error for any other place."""
+    where = _STATE["device"] if where is None else where if isinstance(where, device) else device(where)
+    if where is None or where.type == "cpu":
+        return False
+    if where.type == "meta":
+        return True
+    raise AssertionError("Torch not compiled with CUDA enabled") if where.type == "cuda" else RuntimeError(f"party.torch computes on the CPU only; there is no device {where}")
+
+
+def _set_default_device(where):
+    _STATE["device"] = None if where is None or where.type == "cpu" else where
+    _tell_usual()
+
+
+def _tell_usual():
+    """The native constructors have to know the usual kind of float, and that they are not asked (-1) while new tensors go elsewhere."""
+    _np._o_usual(_STATE["float"].np._t if _STATE["device"] is None else -1)
+
+
+_BLANKS = {}                    # for each dtype the one number that all its tensors on "meta" show
+
+
+def _meta(shape, d, requires_grad=False):
+    """A tensor on "meta": a window of this shape on a single number, which is all the memory it takes."""
+    blank = _BLANKS.get(d.name)
+    if blank is None:
+        blank = _BLANKS[d.name] = _np.zeros(1, d.np)
+    shape = tuple(shape)
+    out = _wrap(_np._n_window(blank, 0, shape, (0,) * len(shape), d.np._t))
+    if requires_grad:
+        out.requires_grad = True
+    return out
+
+
+def _is_meta(t):
+    if not _BLANKS:
+        return False
+    blank = _BLANKS.get(t._a.dtype.name)
+    return blank is not None and _b.bool(_np._f_same_block(t._a, blank))
 
 
 def _rebuild(a, wants):
@@ -1008,10 +1131,9 @@ def _reduce_to(g, shape):
     if tuple(g.shape) == shape:
         return g
     extra = g.ndim - len(shape)
-    if extra:
-        g = g.sum(dim=tuple(range(extra)))
-    dims = tuple(i for i, n in enumerate(shape) if n == 1 and g.shape[i] != 1)
-    return g.sum(dim=dims, keepdim=True) if dims else g
+    dims = tuple(range(extra)) + tuple(extra + i for i, n in enumerate(shape) if n == 1 and g.shape[extra + i] != 1)
+    g = g.sum(dim=dims, keepdim=True)           # all at once: the order of the additions is PyTorch's then
+    return g.reshape(shape) if extra else g
 
 
 def _wrapped_int(v, d):
@@ -1454,6 +1576,9 @@ def addcdiv(input, tensor1, tensor2, *, value=1):
 
 
 def _show(t):
+    if _is_meta(t):
+        more = ("" if t.dtype in (_STATE["float"], int64, bool_) else f", dtype=torch.{t.dtype.name}") + (", requires_grad=True" if t._wants else "")
+        return f"tensor(..., device='meta', size={tuple(t._a.shape)}{more})"
     return _print.show(t, _STATE["float"])
 
 

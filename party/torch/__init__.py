@@ -18,15 +18,14 @@ import ctypes as _ctypes
 import os as _os
 import sys as _sys
 
-from .. import __version__ as _party_version
-from . import _ops, _print, _rng, _tensor
+from . import _ops, _print, _rng, _tensor, torch_version
 from ._ops import *                 # noqa: F401,F403
 from ._tensor import (Size, Tensor, bfloat16, complex32, complex64, complex128, device, dtype, enable_grad, float16, float32, float64, get_default_dtype,     # noqa: F401
                       int8, int16, int32, int64, is_grad_enabled, no_grad, promote_types, result_type, set_default_dtype, set_grad_enabled, uint8, uint16,
                       uint32, uint64)
 from ._print import set_printoptions        # noqa: F401
 
-__version__ = _party_version + "+party"
+__version__ = torch_version.TorchVersion("2.15.0+party")          # the PyTorch this follows (programs ask)
 
 # the names of both files, as PyTorch has them at the top: torch.add, torch.sum ...
 for _module in (_tensor, _ops):
@@ -37,7 +36,7 @@ del _module, _name, _value
 
 pi, e, inf, nan, newaxis = _ops.pi, _ops.e, _ops.inf, _ops.nan, None
 half, double, long, short, cfloat, cdouble = float16, float64, int64, int16, complex64, complex128
-inference_mode = no_grad
+inference_mode = _tensor.inference_mode
 strided, contiguous_format, preserve_format, channels_last = "torch.strided", "torch.contiguous_format", "torch.preserve_format", "torch.channels_last"
 
 
@@ -69,12 +68,53 @@ def can_cast(from_, to):
     return from_.category <= to.category
 
 
-def finfo(type=None):
-    return _tensor._np.finfo((type or get_default_dtype()).np)
+# a kind of float: digits of the fraction, the smallest normal power of two, the largest one, and what is missing from the largest number
+_FLOAT_KINDS = {"float16": (10, -14, 15, 1), "bfloat16": (7, -126, 127, 1), "float32": (23, -126, 127, 1), "float64": (52, -1022, 1023, 1), "float8_e4m3fn": (3, -6, 8, 2),
+                "float8_e4m3fnuz": (3, -7, 7, 1), "float8_e5m2": (2, -14, 15, 1), "float8_e5m2fnuz": (2, -15, 15, 1), "float8_e8m0fnu": (0, -127, 127, 1)}
 
 
-def iinfo(type):
-    return _tensor._np.iinfo(type.np)
+class finfo:
+    """What a dtype of floats can hold: `max`, `min`, `eps`, `tiny`, `smallest_normal`, `resolution`, `bits` and `dtype` (its name)."""
+
+    def __init__(self, type=None):
+        type = type or get_default_dtype()
+        if type.category < 2:
+            raise TypeError(f"torch.finfo() requires a floating point input type. Use torch.iinfo to handle '{type.name}'")
+        self.dtype = {"complex64": "float32", "complex128": "float64", "complex32": "float16"}.get(type.name, type.name)
+        digits, low, high, less = _FLOAT_KINDS[self.dtype]
+        self.bits = type.itemsize * 8 // (2 if type.category == 3 else 1)
+        self.eps, self.tiny = 2.0 ** -digits, 2.0 ** low
+        self.smallest_normal, self.max = self.tiny, (2.0 - less * 2.0 ** -digits) * 2.0 ** high
+        if self.dtype == "float8_e8m0fnu":          # powers of two, and nothing below zero
+            self.max = 2.0 ** high
+        self.min = self.tiny if self.dtype == "float8_e8m0fnu" else -self.max
+        self.resolution = {"float64": 1e-15, "float32": 1e-06, "bfloat16": 0.01, "float16": 0.001}.get(self.dtype, 1.0)
+
+    def __repr__(self):
+        return (f"finfo(resolution={self.resolution:g}, min={self.min:g}, max={self.max:g}, eps={self.eps:g}, smallest_normal={self.smallest_normal:g}, "
+                f"tiny={self.tiny:g}, dtype={self.dtype})")
+
+    def __eq__(self, other):
+        return isinstance(other, finfo) and self.dtype == other.dtype
+
+    def __hash__(self):
+        return hash(self.dtype)
+
+
+class iinfo:
+    """What a dtype of whole numbers can hold: `max`, `min`, `bits` and `dtype` (its name)."""
+
+    def __init__(self, type):
+        if type.category != 1:
+            raise TypeError(f"torch.iinfo() requires an integer input type. Use torch.finfo to handle '{type.name}'")
+        self.dtype, self.bits = type.name, type.itemsize * 8
+        self.max = 2 ** (self.bits - type.is_signed) - 1
+        self.min = -self.max - 1 if type.is_signed else 0
+
+    def __repr__(self):
+        return f"iinfo(min={self.min:g}, max={self.max:g}, dtype={self.dtype})"
+
+    __eq__, __hash__ = (lambda self, other: isinstance(other, iinfo) and self.dtype == other.dtype), lambda self: hash(self.dtype)
 
 
 def _fast_cores():
@@ -216,6 +256,8 @@ def _apart(x):
 
 def rand(*size, generator=None, out=None, dtype=None, layout=None, device=None, requires_grad=False, pin_memory=False, **more):
     """A new tensor of numbers spread evenly over [0, 1)."""
+    if _tensor._on_meta(device):
+        return _tensor._meta(_ops._dims(size), get_default_dtype() if dtype is None else dtype, requires_grad)
     made = None
     if not more:
         made = _np._r_rand(_state if generator is None else generator._state, 0, (get_default_dtype() if dtype is None else dtype).np._t, size, 0.0, 1.0)
@@ -227,6 +269,8 @@ def rand(*size, generator=None, out=None, dtype=None, layout=None, device=None, 
 
 def randn(*size, generator=None, out=None, dtype=None, layout=None, device=None, requires_grad=False, pin_memory=False, **more):
     """A new tensor of standard normal numbers."""
+    if _tensor._on_meta(device):
+        return _tensor._meta(_ops._dims(size), get_default_dtype() if dtype is None else dtype, requires_grad)
     made = None
     if not more:
         made = _np._r_rand(_state if generator is None else generator._state, 1, (get_default_dtype() if dtype is None else dtype).np._t, size, 0.0, 1.0)
@@ -238,6 +282,8 @@ def randn(*size, generator=None, out=None, dtype=None, layout=None, device=None,
 
 def randint(*args, generator=None, out=None, dtype=None, layout=None, device=None, requires_grad=False, pin_memory=False, **more):
     """randint(high, size) or randint(low, high, size): a new tensor of whole numbers in [low, high)."""
+    if _tensor._on_meta(device):
+        return _tensor._meta(_ops._dims((more.get("size", args[-1] if args else ()),)), dtype or int64)
     if not more and dtype in (None, int64) and 2 <= len(args) <= 3:
         low, high, size = args if len(args) == 3 else (0, *args)
         if type(low) is type(high) is _b.int and -2**63 <= low < high <= 2**63 and high - low < 2**63 and isinstance(size, (tuple, _b.list)):
@@ -249,6 +295,8 @@ def randint(*args, generator=None, out=None, dtype=None, layout=None, device=Non
 
 def randperm(n, *, generator=None, out=None, dtype=None, layout=None, device=None, requires_grad=False, pin_memory=False):
     """The numbers 0 to n - 1 in random order."""
+    if _tensor._on_meta(device):
+        return _tensor._meta((n,), dtype or int64)
     if dtype in (None, int64) and type(n) is _b.int and 0 <= n < 2**32 // 20:
         return _tensor._wrap(_np._r_rand(_state if generator is None else generator._state, 6, int64.np._t, (n,), None, None))
     return _randperm(n, generator=generator, dtype=dtype, requires_grad=requires_grad)
@@ -343,6 +391,8 @@ def _filler(name):
     places, values = tuple(usual), tuple(usual.values())
 
     def fn(self, *args, generator=None, **more):
+        if _tensor._is_meta(self):
+            return self
         if self._wants and is_grad_enabled():
             if self.grad_fn is None:
                 raise RuntimeError("a leaf Variable that requires grad is being used in an in-place operation.")
@@ -450,3 +500,7 @@ _native.install(_sys.modules[__name__], nn.functional)
 from . import _more                     # noqa: E402  (the rest of PyTorch's functions and methods)
 
 _more.install()
+
+from . import _shell                    # noqa: E402  (what other packages look into: torch.distributed, torch.compiler ...)
+
+_shell.install()

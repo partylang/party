@@ -9,6 +9,9 @@
 The argument's name says which library it is: `torch` or `np`. Each run is a process of its own, so neither side warms
 anything up for the other. The time is the function's alone, without the import. PyTorch runs with the threads it picks
 itself and with one, and the faster counts.
+
+A function may have something to prepare that is not to be timed, such as loading a model: whatever comes before a bare
+`yield` in it is left out of the time. Packages that import the library themselves get the cup when it is the cup's turn.
 """
 import functools
 import inspect
@@ -31,6 +34,9 @@ import importlib, pickle, sys, time
 root, library, which, threads, told, out = sys.argv[1:7]
 if which == "cup":
     sys.path.insert(0, root)
+if which == "cup":
+    from party import cups
+    cups.stand_in(library)          # for other packages that import it
 lib = importlib.import_module(("party." if which == "cup" else "") + library)
 if threads != "0":
     lib.set_num_threads(int(threads))
@@ -40,9 +46,17 @@ space = {}
 exec(compile(source, name, "exec"), space)
 start = time.perf_counter()
 answer = space[name](lib, *values)
+if hasattr(answer, "send"):         # it prepares something first, up to its yield
+    work = answer
+    next(work)
+    start = time.perf_counter()
+    try:
+        next(work)
+    except StopIteration as end:
+        answer = end.value
 took = time.perf_counter() - start
 with open(out, "wb") as f:
-    pickle.dump((took, answer, lib.__version__), f)
+    pickle.dump((took, answer, str(lib.__version__)), f)
 """
 
 

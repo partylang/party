@@ -22,3 +22,4 @@ demos/projects/results.json
 
 # local tooling
 .claude/
+demos/party-transformer/data/

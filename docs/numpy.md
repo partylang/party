@@ -130,7 +130,7 @@ array. The others are `nditer`, `recarray` and names about NumPy's own build.
 | **Order and sets** | `sort argsort lexsort partition unique searchsorted nonzero argwhere isin intersect1d union1d setdiff1d bincount digitize histogram` |
 | **Matrices** | `@ matmul dot inner outer vdot tensordot einsum kron cross trace`; all of `numpy.linalg` (on Accelerate's LAPACK) and `numpy.fft` |
 | **The rest** | `diff gradient trapezoid interp convolve correlate cov corrcoef`, polynomials (`polyfit polyval roots poly1d`), windows, `save load savez savetxt loadtxt`, printing (`array2string set_printoptions`), `finfo iinfo` |
-| **Random** | NumPy's generators and their numbers, seed for seed: `default_rng` and `Generator` (`random integers normal uniform choice permutation shuffle` and 25 distributions), the bit generators `PCG64 MT19937 PCG64DXSM Philox SFC64`, `SeedSequence`, and the older `seed rand randn randint` and `RandomState` |
+| **Random** | NumPy's generators and their numbers, seed for seed: `default_rng` and `Generator` (every method of it, with `out=` and `dtype=` where NumPy has them), the bit generators `PCG64 MT19937 PCG64DXSM Philox SFC64`, `SeedSequence`, with `jumped` and `advance`, and the older `seed rand randn randint` and all of `RandomState` |
 
 ## What is different
 
@@ -144,10 +144,9 @@ array. The others are `nditer`, `recarray` and names about NumPy's own build.
   raising `MemoryError`.
 - **Arrays of up to 8 dimensions.** No `StringDType`, `nditer`, DLPack or
   legacy ways of printing.
-- **Random numbers**: 12 rarer distributions are missing (`zipf vonmises wald
-  hypergeometric multivariate_normal ...`), and the ones between, `gamma`,
-  `poisson`, `binomial`, `shuffle`, go one number at a time in Python, 13
-  to 87 times slower than NumPy.
+- **Random numbers** are NumPy's, all of them. A few draws are slower than
+  NumPy's: `multivariate_hypergeometric` and `RandomState.tomaxint` of a
+  handful of numbers, and single `standard_cauchy` draws (by 7 in a hundred).
 - **`object`, text, date and record arrays** are right rather than fast.
 - **Helper threads.** The first big operation starts up to one thread for each
   fast core; they live as long as the program and sleep when there is nothing
@@ -157,10 +156,10 @@ array. The others are `nditer`, `recarray` and names about NumPy's own build.
 ## Checked against NumPy
 
 **NumPy's own tests**, the ones installed with it, run on the cup by
-`tests/numpy/suite.py`: of 32,823 tests in 58 files, 31,609 pass (96.3 in a
-hundred). That list of files was chosen; of the 14,880 tests in NumPy's other
-files, 38 in a hundred pass: they are about what is not there (`StringDType`,
-`nditer`), NumPy's C parts and distributions that are missing.
+`tests/numpy/suite.py`: of 32,827 tests in 58 files, 31,611 pass (96.3 in a
+hundred), and of the 1,353 about random numbers 1,349. That list of files was
+chosen; of the 12,716 tests in NumPy's other files, 39 in a hundred pass: they
+are about what is not there (`StringDType`, `nditer`) and NumPy's C parts.
 
 Besides those, with a Python that has NumPy, by bytes:
 
@@ -168,14 +167,13 @@ Besides those, with a Python that has NumPy, by bytes:
 |---|---:|---|
 | `dtypes.py`: every operation on every pair of dtypes | 17,004 | 16,862 identical, 6 to rounding, none different, 136 answered by NumPy |
 | `linalg.py`, `fft.py` | 99,348 | all identical |
-| `rng.py`: generators and distributions, seed for seed | 81,472 | all identical |
+| `rng.py`: generators and distributions, seed for seed | 235,056 | all identical |
 | `lib.py`: 220 functions of the library | 31,289 | 31,259 the same |
 | `reduce.py`: reductions over every set of axes | 23,328 | none different |
 | `native.py`, `run.py`, `sorting.py` | 10,322 | none different |
 
 ## What is left
 
-- The distributions that are missing, and the rest at NumPy's speed.
 - `MemoryError` where memory runs out.
 - `StringDType`, `nditer`, DLPack, more than 8 dimensions.
 - x86-64: an Intel or AMD machine needs its own loops.

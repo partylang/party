@@ -6274,7 +6274,7 @@ def _numbers_of_size(t: int) -> int:
         if __load64(o + 8) != __extern("PyTuple_Type") and __load64(o + 8) != __extern("PyLong_Type"):
             return 0
         nd = _shape_given(ST + S_GOT + W_SIZE * 8, 1, shape)
-        if nd < 0:
+        if nd <= 0:                     # (a size of () is an array without a shape)
             return 0
         size = 1
         for d in range(nd):
@@ -6347,7 +6347,8 @@ def _uniforms(which: int, o: int, args: int, nargs: int, kwnames: int, words: in
             if plain:
                 plain = _number_given(W_HIGH, 1.0)
                 span = __loadf(ST + S_NUM) - low
-                plain = plain and span >= 0.0 and span < 1e300
+                __storef(ST + S_NUM, span)
+                plain = plain and span >= 0.0 and span < 1e300 and __load64(ST + S_NUM) >= 0
         mem = _memory_of(o) if plain else 0
         if mem != 0:
             out = _numbers_of_size(F8)
@@ -6395,7 +6396,7 @@ def _by_ziggurat(which: int, o: int, args: int, nargs: int, kwnames: int, words:
             if plain:
                 plain = _number_given(W_SCALE, 1.0)
                 scale = __loadf(ST + S_NUM)
-                plain = plain and scale >= 0.0
+                plain = plain and scale >= 0.0 and __load64(ST + S_NUM) >= 0
         mem = _memory_of(o) if plain else 0
         if mem != 0:
             tables = _tables(0 if normal else 1)
@@ -6510,7 +6511,7 @@ def _polar(which: int, o: int, args: int, nargs: int, kwnames: int, words: int, 
             if plain:
                 plain = _number_given(W_SCALE, 1.0)
                 scale = __loadf(ST + S_NUM)
-                plain = plain and scale >= 0.0
+                plain = plain and scale >= 0.0 and __load64(ST + S_NUM) >= 0
         mem = _memory_of(o) if plain else 0
         if mem != 0 and __load64(mem) == 3:
             out = _numbers_of_size(F8)
@@ -6605,6 +6606,11 @@ def _helpers():
         _pool()
 
 
+def helpers():
+    """The same, for _draws.py."""
+    _helpers()
+
+
 def _small(o: int) -> int:
     """A Python whole number known to be small."""
     return __c("PyLong_AsSsize_t", o)
@@ -6677,8 +6683,75 @@ def gemm_piece(j: int, first: int, count: int):
                 __load64(j + G_B), __load64(j + G_LDB), __load64(j + G_Z) + at * n * 4, n)
 
 
+def gemm_columns(j: int, first: int, count: int):
+    """Some of the columns of the result: [a][b][z][ta][tb][m][n][k][lda][ldb][columns to a piece][pieces][more]."""
+    for i in range(first, first + count):
+        each = __load64(j + 80)
+        at = i * each
+        wide = each
+        if i == __load64(j + 88) - 1:           # the last one takes what is left, so that no piece is a small one
+            wide = __load64(j + 48) - at
+        b = __load64(j + 8) + at * 4
+        if __load64(j + 32) == 112:
+            b = __load64(j + 8) + at * __load64(j + 72) * 4
+        if __load64(j + 96) != 0:
+            __c("pk_sgemm_more", 101, __load64(j + 24), __load64(j + 32), __load64(j + 40), wide, __load64(j + 56), __load64(j), __load64(j + 64),
+                b, __load64(j + 72), __load64(j + 16) + at * 4, __load64(j + 48))
+        else:
+            __c("pk_sgemm", 101, __load64(j + 24), __load64(j + 32), __load64(j + 40), wide, __load64(j + 56), __load64(j), __load64(j + 64),
+                b, __load64(j + 72), __load64(j + 16) + at * 4, __load64(j + 48))
+
+
+def _few_rows(more: int, ta: int, tb: int, m: int, n: int, k: int, a: int, lda: int, b: int, ldb: int, z: int) -> bool:
+    """A few rows times a big table, as when a network writes one word after the other: nearly all of it is reading
+    the table from memory, which several cores do faster than one. The result is cut by its columns. The bits stay
+    those of the whole product where the cuts are multiples of 64 with b on its side (112), or of 512 (111), and the
+    shape is one of those below; that was tried on thousands of shapes. False when one core does it."""
+    _helpers()
+    cores = __load64(__extern("pk_pool") + 88) + 1
+    if tb == 112:
+        if k > 2048:
+            return False
+        grain = 64
+        parts = n * k // 100000
+        if parts > n // 64:
+            parts = n // 64
+    else:
+        if m == 1 and n % 512 != 0 and (k > 768 or n % 256 != 0):
+            return False
+        if m > 2 and n * k < 2000000:           # (so small a table is quicker on one matrix unit)
+            return False
+        grain = 512
+        parts = n // 512
+        if parts > 4:
+            parts = 4
+    if parts > cores:
+        parts = cores
+    if parts < 2:
+        return False
+    j = __c("malloc", 104)
+    __store64(j, a)
+    __store64(j + 8, b)
+    __store64(j + 16, z)
+    __store64(j + 24, ta)
+    __store64(j + 32, tb)
+    __store64(j + 40, m)
+    __store64(j + 48, n)
+    __store64(j + 56, k)
+    __store64(j + 64, lda)
+    __store64(j + 72, ldb)
+    __store64(j + 80, n // parts // grain * grain)
+    __store64(j + 88, parts)
+    __store64(j + 96, more)
+    __c("pk_share", __job("gemm_columns"), j, parts, 1)
+    __c("free", j)
+    return True
+
+
 def _gemm(more: int, ta: int, tb: int, m: int, n: int, k: int, a: int, lda: int, b: int, ldb: int, z: int):
     """z = a @ b (or z += a @ b) for float32 tables, z in order."""
+    if m < PARTS * 32 and n * k * m >= 1500000 and _few_rows(more, ta, tb, m, n, k, a, lda, b, ldb, z):
+        return
     parts = PARTS                       # (two or three are slower than one: the matrix units are shared by several cores)
     if m < PARTS * 32 or m * n * k < 4000000 or (m < 512 and m * n * k < 12000000):
         if more != 0:
@@ -6759,6 +6832,8 @@ def n_linear(self: int, args: int, nargs: int) -> int:
         row = __load64(b + DATA)
         for r in range(rows):
             __c("memcpy", z + r * m * item, row, m * item)
+            if __load64(b + ND) == 2:       # (for addmm: a table to start from, not one row for all)
+                row += m * item
         _product(t, 1, side, turned, rows, m, n, __load64(x + DATA), ldx, __load64(w + DATA), ldw, z)
     else:
         _product(t, 0, side, turned, rows, m, n, __load64(x + DATA), ldx, __load64(w + DATA), ldw, z)
@@ -9660,6 +9735,8 @@ def take_piece(j: int, first: int, count: int):
 
 def _op_make(code: int, args: int, nargs: int) -> int:
     """zeros, ones, empty, arange, tensor, in the usual kind of number."""
+    if __load64(ST + S_FLOAT) < 0:      # new tensors go somewhere else
+        return 0
     shape = ST + S_OUT
     if code <= 3:
         nd = _sizes(args, nargs, shape)

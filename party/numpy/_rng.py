@@ -5,11 +5,18 @@ mixing (SeedSequence), the bit generators (PCG64, MT19937, PCG64DXSM, Philox,
 SFC64), the Generator that default_rng() returns and the legacy RandomState
 behind np.random.seed(). tests/numpy/rng.py holds all of it against NumPy.
 
-Everything here is plain Python on ints and floats. A result is a flat list
-in row order with a shape and a dtype name, handed to `_make`, the one hook
-party.numpy sets to build its arrays; a draw with no size is a Python number.
-Parameters may be numbers, nested lists or anything with tolist(), and they
-broadcast as NumPy's do.
+What every distribution is stands here in plain Python on ints and floats, one
+number at a time, and this file works by itself. Under party.numpy the same is
+done by native loops, with the same numbers and the same state afterwards:
+_front.py has the most used ones (`_go_native`), _draws.py the rest, whole
+arrays of parameters among them (`_go_faster`, when the first generator is
+made). The methods below then see only what those do not take: sizes and
+parameters of other kinds, and whatever NumPy refuses.
+
+By itself the file gives a flat list in row order with a shape and a dtype
+name to `_make`, the hook party.numpy sets to build its arrays; a draw with no
+size is a Python number. Parameters may be numbers, nested lists or anything
+with tolist(), and they broadcast as NumPy's do.
 
 Three things outside the algorithms decide the last bit of some floats, and
 all three are followed here:
@@ -24,19 +31,26 @@ all three are followed here:
     not always return the correctly rounded value, so the C library's own
     are called here too (`_c_float_function`).
 
-Not here: Generator.multivariate_normal, whose numbers depend on the LAPACK
-and BLAS that NumPy is linked to, and the distributions NumPy has beyond the
-ones below. Bit generator states are plain dicts and lists, not arrays.
+multivariate_normal needs the linear algebra of party.numpy: its numbers are
+NumPy's because both are linked to the same LAPACK and BLAS.
 """
+import abc
 import ctypes
 import ctypes.util
 import base64
 import math
 import platform
 import struct
+import sys
+import threading
+import types
+import warnings
 from bisect import bisect_right
+from collections import namedtuple
+from collections.abc import Sequence
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from operator import index as _index
 from secrets import randbits
 
 _make = None            # set by party.numpy: _make(flat_list, shape_tuple, dtype_name) -> array
@@ -47,9 +61,21 @@ _M128 = (1 << 128) - 1
 _INF = math.inf
 
 
+def _scalar_of(dtype, value):
+    """One whole number as integers() gives it: of the dtype asked for, and Python's own where that is int or bool."""
+    if _np is None or dtype is int or dtype is bool:
+        return value
+    return _np.dtype(_dtype_name(dtype)).type(value)
+
+
+def _words(words, name):
+    """The words of a state: an array, or a list where there is no party.numpy."""
+    return list(words) if _np is None else _np.array(words, name)
+
+
 def _out(flat, shape, dtype_name):
     """A result on its way out: the number itself when there is no shape, an array otherwise."""
-    if shape is None or shape == ():
+    if shape is None or _make is None and shape == ():
         return flat[0]
     if _make is None:
         return flat, shape, dtype_name
@@ -60,10 +86,15 @@ def _out(flat, shape, dtype_name):
 # shapes, parameters and floats
 
 def _shape(size):
-    """`size` as NumPy takes it (None, a number, a tuple) as a shape, or None for one number."""
+    """`size` as NumPy takes it (None, a number, a sequence) as a shape, or None for one number."""
     if size is None:
         return None
-    shape = tuple(int(n) for n in size) if isinstance(size, (tuple, list)) else (int(size),)
+    try:
+        shape = (_index(size),)
+    except TypeError:
+        if not hasattr(size, "__len__"):
+            raise TypeError(f"expected a sequence of integers or a single integer, got '{size}'") from None
+        shape = tuple(_index(n) for n in size)
     if any(n < 0 for n in shape):
         raise ValueError("negative dimensions are not allowed")
     return shape
@@ -89,12 +120,16 @@ def _flat(x):
 def _broadcast_shape(*shapes):
     """The shape NumPy's broadcasting gives these shapes together."""
     width = max(len(s) for s in shapes)
-    out = []
-    for dims in zip(*((1,) * (width - len(s)) + tuple(s) for s in shapes)):
-        sizes = {n for n in dims if n != 1}
-        if len(sizes) > 1:
-            raise ValueError("shape mismatch: objects cannot be broadcast to a single shape")
-        out.append(sizes.pop() if sizes else 1)
+    out = [1] * width
+    for d in range(width):
+        first = 0
+        for i, s in enumerate(shapes):
+            n = s[d - width + len(s)] if d >= width - len(s) else 1
+            if n != 1 and out[d] == 1:
+                out[d], first = n, i
+            elif n != 1 and n != out[d]:
+                raise ValueError("shape mismatch: objects cannot be broadcast to a single shape.  Mismatch is between "
+                                 f"arg {first} with shape {tuple(shapes[first])} and arg {i} with shape {tuple(s)}.")
     return tuple(out)
 
 
@@ -120,8 +155,8 @@ def _args(size, *params):
         return shape, None
     full = _broadcast_shape(*(s for _, s in parts))
     if shape is not None:
-        if _broadcast_shape(full, shape) != shape:
-            raise ValueError("shape mismatch: objects cannot be broadcast to a single shape")
+        if _broadcast_shape(shape, full) != shape:
+            raise ValueError(f"Output size {shape} is not compatible with broadcast dimensions of inputs {_broadcast_shape(shape, full)}.")
         full = shape
     return full, list(zip(*(_spread(values, s, full) for values, s in parts)))
 
@@ -157,10 +192,13 @@ def _f32_exact(value):
 
 def _fma(a, b, c):
     """a * b + c rounded once."""
-    if hasattr(math, "fma"):
-        return math.fma(a, b, c)
     if not (math.isfinite(a) and math.isfinite(b) and math.isfinite(c)):
         return a * b + c
+    if hasattr(math, "fma"):
+        try:
+            return math.fma(a, b, c)
+        except OverflowError:
+            return _INF if (a > 0.0) == (b > 0.0) else -_INF
     return float(Fraction(a) * Fraction(b) + Fraction(c))
 
 
@@ -174,12 +212,12 @@ def _fused(a, b, c):
 
 def _fused32(a, b, c):
     """_fused for 32-bit floats."""
-    if _FUSE:
+    if _FUSE and math.isfinite(a) and math.isfinite(b) and math.isfinite(c):
         return _f32_exact(Fraction(a) * Fraction(b) + Fraction(c))
     return _f32(_f32(a * b) + c)
 
 
-def _c_float_function(name, stand_in):
+def _c_float_function(name, stand_in, takes=1):
     """The C library's own 32-bit float function `name`. NumPy calls it, and its answer is
     not always the correctly rounded one (expf is a unit off for about one argument in 170),
     so only the function itself is exact. `stand_in` is used when it cannot be reached."""
@@ -189,13 +227,15 @@ def _c_float_function(name, stand_in):
         except (OSError, AttributeError, TypeError):
             continue
         function.restype = ctypes.c_float
-        function.argtypes = [ctypes.c_float]
+        function.argtypes = [ctypes.c_float] * takes
         return function
     return stand_in
 
 
 _log1pf = _c_float_function("log1pf", lambda x: _f32(math.log1p(x)))
 _expf = _c_float_function("expf", lambda x: _f32(math.exp(x)))
+_logf = _c_float_function("logf", lambda x: _f32(_log(x)))
+_powf = _c_float_function("powf", lambda x, y: _f32(_pow(x, y)), 2)
 
 
 def _log(x):
@@ -353,10 +393,15 @@ def _seed_state(pool, n_words):
 # ---------------------------------------------------------------------------
 # the most used draws, natively (party.numpy has them in _front.py; without it all of this is Python)
 
-def _field(at, size, name):
+def _field(at, size, name, of="_mem"):
     """A whole number of a bit generator that lies in its memory."""
-    return property(lambda self: int.from_bytes(self._mem[at:at + size], "little"),
-                    lambda self, value: self._mem.__setitem__(slice(at, at + size), int(value).to_bytes(size, "little")), None, name)
+    return property(lambda self: int.from_bytes(getattr(self, of)[at:at + size], "little"),
+                    lambda self, value: getattr(self, of).__setitem__(slice(at, at + size), int(value).to_bytes(size, "little")), None, name)
+
+
+def _word_field(at, n):
+    """n words of 64 bits of the two other generators."""
+    return property(lambda self: list(struct.unpack_from(f"<{n}Q", self._memory, at)), lambda self, words: struct.pack_into(f"<{n}Q", self._memory, at, *words))
 
 
 class _MemoryList:
@@ -369,20 +414,29 @@ class _MemoryList:
         struct.pack_into("<624I", owner._mem, 32, *words)
 
 
-def _with_memory(which, size):
+def _with_memory(which, size, name="_mem"):
     """A bit generator's __new__: the object, and its state in memory the native loops work on."""
     def make(cls, *args, **kwargs):
         self = object.__new__(cls)
-        self._mem = bytearray(size)
-        self._mem[0] = which
+        mem = bytearray(size)
+        mem[0] = which
+        setattr(self, name, mem)
         return self
     return make
+
+
+def _memory(bits):
+    """That memory, or None. (Two generators that only _draws.py knows have it under another name than those of _front.py.)"""
+    return getattr(bits, "_mem", None) or getattr(bits, "_memory", None)
 
 
 def _packed_tables():
     """The ziggurats of the float64 normal and exponential, each as the native loops read it."""
     z = _ziggurat()
     return tuple(struct.pack("<256Q256d256d2d", *k, *w, *f, r, 1.0 / r) for (k, w, f), r in ((z.nor, z.nor_r), (z.exp, z.exp_r)))
+
+
+_PYTHON = {}            # the methods as they are below, where others took their place
 
 
 def _go_native(method):
@@ -397,18 +451,172 @@ def _go_native(method):
         for i, name in ((13, "next_uint64"), (14, "next_uint32"), (15, "next_double")):
             setattr(cls, name, method(i, cls, name, getattr(cls, name)))
     MT19937._raw = MT19937.next_uint32
+    for cls, which in ((SFC64, 4), (Philox, 5)):
+        cls.__new__ = staticmethod(_with_memory(which, 56 if which == 4 else 112, "_memory"))
+        cls._has32, cls._kept32 = _field(8, 8, "has32", "_memory"), _field(16, 8, "kept32", "_memory")
+        cls._mem = None                         # (so that nobody has to look for it in vain)
+    SFC64._s = _word_field(24, 4)
+    Philox._ctr, Philox._key, Philox._buffer, Philox._pos = _word_field(24, 4), _word_field(56, 2), _word_field(72, 4), _field(104, 8, "pos", "_memory")
     method(0, Generator, "tables", _packed_tables)
     for i, cls, name in ((12, Generator, "random"), (1, Generator, "uniform"), (2, Generator, "standard_normal"), (3, Generator, "normal"),
                          (4, Generator, "standard_exponential"), (5, Generator, "exponential"), (6, Generator, "integers"),
                          (7, RandomState, "random_sample"), (8, RandomState, "uniform"), (9, RandomState, "randint"),
                          (10, RandomState, "standard_normal"), (11, RandomState, "normal")):
+        _PYTHON[cls, name] = getattr(cls, name)
         setattr(cls, name, method(i, cls, name, getattr(cls, name)))
     RandomState.random = RandomState.random_sample
     _Legacy.has_gauss = property(lambda self: self._mem[2528], lambda self, value: self._mem.__setitem__(2528, int(value)))
     _Legacy.gauss = property(lambda self: struct.unpack_from("<d", self._mem, 2536)[0], lambda self, value: struct.pack_into("<d", self._mem, 2536, value))
 
 
-class SeedSequence:
+# The methods that _draws.py has in its own form: the method, its number there, what it takes, and their usual values. What each
+# has to be is the same as in the method here.
+_DOORS = """gamma 2 shape scale=1|beta 3 a b|chisquare 4 df|f 5 dfnum dfden|noncentral_chisquare 6 df nonc|
+noncentral_f 7 dfnum dfden nonc|standard_cauchy 8|standard_t 9 df|vonmises 10 mu kappa|pareto 11 a|weibull 12 a|power 13 a|
+laplace 14 loc=0 scale=1|gumbel 15 loc=0 scale=1|logistic 16 loc=0 scale=1|lognormal 17 mean=0 sigma=1|rayleigh 18 scale=1|
+wald 19 mean scale|triangular 20 left mode right|binomial 40 n p|negative_binomial 41 n p|poisson 42 lam=1|zipf 43 a|geometric 44 p|
+hypergeometric 45 ngood nbad nsample|logseries 46 p"""
+_OLD_DOORS = "normal 22 loc=0 scale=1|standard_normal 26|exponential 23 scale=1|standard_exponential 27"
+# Those that _front.py has too. Its form goes before, and what that does not do comes here. `;` where the size comes; the names after that
+# are dtype, method and out.
+_FRONT_DOORS = """1 uniform 21 low=0 high=1|2 standard_normal 26 ; dtype out|3 normal 22 loc=0 scale=1|4 standard_exponential 27 ; dtype method out|
+5 exponential 23 scale=1|12 random 25 ; dtype out"""
+_OLD_FRONT_DOORS = "8 uniform 21 low=0 high=1"
+# And these functions, for _draws: parameters that are arrays, or numbers of NumPy's kinds
+_CODES = {"even": 25, "uniform": 21, "normal": 22, "exponential": 23, "std_exponential_inv": 24, "std_gamma": 1, "gamma": 2, "beta": 3,
+          "chisquare": 4, "f": 5, "noncentral_chisquare": 6, "noncentral_f": 7, "std_cauchy": 8, "std_t": 9, "vonmises": 10, "pareto": 11,
+          "weibull": 12, "power": 13, "laplace": 14, "gumbel": 15, "logistic": 16, "lognormal": 17, "rayleigh": 18, "wald": 19,
+          "triangular": 20, "binomial": 40, "negative_binomial": 41, "poisson": 42, "zipf": 43, "geometric": 44, "hypergeometric": 45,
+          "logseries": 46, "std_normal": 26, "gauss": 26, "std_exponential": 27}
+
+
+_faster = None          # set by party.numpy: what loads _draws.py. It is called when the first generator is made
+
+
+def _ready():
+    global _faster
+    if _faster is not None:
+        load, _faster = _faster, None
+        load()
+
+
+class _Native:
+    """The functions of _draws.py that are called from here."""
+
+
+def _go_faster(dll, front, front_method):
+    """Puts _draws.py to work. dll: its library, front: that of _front.py, whose loops for uniform, normal and exponential
+    numbers it calls; front_method: what puts a method of that one in place."""
+    global _native
+    obj, num = ctypes.py_object, ctypes.c_int64
+    place = lambda name: ctypes.cast(getattr(front, name), ctypes.c_void_p).value
+    loops = struct.pack("<13q", *map(place, ("pk_q_words", "pk_q_words32", "pk_q_doubles", "pk_q_normals", "pk_q_exponentials", "pk_q_polar",
+                                             "pk_q_pcg_jump", "pk_share", "pyx_helpers", "pyx_make", "pyx_address", "pk_q_bounded", "pk_q_masked"))).ljust(128, b"\0")
+    tables = b"".join(t.ljust(6240, b"\0") for t in _packed_tables())
+    tables += struct.pack("<126d", *(math.log(math.factorial(k)) for k in range(126)))
+    z = _ziggurat()
+    for (k, w, f), x in ((z.nor32, (z.nor_r32, z.nor_inv_r32)), (z.exp32, (z.exp_r32, 0.0))):
+        tables += struct.pack("<256I256f256f2f", *k, *w, *f, *x)
+    ways = lambda name, code, *more: (getattr(_np, name), _np.dtype(name), sys.intern(name), code, *more)
+    floats = ways("float64", "d", "f8", float) + ways("float32", "f", "f4", "single")
+    dll.pyx_begin.argtypes = [ctypes.c_char_p, ctypes.c_char_p, num, obj, obj]
+    dll.pyx_begin(loops, tables, len(tables), _np.ndarray, floats)
+    native = _Native()
+    for name, takes in (("fill", [obj, obj, num, num, obj, num, obj, obj, obj, num, num, num]), ("mix", [obj, obj, num, num, num, num, num]),
+                        ("pick", [obj, obj, num, num, num]), ("deal", [obj, obj, num, obj, num, obj, num, obj, num, num]),
+                        ("share", [obj, obj, num, obj, num, obj, num]), ("urns", [obj, obj, num, obj, num, num, num]),
+                        ("count", [obj, obj, num, obj, num, num, num, obj]), ("words", [obj, obj, num, num]), ("fill32", [obj, obj, num, num, obj, num])):
+        fn = getattr(dll, "pyx_" + name)
+        fn.argtypes, fn.restype = takes, None
+        setattr(native, name, fn)
+    method = dll.pyx_method
+    method.argtypes, method.restype = [num, obj, obj, obj, obj, ctypes.c_char_p, ctypes.c_char_p], obj
+    number = iter(range(96))
+
+    def door(cls, name, code, takes, old, other=0, extra=()):
+        """Puts the method `name` of a class behind a door of _draws.py."""
+        names = tuple(sys.intern(t.split("=")[0]) for t in takes) + (("size",) if not other else ()) + extra
+        needed = sum("=" not in t for t in takes)
+        usual = [float(t.split("=")[1]) if "=" in t else 0.0 for t in takes[:3]]
+        fits = [_FITS.get((name, t, old)) or _FITS.get(t) or 0 for t in names[:len(takes)][:3]]
+        whole = 1 if code == 40 else 7 if code == 45 else 0
+        about = struct.pack("<4q3d3q6q", code, len(takes), len(names), needed, *(usual + [0.0] * 3)[:3], *(fits + [0] * 3)[:3], old, whole, other,
+                            *(names.index(t) if t in extra else 0 for t in ("dtype", "method", "out")))
+        python = _PYTHON.get((cls, name)) or getattr(cls, name)
+        signature = ", ".join(["$self", *(t.replace("=0", "=0.0").replace("=1", "=1.0") for t in takes), *(f"{t}=None" for t in names[len(takes):])])
+        made = method(next(number), cls, name, python, names, about, f"{name}({signature})\n--\n\n{python.__doc__}".encode())
+        setattr(cls, name, made)
+        return made
+
+    for cls, old, doors in ((Generator, 0, _DOORS), (RandomState, 1, "standard_gamma 1 shape|" + _DOORS + "|" + _OLD_DOORS)):
+        for line in doors.replace("\n", "").split("|"):
+            name, code, *takes = line.split()
+            door(cls, name, int(code), takes, old)
+        for other, name, *names in ((1, "permutation", "x", "axis"), (2, "shuffle", "x", "axis"), (3, "choice", "a", "size", "replace", "p", "axis", "shuffle"),
+                             (4, "permuted", "x", "axis", "out"), (5, "multinomial", "n", "pvals", "size"), (6, "dirichlet", "alpha", "size")):
+            if old and name == "permuted":
+                continue
+            door(cls, name, 0, [], old, other, tuple(map(sys.intern, names if not old else [t for t in names if t not in ("axis", "shuffle")])))
+    door(Generator, "standard_gamma", 1, ["shape"], 0, 0, ("dtype", "out"))
+    for cls, old, doors in ((Generator, 0, _FRONT_DOORS), (RandomState, 1, _OLD_FRONT_DOORS)):
+        for line in doors.replace("\n", "").split("|"):
+            line, _, extra = line.partition(";")
+            which, name, code, *takes = line.split()
+            setattr(cls, name, front_method(int(which), cls, name, door(cls, name, int(code), takes, old, 0, tuple(map(sys.intern, extra.split())))))
+    _native = native
+    for name, code in (("float32", 25), ("std_normal_f", 26), ("std_exponential_f", 27), ("std_exponential_inv_f", 24), ("std_gamma_f", 1)):
+        _NUMBERS[globals()["_" + name]] = code, 2
+    for name, code in _CODES.items():
+        for old in (0, 1):
+            fn = globals().get(("_legacy_" if old else "_") + name)
+            if fn is not None:
+                _NUMBERS[fn] = code, old
+
+
+# What the parameters of those have to be, by their names; a method where one has to be something else goes by its own.
+_FITS = {"shape": 1, "scale": 1, "sigma": 1, "kappa": 1, "nonc": 1, "ngood": 1, "nbad": 1, "nsample": 1, "n": 1, "a": 2, "b": 2, "df": 2,
+         "dfnum": 2, "dfden": 2, "p": 3, "lam": 7, ("weibull", "a", 0): 1, ("weibull", "a", 1): 1, ("wald", "mean", 0): 2, ("wald", "mean", 1): 2,
+         ("wald", "scale", 0): 2, ("wald", "scale", 1): 2, ("zipf", "a", 0): 6, ("zipf", "a", 1): 6, ("negative_binomial", "n", 0): 2,
+         ("negative_binomial", "n", 1): 2, ("negative_binomial", "p", 0): 4, ("negative_binomial", "p", 1): 4, ("geometric", "p", 0): 4,
+         ("geometric", "p", 1): 4, ("logseries", "p", 0): 5, ("logseries", "p", 1): 5, ("hypergeometric", "nsample", 1): 8}
+
+
+class ISeedSequence(abc.ABC):
+    """What a bit generator can be seeded with: something that gives as many words as it asks for."""
+
+    @abc.abstractmethod
+    def generate_state(self, n_words, dtype="uint32"):
+        """n_words whole numbers of 32 or 64 bits."""
+
+
+class ISpawnableSeedSequence(ISeedSequence):
+    """One that others can be made from."""
+
+    @abc.abstractmethod
+    def spawn(self, n_children):
+        """n_children others."""
+
+
+def _seed_words_of(seed_seq, n_words, bits=32):
+    """Words out of anything a bit generator is seeded with, as a plain list."""
+    if hasattr(seed_seq, "_words"):
+        return seed_seq._words(n_words, bits)
+    return _ints(seed_seq.generate_state(n_words, _np.dtype(f"uint{bits}") if _np else f"uint{bits}"))
+
+
+class SeedlessSeedSequence(ISpawnableSeedSequence):
+    """For bit generators that have their state from elsewhere."""
+
+    def generate_state(self, n_words, dtype="uint32"):
+        raise NotImplementedError("seedless SeedSequences cannot generate state")
+
+    def spawn(self, n_children):
+        """Itself, so many times."""
+        _need(n_children >= 0, "n_children must be non-negative")
+        return [self] * n_children
+
+
+class SeedSequence(ISpawnableSeedSequence):
     """NumPy's SeedSequence: mixes a seed of any size into the state a bit generator starts from."""
 
     def __init__(self, entropy=None, *, spawn_key=(), pool_size=4, n_children_spawned=0):
@@ -424,6 +632,16 @@ class SeedSequence:
         if spawned and len(run) < pool_size:
             run += [0] * (pool_size - len(run))
         self.pool = _seed_pool(run + spawned, pool_size)
+
+    def __repr__(self):
+        lines = [f"    entropy={self.entropy!r},"]
+        if self.spawn_key:
+            lines.append(f"    spawn_key={self.spawn_key!r},")
+        if self.pool_size != 4:
+            lines.append(f"    pool_size={self.pool_size!r},")
+        if self.n_children_spawned != 0:
+            lines.append(f"    n_children_spawned={self.n_children_spawned!r},")
+        return "\n".join([f"{type(self).__name__}(", *lines, ")"])
 
     @property
     def state(self):
@@ -445,6 +663,7 @@ class SeedSequence:
 
     def spawn(self, n_children):
         """n_children new SeedSequences, independent of this one and of each other."""
+        _need(n_children >= 0, "n_children must be non-negative")
         first = self.n_children_spawned
         self.n_children_spawned += n_children
         return [type(self)(self.entropy, spawn_key=self.spawn_key + (i,), pool_size=self.pool_size)
@@ -454,11 +673,17 @@ class SeedSequence:
 # ---------------------------------------------------------------------------
 # bit generators
 
+_Interface = namedtuple("interface", "state_address state next_uint64 next_uint32 next_double bit_generator")
+
+
 class BitGenerator:
     """What every bit generator shares: its seed, and the 32-bit half kept back from a 64-bit draw."""
 
     def __init__(self, seed=None):
-        self.seed_seq = seed if isinstance(seed, SeedSequence) else SeedSequence(seed)
+        if type(self) is BitGenerator:
+            raise NotImplementedError("BitGenerator is a base class and cannot be instantized")
+        self.lock = threading.RLock()
+        self.seed_seq = seed if isinstance(seed, ISeedSequence) else SeedSequence(seed)
         self._has32 = 0
         self._kept32 = 0
 
@@ -476,16 +701,79 @@ class BitGenerator:
         """A float in [0, 1) from the top 53 bits of a draw."""
         return (self.next_uint64() >> 11) / 9007199254740992.0
 
-    def random_raw(self, size=None):
+    def random_raw(self, size=None, output=True):
         """The generator's own output words, before anything is made of them."""
         shape = _shape(size)
+        _ready()
+        if _native is not None and _count(shape) > 8:
+            bits = 32 if isinstance(self, MT19937) else 64
+            out = _np.empty(shape, f"uint{bits}")
+            _native.words(_memory(self), out, out.size, bits)
+            return out.astype("uint64") if output else None
+        if not output:
+            for _ in range(_count(shape)):
+                self._raw()
+            return None
         return _out([self._raw() for _ in range(_count(shape))], shape, "uint64")
 
     def _raw(self):
         return self.next_uint64()
 
+    def _benchmark(self, cnt, method="uint64"):
+        """Draws so many numbers and throws them away."""
+        _need(method in ("uint64", "double"), "Unknown method")
+        draw = self.next_uint64 if method == "uint64" else self.next_double
+        for _ in range(cnt):
+            draw()
+
+    @property
+    def ctypes(self):
+        """The draws of one number each, as functions for ctypes that take the address of the state."""
+        if not hasattr(self, "_for_ctypes"):
+            draw = lambda kind, name: ctypes.CFUNCTYPE(kind, ctypes.c_void_p)(lambda _: getattr(self, name)())
+            at = ctypes.addressof(ctypes.c_char.from_buffer(_memory(self))) if _memory(self) else id(self)
+            self._for_ctypes = _Interface(at, ctypes.c_void_p(at), draw(ctypes.c_uint64, "next_uint64"), draw(ctypes.c_uint32, "next_uint32"),
+                                          draw(ctypes.c_double, "next_double"), ctypes.c_void_p(at))
+        return self._for_ctypes
+
     def spawn(self, n_children):
+        """n_children new generators of this kind, independent of this one and of each other."""
+        if not hasattr(self.seed_seq, "spawn"):
+            raise TypeError("The underlying SeedSequence does not implement spawning.")
         return [type(self)(seed) for seed in self.seed_seq.spawn(n_children)]
+
+    def __getstate__(self):
+        return self.state, self.seed_seq
+
+    def __setstate__(self, kept):
+        self._has32 = self._kept32 = 0
+        self.state, self.seed_seq = kept if isinstance(kept, tuple) else (kept, None)
+        self.lock = threading.RLock()
+
+    def __reduce__(self):
+        return _new_generator, (type(self),), self.__getstate__()
+
+    def _jumped(self, steps):
+        new = _new_generator(type(self))
+        new.__setstate__(self.__getstate__())
+        new.advance(steps)
+        return new
+
+    def _checked(self, value):
+        """A state that was given, when it is one for this kind of generator."""
+        if not isinstance(value, dict):
+            raise TypeError("state must be a dict")
+        name = type(self).__name__ if type(self).__name__ in _KINDS else next(k.__name__ for k in type(self).__mro__ if k.__name__ in _KINDS)
+        _need(value.get("bit_generator") == name, f"state must be for a {name} RNG")
+        return value
+
+
+_KINDS = ("PCG64", "PCG64DXSM", "MT19937", "Philox", "SFC64")
+
+
+def _new_generator(cls):
+    """One without a state yet."""
+    return cls.__new__(cls)
 
 
 _PCG_MULT = 0x2360ED051FC65DA44385DF649FCCF645
@@ -546,7 +834,7 @@ class PCG64(BitGenerator):
 
     def __init__(self, seed=None):
         super().__init__(seed)
-        w = self.seed_seq._words(4, 64)
+        w = _seed_words_of(self.seed_seq, 4, 64)
         self._state, self._inc = _pcg64_seed(w[0] << 64 | w[1], w[2] << 64 | w[3])
 
     def next_uint64(self):
@@ -559,6 +847,10 @@ class PCG64(BitGenerator):
         self._has32 = self._kept32 = 0
         return self
 
+    def jumped(self, jumps=1):
+        """A new generator whose stream is as far on as if 2**128 times the golden ratio (less 1) draws had been made."""
+        return self._jumped(0x9E3779B97F4A7C15F39CC0605CEDC835 * int(jumps))
+
     @property
     def state(self):
         return {"bit_generator": self._name, "state": {"state": self._state, "inc": self._inc},
@@ -566,8 +858,7 @@ class PCG64(BitGenerator):
 
     @state.setter
     def state(self, value):
-        if value.get("bit_generator") != self._name:
-            raise ValueError(f"state must be for a {self._name} RNG")
+        value = self._checked(value)
         self._state, self._inc = int(value["state"]["state"]), int(value["state"]["inc"])
         self._has32, self._kept32 = int(value["has_uint32"]), int(value["uinteger"])
 
@@ -598,22 +889,25 @@ class SFC64(BitGenerator):
 
     def __init__(self, seed=None):
         super().__init__(seed)
-        self._s = self.seed_seq._words(3, 64) + [1]
+        s = _seed_words_of(self.seed_seq, 3, 64) + [1]
         for _ in range(12):
-            _sfc64_next(self._s)
+            _sfc64_next(s)
+        self._s = s
 
     def next_uint64(self):
-        return _sfc64_next(self._s)
+        s = self._s
+        word = _sfc64_next(s)
+        self._s = s
+        return word
 
     @property
     def state(self):
-        return {"bit_generator": "SFC64", "state": {"state": list(self._s)},
+        return {"bit_generator": "SFC64", "state": {"state": _words(self._s, "uint64")},
                 "has_uint32": self._has32, "uinteger": self._kept32}
 
     @state.setter
     def state(self, value):
-        if value.get("bit_generator") != "SFC64":
-            raise ValueError("state must be for a SFC64 RNG")
+        value = self._checked(value)
         self._s = _ints(value["state"]["state"])
         self._has32, self._kept32 = int(value["has_uint32"]), int(value["uinteger"])
 
@@ -638,9 +932,30 @@ class Philox(BitGenerator):
 
     def __init__(self, seed=None, counter=None, key=None):
         super().__init__(seed)
-        self._key = self.seed_seq._words(2, 64) if key is None else _int_words64(key, 2)
-        self._ctr = _int_words64(counter or 0, 4)
+        _need(seed is None or key is None, "seed and key cannot be both used")
+        self._key = _seed_words_of(self.seed_seq, 2, 64) if key is None else self._given(key, 2, "key")
+        self._ctr = self._given(0 if counter is None else counter, 4, "counter")
         self._buffer, self._pos = [0, 0, 0, 0], 4
+
+    def _given(self, x, n, name):
+        x = _whole(x)
+        if isinstance(x, int):
+            _need(0 <= x < 1 << 64 * n, f"{name} must be positive and less than 2**{64 * n}.")
+        else:
+            _need(len(x) == n, f"{name} must have {n} elements when using array form")
+        return _int_words64(x, n)
+
+    def advance(self, delta):
+        """Move the stream `delta` blocks of four draws on."""
+        count = (sum(w << 64 * i for i, w in enumerate(self._ctr)) + int(delta)) & ((1 << 256) - 1)
+        self._ctr = _int_words64(count, 4)
+        self._buffer, self._pos = [0, 0, 0, 0], 4
+        self._has32 = self._kept32 = 0
+        return self
+
+    def jumped(self, jumps=1):
+        """A new generator whose stream is 2**128 blocks further on, so many times."""
+        return self._jumped(int(jumps) << 128)
 
     def next_uint64(self):
         if self._pos == 4:
@@ -652,14 +967,14 @@ class Philox(BitGenerator):
 
     @property
     def state(self):
-        return {"bit_generator": "Philox", "state": {"counter": list(self._ctr), "key": list(self._key)},
-                "buffer": list(self._buffer), "buffer_pos": self._pos,
+        return {"bit_generator": "Philox", "state": {"counter": _words(self._ctr, "uint64"), "key": _words(self._key, "uint64")},
+                "buffer": _words(self._buffer, "uint64"), "buffer_pos": self._pos,
                 "has_uint32": self._has32, "uinteger": self._kept32}
 
     @state.setter
     def state(self, value):
-        if value.get("bit_generator") != "Philox":
-            raise ValueError("state must be for a Philox RNG")
+        value = self._checked(value)
+        _need(1 <= int(value["buffer_pos"]) <= 4, "buffer_pos must be between 1 and 4")
         self._ctr, self._key = _ints(value["state"]["counter"]), _ints(value["state"]["key"])
         self._buffer, self._pos = _ints(value["buffer"]), int(value["buffer_pos"])
         self._has32, self._kept32 = int(value["has_uint32"]), int(value["uinteger"])
@@ -717,7 +1032,7 @@ class MT19937(BitGenerator):
 
     def _seed_from_sequence(self, seed_seq):
         # NumPy leaves the position at the last word, so the first draw is word 623 of the seed state.
-        key = seed_seq._words(_MT_N)
+        key = _seed_words_of(seed_seq, _MT_N)
         key[0] = 0x80000000
         self._key = key
         self._pos = _MT_N - 1
@@ -729,6 +1044,9 @@ class MT19937(BitGenerator):
             return
         if hasattr(seed, "tolist"):
             seed = seed.tolist()
+        _need(not isinstance(seed, type), "a class is not a seed")
+        if isinstance(seed, (range, bytearray)):
+            seed = list(seed)
         if isinstance(seed, (list, tuple)):
             words, shape = _flat(seed)
             _need(words, "Seed must be non-empty")
@@ -738,8 +1056,8 @@ class MT19937(BitGenerator):
             _need(all(0 <= w <= _M32 for w in words), "Seed must be between 0 and 2**32 - 1")
             self._key = _mt_init_by_array([int(w) for w in words])
         else:
-            if isinstance(seed, float):
-                raise TypeError("Cannot cast a float seed to dtype('int64') according to the rule 'safe'")
+            if not hasattr(seed, "__index__"):
+                raise TypeError(f"Cannot cast scalar from {_np.asarray(seed).dtype if _np else type(seed)!r} to dtype('int64') according to the rule 'safe'")
             _need(0 <= seed <= _M32, "Seed must be between 0 and 2**32 - 1")
             self._key = _mt_init(int(seed))
         self._pos = _MT_N
@@ -753,6 +1071,15 @@ class MT19937(BitGenerator):
 
     _raw = next_uint32
 
+    def jumped(self, jumps=1):
+        """A new generator whose stream is 2**128 draws further on, so many times."""
+        from . import _rngjump
+        new = _new_generator(type(self))
+        new.__setstate__(self.__getstate__())
+        for _ in range(jumps):
+            new._key, new._pos = _rngjump.moved(new._key, new._pos)
+        return new
+
     def next_uint64(self):
         """Two 32-bit draws, the first one on top."""
         high = self.next_uint32()
@@ -765,16 +1092,19 @@ class MT19937(BitGenerator):
 
     @property
     def state(self):
-        return {"bit_generator": "MT19937", "state": {"key": list(self._key), "pos": self._pos}}
+        return {"bit_generator": "MT19937", "state": {"key": _words(self._key, "uint32"), "pos": self._pos}}
 
     @state.setter
     def state(self, value):
         if isinstance(value, tuple):        # the legacy form: ('MT19937', key, pos)
             _need(value[0] == "MT19937" and len(value) in (3, 5), "state is not a legacy MT19937 state")
             value = {"bit_generator": "MT19937", "state": {"key": value[1], "pos": value[2]}}
-        if value.get("bit_generator") != "MT19937":
-            raise ValueError("state must be for a MT19937 RNG")
-        self._key = _ints(value["state"]["key"])
+        value = self._checked(value)
+        _need(0 <= int(value["state"]["pos"]) <= _MT_N, "state position must be between 0 and 624")
+        key = _ints(value["state"]["key"])
+        if len(key) < _MT_N:
+            raise IndexError("list index out of range")
+        self._key = key[:_MT_N]
         self._pos = int(value["state"]["pos"])
 
 
@@ -957,11 +1287,6 @@ def _ziggurat():
 _np = None                              # set by party.numpy: its arrays, for drawing many numbers at once
 
 
-def _many(size, *params):
-    """Whether whole arrays can be drawn: a size, and parameters that are plain numbers."""
-    return _np is not None and size is not None and all(type(x) in (int, float) for x in params)
-
-
 # ---------------------------------------------------------------------------
 # whole numbers in a range
 
@@ -1042,11 +1367,19 @@ def _bounded(bg, bits, masked):
     return draw
 
 
-def _integers(bg, low, high, size, dtype, closed, masked):
+def _integers(bg, low, high, size, dtype, closed, masked, alone=False):
     """Whole numbers from low to high (high included when `closed`), as NumPy draws them for `dtype`."""
     name = _dtype_name(dtype)
+    if not getattr(dtype, "isnative", True) or isinstance(dtype, str) and dtype[:1] == ">":
+        text = ("Providing a dtype with a non-native byteorder is not supported. If you require platform-independent byteorder, call "
+                "byteswap when required.")
+        if not masked:
+            raise ValueError(text)
+        warnings.warn(text + "\nIn future version, providing byteorder will raise a ValueError", FutureWarning, stacklevel=3)
+        dtype = _np.dtype(dtype).newbyteorder("=")
+        name = dtype.name
     if name not in _INT_TYPES:
-        raise TypeError(f"Unsupported dtype {name} for integers")
+        raise TypeError(f"Unsupported dtype {_np.dtype(dtype) if _np else name!r} for {'randint' if masked else 'integers'}")
     lowest, highest, bits = _INT_TYPES[name]
     if size is not None and _count(_shape(size)) == 0:      # NumPy answers this before it looks at the bounds
         return _out([], _shape(size), name)
@@ -1056,7 +1389,7 @@ def _integers(bg, low, high, size, dtype, closed, masked):
     for a, b in pairs:
         _need(a >= lowest, f"low is out of bounds for {name}")
         _need(b - step <= highest, f"high is out of bounds for {name}")
-        _need(a <= b - step, "low > high" if closed else "low >= high")
+        _need(a <= b - step, ("high < 0" if closed else "high <= 0") if alone else "low > high" if closed else "low >= high")
     draw = _bounded(bg, bits, masked)
     if rows is None:
         (a, b), = pairs
@@ -1065,7 +1398,7 @@ def _integers(bg, low, high, size, dtype, closed, masked):
         flat = [a + draw(b - step - a) for a, b in pairs]
     if name == "bool":
         flat = [bool(v) for v in flat]
-    return _out(flat, shape, name)
+    return _scalar_of(dtype, flat[0]) if shape is None else _out(flat, shape, name)
 
 
 def _interval(bg, top):
@@ -1075,25 +1408,96 @@ def _interval(bg, top):
     return _masked(bg.next_uint32 if top <= _M32 else bg.next_uint64, top)
 
 
-def _shuffle(bg, items, pick=_interval, first=1):
-    """Fisher-Yates from the top down to `first`, in place."""
-    if hasattr(items, "strides"):               # an array: its rows are put in the order a list of their numbers takes
-        order = list(range(len(items)))
-        _shuffle(bg, order, pick, first)
-        items[...] = items[order]
-        return
-    for i in range(len(items) - 1, first - 1, -1):
+def _state(bg):
+    """The memory the native loops take a bit generator's state from, or None."""
+    return None if _native is None else _memory(getattr(bg, "bit_generator", bg))
+
+
+def _order(bg, n, pick=_interval, first=1):
+    """The numbers below n in a new order: Fisher and Yates, from the top down to `first`."""
+    mem = _state(bg)
+    if mem is not None:
+        order = _np.empty((n,), "int64")
+        _native.mix(mem, order, 1, n, max(first, 1), pick is _bounded64, 1)
+        return order
+    order = list(range(n))
+    for i in range(n - 1, max(first, 1) - 1, -1):
         j = pick(bg, i)
-        items[i], items[j] = items[j], items[i]
+        order[i], order[j] = order[j], order[i]
+    return order if _np is None else _np.array(order, "int64")
+
+
+def _shuffle(bg, x, axis=0):
+    """Reorders x in place: an array along `axis`, or anything whose items can be changed."""
+    if _np is not None and isinstance(x, _np.ndarray):
+        if x.ndim == 0:
+            raise TypeError("len() of unsized object")
+        axis = _axis(_index(axis), x.ndim)
+        _need(x.flags.writeable, "array is read-only")
+        n = x.shape[axis]
+        mem = _state(bg)
+        if x.ndim == 1 and mem is not None and n > 1 and type(x) is _np.ndarray and x.dtype.char in "ldqLQ" and x.dtype.isnative \
+                and x.flags.c_contiguous and x.flags.writeable:
+            _native.mix(mem, x, 1, n, 1, 0, 0)
+            return
+        if x.ndim == 1 and isinstance(bg, _Legacy) and type(x) is not _np.ndarray and x.dtype.kind == "O":
+            warnings.warn("Shuffling a one dimensional array subclass containing objects gives incorrect results for most array subclasses. "
+                          "Please use the new random number API instead: https://numpy.org/doc/stable/reference/random/index.html", UserWarning, stacklevel=3)
+        order = _order(bg, n)
+        if n and x.size:
+            x[...] = x[order] if axis == 0 else x[(slice(None),) * axis + (order,)]
+        return
+    if axis != 0:
+        raise NotImplementedError("Axis argument is only supported on ndarray objects")
+    if not isinstance(x, Sequence):
+        warnings.warn(f"you are shuffling a '{type(x).__name__}' object which is not a subclass of 'Sequence'; "
+                      "`shuffle` is not guaranteed to behave correctly. ", UserWarning, stacklevel=3)
+    if type(x) is list and len(x) > 20 and _state(bg) is not None:
+        x[:] = [x[i] for i in _order(bg, len(x)).tolist()]
+        return
+    for i in range(len(x) - 1, 0, -1):
+        j = _interval(bg, i)
+        x[i], x[j] = x[j], x[i]
+
+
+def _permutation(bg, x, axis, problem):
+    """A shuffled copy of x along `axis`, or the numbers below x shuffled."""
+    x = x if getattr(x, "ndim", None) == 0 and hasattr(x, "fill") and _np is not None and isinstance(x, _np.ndarray) else _whole(x)
+    if isinstance(x, int):
+        order = _order(bg, max(x, 0))
+        return _out(order, (x,), "int64") if _np is None else order
+    if _np is None:
+        flat, shape, name = _values(x)
+        axis = _axis(axis, len(shape))
+        return _out(_take(flat, shape, axis, _order(bg, shape[axis]))[0], shape, name)
+    x = _np.asarray(x)
+    if x.ndim == 0 and problem:
+        raise IndexError(problem)
+    axis = _axis(axis, x.ndim)
+    if x.ndim == 1:
+        x = x.copy()
+        _shuffle(bg, x)
+        return x
+    return x[(slice(None),) * axis + (_order(bg, x.shape[axis]),)]
 
 
 def _random_bytes(word, length):
     """`length` bytes out of 32-bit draws, low byte first. NumPy draws one word even for no bytes."""
+    length = int(length)
+    mem = _state(getattr(word, "__self__", None))
+    if mem is not None and length > 32:
+        words = _np.empty(((length + 3) // 4,), "uint32")
+        _native.words(mem, words, words.size, 32)
+        return words.tobytes()[:length]
     return b"".join(word().to_bytes(4, "little") for _ in range(max(1, (length + 3) // 4)))[:length]
 
 
 # ---------------------------------------------------------------------------
 # the distributions, one number at a time
+
+def _even(bg):
+    return bg.next_double()
+
 
 def _float32(bg):
     """A 32-bit float in [0, 1) from the top 24 bits of a 32-bit draw."""
@@ -1193,8 +1597,8 @@ def _normal(bg, loc, scale):
     return _fused(scale, _std_normal(bg), loc)
 
 
-def _uniform(bg, low, span):
-    return _fused(span, bg.next_double(), low)
+def _uniform(bg, low, high):
+    return _fused(high - low, bg.next_double(), low)
 
 
 def _exponential(bg, scale):
@@ -1226,7 +1630,7 @@ def _std_gamma(bg, shape, normal=_std_normal, exponential=_std_exponential):
         while True:
             x = normal(bg)
             v = _fused(c, x, 1.0)
-            if v > 0.0:
+            if not v <= 0.0:                # (a shape that is not a number comes out as one)
                 break
         v = v * v * v
         u = bg.next_double()
@@ -1234,6 +1638,44 @@ def _std_gamma(bg, shape, normal=_std_normal, exponential=_std_exponential):
             return b * v
         if _log(u) < _fused(0.5 * x, x, b * (1.0 - v + _log(v))):
             return b * v
+
+
+def _std_gamma_f(bg, shape):
+    """The same in 32-bit floats, every step of it."""
+    shape = _f32(shape)
+    if shape == 1.0:
+        return _std_exponential_f(bg)
+    if shape == 0.0:
+        return 0.0
+    if shape < 1.0:
+        rest, power = _f32(1.0 - shape), _f32(1.0 / shape)
+        while True:
+            u = _float32(bg)
+            v = _std_exponential_f(bg)
+            if u <= rest:
+                x = _powf(u, power)
+                if x <= v:
+                    return x
+            else:
+                y = -_logf(_f32(_f32(1.0 - u) / shape))
+                x = _powf(_fused32(shape, y, rest), power)
+                if x <= _f32(v + y):
+                    return x
+    b = _f32(shape - _f32(1.0 / 3.0))
+    c = _f32(1.0 / _f32(math.sqrt(_f32(9.0 * b))))
+    while True:
+        while True:
+            x = _std_normal_f(bg)
+            v = _fused32(c, x, 1.0)
+            if not v <= 0.0:
+                break
+        v = _f32(_f32(v * v) * v)
+        u = _float32(bg)
+        xx = _f32(x * x)
+        if u < _fused32(-_f32(_f32(0.0331) * xx), xx, 1.0):
+            return _f32(b * v)
+        if _logf(u) < _fused32(_f32(0.5 * x), x, _f32(b * _f32(_f32(1.0 - v) + _logf(v)))):
+            return _f32(b * v)
 
 
 def _gamma(bg, shape, scale):
@@ -1281,12 +1723,88 @@ def _logistic(bg, loc, scale):
             return _fused(scale, _log(u / (1.0 - u)), loc)
 
 
+def _gumbel(bg, loc, scale):
+    while True:
+        u = 1.0 - bg.next_double()
+        if u < 1.0:
+            return _fused(-scale, _log(-_log(u)), loc)
+
+
 def _lognormal(bg, mean, sigma):
     return _exp(_normal(bg, mean, sigma))
 
 
 def _rayleigh(bg, mode):
     return mode * math.sqrt(2.0 * _std_exponential(bg))
+
+
+def _f(bg, dfnum, dfden, chisquare=_chisquare):
+    x = chisquare(bg, dfnum) * dfden
+    return _div(x, chisquare(bg, dfden) * dfnum)
+
+
+def _noncentral_chisquare(bg, df, nonc, normal=_std_normal, chisquare=_chisquare):
+    """Above 1 degree of freedom one of them carries what is not central, as a normal number that is moved; below, a
+    poisson number says how many degrees of freedom there are more."""
+    if math.isnan(nonc) and normal is _std_normal:
+        return nonc
+    if nonc == 0.0:
+        return chisquare(bg, df)
+    if df > 1.0:
+        x = chisquare(bg, df - 1.0)
+        n = normal(bg) + math.sqrt(nonc)
+        return _fused(n, n, x)
+    more = _poisson(bg, nonc / 2.0)
+    return chisquare(bg, df + 2 * more)
+
+
+def _noncentral_f(bg, dfnum, dfden, nonc):
+    x = _noncentral_chisquare(bg, dfnum, nonc) * dfden
+    return _div(x, _chisquare(bg, dfden) * dfnum)
+
+
+def _vonmises(bg, mu, kappa, narrow=1e6):
+    """Best and Fisher: a wrapped Cauchy number, drawn again until it fits. Above `narrow` a normal number will do."""
+    if math.isnan(kappa):
+        return math.nan
+    if kappa < 1e-8:
+        return math.pi * _fused(2.0, bg.next_double(), -1.0)
+    if kappa < 1e-5:
+        s = 1.0 / kappa + kappa
+    elif kappa <= narrow:
+        r = 1.0 + math.sqrt(_fused(4.0 * kappa, kappa, 1.0))
+        rho = (r - math.sqrt(2.0 * r)) / (2.0 * kappa)
+        s = _fused(rho, rho, 1.0) / (2.0 * rho)
+    else:
+        x = _fused(math.sqrt(1.0 / kappa), _std_normal(bg), mu)
+        if x < -math.pi:
+            x += 2.0 * math.pi
+        if x > math.pi:
+            x -= 2.0 * math.pi
+        return x
+    while True:
+        z = math.cos(math.pi * bg.next_double())
+        w = _fused(s, z, 1.0) / (s + z)
+        y = kappa * (s - w)
+        v = bg.next_double()
+        if _fused(y, 2.0 - y, -v) >= 0.0 or _log(_div(y, v)) + 1.0 - y >= 0.0:
+            break
+    x = math.acos(w)
+    if bg.next_double() < 0.5:
+        x = -x
+    x += mu
+    if not math.isfinite(x):
+        return math.nan
+    turned = math.fmod(abs(x) + math.pi, 2.0 * math.pi) - math.pi
+    return -turned if x < 0.0 else turned
+
+
+def _wald(bg, mean, scale):
+    y = _std_normal(bg)
+    y = mean * y * y
+    d = 1.0 + math.sqrt(1.0 + _div(4.0 * scale, y))
+    x = mean * (1.0 - _div(2.0, d))
+    return x if bg.next_double() <= _div(mean, mean + x) else _div(mean * mean, x)
 
 
 def _std_cauchy(bg):
@@ -1332,8 +1850,118 @@ def _geometric(bg, p):
             total += term
             count += 1
         return count
-    z = -_std_exponential(bg) / math.log1p(-p)
-    return 0x7FFFFFFFFFFFFFFF if z >= 9.223372036854776e18 else math.ceil(z)
+    return _ceiling(-_std_exponential(bg) / math.log1p(-p))
+
+
+def _ceiling(z):
+    """A float rounded up to a whole number, as C does it here: what is too large becomes the largest there is."""
+    if math.isnan(z):
+        return 0
+    if abs(z) >= 9.223372036854775808e18:
+        return 0x7FFFFFFFFFFFFFFF if z > 0.0 else -0x8000000000000000
+    return math.ceil(z)
+
+
+def _negative_binomial(bg, n, p):
+    """A poisson number of a gamma number."""
+    return _poisson(bg, _gamma(bg, n, (1.0 - p) / p))
+
+
+def _zipf(bg, a, even=None):
+    """Devroye's rejection. A uniform number is kept off those whose power would be too large for 64 bits."""
+    if a >= 1025.0:
+        return 1
+    top = 9223372036854775807.0
+    e = a - 1.0
+    b = _pow(2.0, e)
+    least = _pow(top, -e)
+    while True:
+        u = bg.next_double()
+        u = _fused(u, least, 1.0 - u) if even is None else even(u)
+        v = bg.next_double()
+        x = _pow(u, -1.0 / e)
+        x = math.floor(x) if math.isfinite(x) else x
+        if not 1.0 <= x <= top:
+            continue
+        t = _pow(1.0 + 1.0 / x, e)
+        if _div(v * x * (t - 1.0), b - 1.0) <= t / b:
+            return min(int(x), 0x7FFFFFFFFFFFFFFF)
+
+
+def _logseries(bg, p):
+    """Kemp's way, which most often is done after one uniform number."""
+    r = math.log1p(-p)
+    while True:
+        v = bg.next_double()
+        if v >= p:
+            return 1
+        q = -math.expm1(r * bg.next_double())
+        if v <= q * q:
+            if v == 0.0:
+                continue
+            x = math.floor(1.0 + math.log(v) / math.log(q))
+            if x >= 1:
+                return x
+        else:
+            return 1 if v >= q else 2
+
+
+def _log_factorial(k):
+    """log(k!), from 126 on by Stirling's formula. (Below, math.log of the factorial is the nearest float there is.)"""
+    if k < 126:
+        return math.log(math.factorial(k))
+    return _fused(k + 0.5, math.log(k), -k) + (0.9189385332046728 + (1.0 / k) * (1.0 / 12.0 - 1.0 / (360.0 * k * k)))
+
+
+def _hypergeometric(bg, good, bad, sample):
+    """How many good ones there are among `sample` balls out of an urn. Few are taken one by one (or those that stay are)."""
+    total = good + bad
+    if 10 <= sample <= total - 10:
+        return _hypergeometric_ratio(bg, good, bad, sample)
+    most = sample > total // 2
+    k = total - sample if most else sample
+    left, rest = total, good
+    while k > 0 and rest > 0 and left > rest:
+        left -= 1
+        if _interval(bg, left) < rest:
+            rest -= 1
+        k -= 1
+    if left == rest:
+        rest -= k
+    return rest if most else good - rest
+
+
+def _hypergeometric_ratio(bg, good, bad, sample, legacy=False):
+    """Stadlober's HRUA: the ratio of two uniform numbers, drawn again until it fits."""
+    few, many, total = min(good, bad), max(good, bad), good + bad
+    m = min(sample, total - sample)
+    p = few / total
+    if legacy:
+        log = lambda k: _loggam(float(k + 1))
+        a = _fused(float(m), p, 0.5)
+        c = math.sqrt(float(total - m) * sample * p * (1.0 - p) / (total - 1) + 0.5)
+    else:
+        log = _log_factorial
+        a = m * p + 0.5
+        c = math.sqrt(float(total - m) * m * p * (many / total) / (total - 1) + 0.5)
+    h = _fused(1.7155277699214135, c, 0.8989161620588988)
+    ways = lambda k: log(k) + log(few - k) + log(m - k) + log(many - m + k)
+    g = ways(math.floor(float(m + 1) * (few + 1) / (total + 2)))
+    b = min(float(min(m, few) + 1), math.floor(_fused(16.0, c, a)))
+    while True:
+        u = bg.next_double()
+        x = a + _div(h * (bg.next_double() - 0.5), u)
+        if not 0.0 <= x < b:
+            continue
+        k = math.floor(x)
+        t = g - ways(k)
+        if _fused(u, 4.0 - u, -3.0) <= t:
+            break
+        if u * (u - t) < 1.0 and 2.0 * _log(u) <= t:
+            break
+    if good > bad:
+        k = m - k
+    return good - k if m < sample else k
 
 
 _LOGGAM = (8.333333333333333e-02, -2.777777777777778e-03, 7.936507936507937e-04, -5.952380952380952e-04,
@@ -1358,11 +1986,16 @@ def _loggam(x):
     return gl
 
 
+def _down(x):
+    """A float rounded down to a whole number, as C does it here: what is too large becomes the largest there is."""
+    return -_ceiling(-x) if abs(x) < 9.223372036854775808e18 else _ceiling(x)
+
+
 def _poisson(bg, lam):
     """Multiplying uniforms below 10, Hormann's transformed rejection (PTRS) from 10 up."""
     if lam == 0.0:
         return 0
-    if lam < 10.0:
+    if not lam >= 10.0:
         floor = _exp(-lam)
         count, prod = 0, bg.next_double()
         while prod > floor:
@@ -1381,7 +2014,7 @@ def _poisson(bg, lam):
         us = 0.5 - abs(u)
         if us == 0.0:                   # NumPy divides by it, gets a k below zero and draws again
             continue
-        k = math.floor(_fused(2.0 * a / us + b, u, lam) + 0.43)
+        k = _down(_fused(2.0 * a / us + b, u, lam) + 0.43)
         if us >= 0.07 and v <= vr:
             return k
         if k < 0 or (us < 0.013 and v > us):
@@ -1532,6 +2165,10 @@ def _legacy_gauss(aug):
     return f * x2
 
 
+def _legacy_uniform(aug, low, high):
+    return _uniform(aug, low, high)
+
+
 def _legacy_std_exponential(aug):
     return -_log(1.0 - aug.next_double())
 
@@ -1573,6 +2210,107 @@ def _legacy_beta(aug, a, b):
             return _exp(log_x - _log(_exp(log_x) + _exp(log_y)))
 
 
+# What the legacy stream does in its own way, of the rest: mostly the same formula on the legacy normal, exponential and gamma
+# numbers, and expm1 and log1p written out.
+
+def _twin(draw):
+    """The same on the legacy stream, as a function of its own."""
+    return lambda aug, *parameters: draw(aug, *parameters)
+
+
+_legacy_laplace, _legacy_gumbel, _legacy_logistic, _legacy_triangular = map(_twin, (_laplace, _gumbel, _logistic, _triangular))
+_legacy_poisson, _legacy_logseries = map(_twin, (_poisson, _logseries))
+
+
+def _legacy_chisquare(aug, df):
+    return 2.0 * _legacy_std_gamma(aug, df / 2.0)
+
+
+def _legacy_f(aug, dfnum, dfden):
+    return _f(aug, dfnum, dfden, _legacy_chisquare)
+
+
+def _legacy_noncentral_chisquare(aug, df, nonc):
+    return _noncentral_chisquare(aug, df, nonc, _legacy_gauss, _legacy_chisquare)
+
+
+def _legacy_noncentral_f(aug, dfnum, dfden, nonc):
+    x = _legacy_noncentral_chisquare(aug, dfnum, nonc) * dfden
+    return _div(x, _legacy_chisquare(aug, dfden) * dfnum)
+
+
+def _legacy_std_cauchy(aug):
+    x = _legacy_gauss(aug)
+    return _div(x, _legacy_gauss(aug))
+
+
+def _legacy_std_t(aug, df):
+    x = _legacy_gauss(aug)
+    denom = _legacy_std_gamma(aug, df / 2.0)
+    return _div(math.sqrt(df / 2.0) * x, math.sqrt(denom))
+
+
+def _legacy_vonmises(aug, mu, kappa):
+    return _vonmises(aug, mu, kappa, math.inf)
+
+
+def _legacy_pareto(aug, a):
+    return _exp(_legacy_std_exponential(aug) / a) - 1.0
+
+
+def _legacy_weibull(aug, a):
+    return 0.0 if a == 0.0 else _pow(_legacy_std_exponential(aug), 1.0 / a)
+
+
+def _legacy_power(aug, a):
+    return _pow(1.0 - _exp(-_legacy_std_exponential(aug)), 1.0 / a)
+
+
+def _legacy_lognormal(aug, mean, sigma):
+    return _exp(_legacy_normal(aug, mean, sigma))
+
+
+def _legacy_rayleigh(aug, scale):
+    return scale * math.sqrt(-2.0 * math.log1p(-aug.next_double()))
+
+
+def _legacy_wald(aug, mean, scale):
+    y = _legacy_gauss(aug)
+    y = mean * y * y
+    root = _fused(4.0 * scale, y, y * y)
+    x = _fused(mean / (2.0 * scale), y - (math.sqrt(root) if root < _INF else root), mean)
+    return x if aug.next_double() <= _div(mean, mean + x) else _div(mean * mean, x)
+
+
+def _legacy_negative_binomial(aug, n, p):
+    return _poisson(aug, _legacy_gamma(aug, n, _div(1.0 - p, p)))
+
+
+def _legacy_zipf(aug, a):
+    return _zipf(aug, a, lambda u: 1.0 - u)
+
+
+def _legacy_geometric(aug, p):
+    if p >= 1.0 / 3.0:
+        return _geometric(aug, p)
+    return _ceiling(_div(math.log1p(-aug.next_double()), _log(1.0 - p)))
+
+
+def _legacy_hypergeometric(aug, good, bad, sample):
+    if sample > 10:
+        return _hypergeometric_ratio(aug, good, bad, sample, True)
+    if sample <= 0:
+        return 0
+    all_but, few = float(good + bad - sample), float(min(good, bad))
+    y = few
+    for k in range(sample if few > 0.0 else 0, 0, -1):
+        y -= math.floor(aug.next_double() + y / (all_but + k))
+        if y <= 0.0:
+            break
+    taken = int(few - y)
+    return sample - taken if good > bad else taken
+
+
 def _multinomial(bg, n, pvals, binomial=_binomial):
     """n trials dealt over the outcomes: one binomial after another on what is left."""
     counts = [0] * len(pvals)
@@ -1599,6 +2337,205 @@ def _kahan_sum(values):
     return total
 
 
+def _rows(shape, k):
+    return (() if shape is None else shape) + (k,)
+
+
+def _multinomials(bg, n, pvals, size, binomial):
+    legacy = binomial is _legacy_binomial
+    if legacy and (isinstance(n, (list, tuple)) or getattr(n, "shape", ()) != ()):
+        raise TypeError("an integer is required")
+    name = getattr(getattr(pvals, "dtype", None), "name", "")
+    if _np is None:
+        flat, shape = _flat(pvals)
+        flat = [float(v) for v in flat]
+    else:
+        pvals = _np.asarray(pvals, "float64")
+        shape = pvals.shape
+        flat = pvals.reshape(-1).tolist()
+    if legacy and len(shape) != 1:
+        raise (ValueError if shape else TypeError)("pvals must be a 1-d sequence")
+    if legacy and not flat:
+        return _out([], _rows(_shape(size), 0), "int64")
+    _need(shape and shape[-1] > 0, "pvals must have at least 1 dimension and the last dimension of pvals must be greater than 0.")
+    d = shape[-1]
+    _need(all(0.0 <= v <= 1.0 for v in flat), "pvals < 0, pvals > 1 or pvals contains NaNs")
+    for i in range(0, len(flat), d):
+        if _kahan_sum(flat[i:i + d - 1]) > 1.0 + 1e-12:
+            raise ValueError("sum(pvals[:-1].astype(np.float64)) > 1.0. The pvals array is cast to 64-bit floating point prior to "
+                             "checking the sum. Precision changes when casting may cause problems even if the sum of the original "
+                             "pvals is valid." if name in ("float16", "float32") and _kahan_sum(flat[i:i + d - 1]) < 1.0001 else "sum(pvals[:-1]) > 1.0")
+    n = _parameter(n, True)
+    many = not isinstance(n, int)
+    if many:
+        _check(n, "n", _NOT_BELOW_0, True)
+    else:
+        _need(n >= 0, "n < 0")
+    picked = _shape(size)
+    sizes = [n.shape if many else (), shape[:-1]]
+    full = _broadcast_shape(*sizes, *(() if picked is None else (picked,)))
+    if picked is not None and full != picked:
+        raise ValueError(f"Output size {picked} is not compatible with broadcast dimensions of inputs {full}.")
+    count = _count(full)
+    mem = _state(bg)
+    if mem is not None:
+        out = _np.empty(full + (d,), "int64")
+        if out.size:
+            places = [_np.ascontiguousarray(_np.broadcast_to(n, full)) if many else _np.array([n]),
+                      _np.ascontiguousarray(_np.broadcast_to(pvals, full + (d,)) if len(shape) > 1 else pvals)]
+            _native.deal(mem, getattr(bg, "_mem", mem), legacy, out, count, places[0], 8 if many else 0, places[1], 8 * d if len(shape) > 1 else 0, d)
+        return out
+    ns = _spread(n.tolist() if _np is None else n.reshape(-1).tolist(), n.shape, full) if many else [n] * count
+    if len(shape) == 1:
+        chances = [flat] * count
+    else:
+        wide = _spread(flat, shape, full + (d,))
+        chances = [wide[i:i + d] for i in range(0, len(wide), d)]
+    return _out([c for m, p in zip(ns, chances) for c in _multinomial(bg, m, p, binomial)], full + (d,), "int64")
+
+
+def _dirichlets(bg, alpha, size, gamma):
+    """Rows of shares that sum to 1: gamma numbers scaled by their sum, or, when every alpha is small, a stick broken by betas."""
+    legacy = gamma is _legacy_std_gamma
+    k = len(alpha)
+    if hasattr(alpha, "tolist"):
+        alpha = alpha.tolist()
+    alpha = [v if isinstance(v, (list, tuple)) else float(v) for v in alpha]
+    _need(not any(isinstance(v, list) or isinstance(v, tuple) for v in alpha),
+          "setting an array element with a sequence. The requested array would exceed the maximum number of dimension of 1.")
+    _need(not any(v <= 0.0 if legacy else v < 0.0 for v in alpha), "alpha <= 0" if legacy else "alpha < 0")
+    shape = _shape(size)
+    count = _count(shape)
+    mem = _state(bg)
+    if mem is not None:
+        out = _np.empty(_rows(shape, k), "float64")
+        if out.size:
+            _native.share(mem, getattr(bg, "_mem", mem), legacy, out, count, _np.array(alpha), k)
+        return out
+    flat = []
+    if alpha and max(alpha) < 0.1 and not legacy:
+        rest = [0.0] * (k + 1)                  # rest[j] = alpha[j] + ... + alpha[k - 1]
+        for j in range(k - 1, -1, -1):
+            rest[j] = rest[j + 1] + alpha[j]
+        for _ in range(count if rest[0] else 0):
+            row, left = [0.0] * k, 1.0
+            for j in range(k - 1):
+                v = _beta(bg, alpha[j], rest[j + 1])
+                row[j] = left * v
+                left *= 1.0 - v
+                if rest[j + 1] == 0.0:
+                    break
+            row[k - 1] = left
+            flat += row
+        flat = flat or [0.0] * k * count
+    else:
+        for _ in range(count):
+            row = [gamma(bg, a) for a in alpha]
+            total = 0.0
+            for v in row:
+                total += v
+            scale = _div(1.0, total)
+            flat += [v * scale for v in row]
+    return _out(flat, _rows(shape, k), "float64")
+
+
+def _multivariate_normals(g, mean, cov, size, check_valid, tol, method):
+    """Normal numbers times a square root of the matrix. method: Generator's, or None for RandomState."""
+    if _np is None:
+        raise NotImplementedError("the linear algebra for this is in party.numpy")
+    if method is not None and method not in ("eigh", "svd", "cholesky"):
+        raise ValueError("method must be one of {'eigh', 'svd', 'cholesky'}")
+    mean, cov = _np.array(mean), _np.array(cov)
+    if method is not None and (mean.dtype.kind == "c" or cov.dtype.kind == "c"):
+        raise TypeError("mean and cov must not be complex")
+    shape = [] if size is None else [size] if isinstance(size, int) or hasattr(size, "__index__") and not hasattr(size, "__len__") else size
+    _need(mean.ndim == 1, "mean must be 1 dimensional")
+    _need(cov.ndim == 2 and cov.shape[0] == cov.shape[1], "cov must be 2 dimensional and square")
+    _need(mean.shape[0] == cov.shape[0], "mean and cov must have same length")
+    if not hasattr(shape, "__len__"):
+        raise TypeError(f"'{type(shape).__name__}' object is unsliceable")
+    full = [int(n) for n in shape] + [mean.shape[0]]
+    x = g.standard_normal(full).reshape(-1, mean.shape[0])
+    cov = cov.astype("float64")
+    linalg = _np.linalg
+    if method == "eigh":
+        widths, turned = linalg.eigh(cov)
+    elif method == "cholesky":
+        root = linalg.cholesky(cov)
+    else:
+        turned, widths, back = linalg.svd(cov)
+    if check_valid != "ignore" and method != "cholesky":
+        _need(check_valid in ("warn", "raise"), "check_valid must equal 'warn', 'raise', or 'ignore'")
+        fits = not bool((widths < -tol).any()) if method == "eigh" else bool(_np.allclose(_np.dot(back.T * widths, back), cov, rtol=tol, atol=tol))
+        if not fits:
+            _need(check_valid == "warn", "covariance is not symmetric positive-semidefinite.")
+            warnings.warn("covariance is not symmetric positive-semidefinite.", RuntimeWarning, stacklevel=3)
+    if method is None:
+        x = _np.dot(x, _np.sqrt(widths)[:, None] * back)
+        x += mean
+    else:
+        if method == "eigh":
+            root = turned * _np.sqrt(abs(widths))
+        elif method == "svd":
+            root = turned * _np.sqrt(widths)
+        x = mean + x @ root.T
+    return x.reshape(tuple(full))
+
+
+def _urns(bg, colors, sample, size, method):
+    """The multivariate hypergeometric: how many balls there are of each color among some taken out of an urn."""
+    _need(method in ("count", "marginals"), 'method must be "count" or "marginals".')
+    wrong = "colors must be a one-dimensional sequence of nonnegative integers not exceeding 9223372036854775807."
+    flat, shape = _flat(colors)
+    _need(len(shape) == 1 and all(not isinstance(_whole(v), float) and 0 <= _whole(v) <= 0x7FFFFFFFFFFFFFFF for v in flat), wrong)
+    flat = [int(v) for v in flat]
+    total, k = sum(flat), len(flat)
+    sample = int(_whole(sample))
+    _need(sample >= 0, "nsample must be nonnegative.")
+    _need(total <= 0x7FFFFFFFFFFFFFFF, "sum(colors) must not exceed the maximum value of a 64 bit signed integer (9223372036854775807)")
+    _need(method == "count" or total < 1000000000, 'When method is "marginals", sum(colors) must be less than 1000000000.')
+    _need(sample <= total, "nsample > sum(colors)")
+    _need(method != "count" or total <= 0x0FFFFFFFFFFFFFFF, "sum(colors) is too large for the method \"count\"")
+    shape = _shape(size)
+    count = _count(shape)
+    most = sample > total // 2                  # then those that stay are drawn
+    wanted = total - sample if most else sample
+    if k == 0 or count == 0 or wanted == 0:
+        return _out(([c if most else 0 for c in flat]) * count, _rows(shape, k), "int64")
+    if method == "marginals" and _state(bg) is not None:
+        out = _np.empty(_rows(shape, k), "int64")
+        _native.urns(_state(bg), out, count, _np.array(flat), k, sample, total)
+        return out
+    if method == "count" and _state(bg) is not None:
+        out = _np.empty(_rows(shape, k), "int64")
+        colors = _np.array(flat)
+        _native.count(_state(bg), out, count, colors, k, sample, total, _np.repeat(_np.arange(k), colors))
+        return out
+    out = []
+    if method == "count":                       # every ball is there, and a few of them are shuffled to the front
+        balls = [j for j, c in enumerate(flat) for _ in range(c)]
+        for _ in range(count):
+            row = [0] * k
+            for i in range(wanted):
+                j = i + _interval(bg, total - i - 1)
+                balls[i], balls[j] = balls[j], balls[i]
+                row[balls[i]] += 1
+            out += [c - v for c, v in zip(flat, row)] if most else row
+    else:
+        for _ in range(count):
+            row, left, rest = [0] * k, wanted, total
+            for j in range(k - 1):
+                if left <= 0:
+                    break
+                rest -= flat[j]
+                row[j] = _hypergeometric(bg, flat[j], rest, left)
+                left -= row[j]
+            if left > 0:
+                row[k - 1] = left
+            out += [c - v for c, v in zip(flat, row)] if most else row
+    return _out(out, _rows(shape, k), "int64")
+
+
 def _cdf(p):
     """Running sums of p, scaled to end at 1."""
     total, sums = 0.0, []
@@ -1608,16 +2545,20 @@ def _cdf(p):
     return [s / total for s in sums]
 
 
-def _weights(p, n):
+def _weights(p, n, legacy=False):
     """The p of a choice among n, checked the way NumPy checks it."""
+    near = {"float16": 2.0 ** -5, "float32": 2.0 ** -11.5}.get(getattr(getattr(p, "dtype", None), "name", None), 1.4901161193847656e-08)
     p, shape = _flat(p)
-    p = [float(x) for x in p]
-    _need(len(shape) == 1, "'p' must be 1-dimensional")
-    _need(len(p) == n, "'a' and 'p' must have same size")
+    p = [math.nan if x is None else float(x) for x in p]
+    quote = "'" if legacy else ""
+    _need(len(shape) == 1, f"{quote}p{quote} must be 1-dimensional")
+    _need(len(p) == n, f"{quote}a{quote} and {quote}p{quote} must have same size")
     total = _kahan_sum(p)
-    _need(not math.isnan(total), "Probabilities contain NaN")
-    _need(all(x >= 0 for x in p), "Probabilities are not non-negative")
-    _need(abs(total - 1.0) <= 1.4901161193847656e-08, "Probabilities do not sum to 1.")
+    word = "probabilities" if legacy else "Probabilities"
+    _need(not math.isnan(total), f"{word} contain NaN")
+    _need(all(x >= 0 for x in p), f"{word} are not non-negative")
+    _need(abs(total - 1.0) <= near, "probabilities do not sum to 1" if legacy else
+          "Probabilities do not sum to 1. See Notes section of docstring for more information.")
     return p
 
 
@@ -1625,6 +2566,17 @@ def _weighted_unique(uniforms, p, count):
     """`count` different indices drawn by weight: draw for all that are missing, keep the
     new ones in the order they came, zero their weights, and go again."""
     found = []
+    if _np is not None and count:
+        p, found = _np.array(p), _np.empty((0,), "int64")
+        while found.size < count:
+            x = uniforms(count - found.size)
+            p[found] = 0.0
+            cdf = _np.cumsum(p)
+            cdf /= cdf[-1]
+            new = _np.searchsorted(cdf, x, side="right")
+            _, first = _np.unique(new, return_index=True)
+            found = _np.concatenate([found, new[_np.sort(first)]])
+        return found
     p = list(p)
     while len(found) < count:
         x = uniforms(count - len(found))
@@ -1638,20 +2590,146 @@ def _weighted_unique(uniforms, p, count):
 # ---------------------------------------------------------------------------
 # drawing many
 
-def _draws(bg, draw, size, params, dtype="float64", kinds=None, check=None):
-    """`draw(bg, *params)` for every number of the result. Parameters may be numbers or
-    arrays that broadcast; `check` sees each set of parameters before anything is drawn."""
-    kinds = kinds or (float,) * len(params)
-    shape, rows = _args(size, *params)
-    if rows is None:
-        rows = [params]
-    rows = [tuple(kind(v) for kind, v in zip(kinds, row)) for row in rows]
-    if check:
+# What a parameter has to be. Each: what NumPy asks of a number, and of every number of an array, with what it says then; and
+# two bounds that make the rest needless when all numbers lie between them.
+_ANY, _NOT_BELOW_0, _ABOVE_0, _UP_TO_1, _SOME_UP_TO_1, _BELOW_1, _ABOVE_1, _LAM, _AT_LEAST_1, _ABOVE_0_NUMBER = range(10)
+_LARGEST_LAM = 9.223372006484771e18
+_SMALLEST = 5e-324
+
+
+def _rule(test, one, many=None):
+    return [(test, one)], [(test, many or one)]
+
+
+_WHAT = {
+    _NOT_BELOW_0: (*_rule(lambda v: v != v or math.copysign(1.0, v) > 0.0, "{0} < 0"), _SMALLEST, _INF),
+    _ABOVE_0: (*_rule(lambda v: not v <= 0.0, "{0} <= 0"), _SMALLEST, _INF),
+    _UP_TO_1: (*_rule(lambda v: 0.0 <= v <= 1.0, "{0} < 0, {0} > 1 or {0} is NaN", "{0} < 0, {0} > 1 or {0} contains NaNs"), 0.0, 1.0),
+    _SOME_UP_TO_1: (*_rule(lambda v: 0.0 < v <= 1.0, "{0} <= 0, {0} > 1 or {0} contains NaNs"), _SMALLEST, 1.0),
+    _BELOW_1: (*_rule(lambda v: 0.0 <= v < 1.0, "{0} < 0, {0} >= 1 or {0} is NaN", "{0} < 0, {0} >= 1 or {0} contains NaNs"), 0.0, 1.0 - 2.0 ** -53),
+    _ABOVE_1: (*_rule(lambda v: v > 1.0, "{0} <= 1 or {0} is NaN", "{0} <= 1 or {0} contains NaNs"), 1.0 + 2.0 ** -52, _INF),
+    _AT_LEAST_1: (*_rule(lambda v: v >= 1.0, "{0} < 1 or {0} is NaN", "{0} < 1 or {0} contains NaNs"), 1.0, _INF),
+    _ABOVE_0_NUMBER: ([(lambda v: v == v, "{0} must not be NaN"), (lambda v: v > 0.0, "{0} <= 0")],) * 2 + (_SMALLEST, _INF),
+    _LAM: ([(lambda v: v >= 0.0, "{0} < 0 or {0} is NaN"), (lambda v: v <= _LARGEST_LAM, "{0} value too large")],
+           [(lambda v: v <= _LARGEST_LAM, "{0} value too large"), (lambda v: v >= 0.0, "{0} < 0 or {0} contains NaNs")], 0.0, _LARGEST_LAM),
+}
+
+
+class _Many:
+    """An array of parameters where there is no party.numpy: its numbers in row order, and its shape."""
+
+    def __init__(self, flat, shape):
+        self.flat, self.shape = flat, shape
+
+    def tolist(self):
+        return self.flat
+
+
+def _parameter(x, whole):
+    """A parameter as the float (or whole number) it is, or as an array of those."""
+    if isinstance(x, (list, tuple)) or getattr(x, "shape", ()) != () or hasattr(x, "mask"):
+        if _np is None:
+            flat, shape = _flat(x)
+            return _Many([(int if whole else float)(v) for v in flat], shape)
+        if not whole:
+            return _np.asarray(x, "float64")
+        if not hasattr(x, "dtype"):
+            flat, shape = _flat(x)
+            return _np.array([_parameter(v, True) for v in flat], "int64").reshape(shape)
+        if not _np.can_cast(x.dtype, "int64"):
+            raise TypeError(f"Cannot cast array data from {x.dtype!r} to dtype('int64') according to the rule 'safe'")
+        return _np.asarray(x, "int64")
+    if whole:
+        x = int(x)
+        if not -0x8000000000000000 <= x <= 0x7FFFFFFFFFFFFFFF:
+            raise OverflowError("Python int too large to convert to C long")
+        return x
+    value = x if x is None else float(x)
+    if x is None or isinstance(x, str):
+        raise TypeError(f"must be real number, not {type(x).__name__}")
+    return value
+
+
+def _check(v, name, what, several):
+    """Raises NumPy's error when the parameter `name` is not what it has to be."""
+    if what == _ANY:
+        return
+    one, many, low, high = _WHAT[what]
+    if isinstance(v, (int, float)):
+        if not low <= v <= high:
+            for test, text in many if several else one:
+                _need(test(v), text.format(name))
+        return
+    if _np is not None and (v.size == 0 or bool(((v >= low) & (v <= high)).all())):
+        return
+    flat = v.tolist() if _np is None else v.reshape(-1).tolist()
+    for test, text in many:
+        _need(all(map(test, flat)), text.format(name))
+
+
+def _draws(bg, draw, size, *parameters, dtype="float64", beside=None, out=None):
+    """`draw(bg, ...)` for every number of the result. Each of the parameters is (what was given, its name, what it has to
+    be) and one more when it is a whole number: a number, or an array; arrays are broadcast. beside(several, ...) sees the
+    parameters together. out: an array of the shape `size` that the numbers go to."""
+    values = [_parameter(p[0], len(p) > 3) for p in parameters]
+    several = any(not isinstance(v, (int, float)) for v in values)
+    for v, p in zip(values, parameters):
+        _check(v, p[1], p[2], several)
+    shape = _shape(size)
+    if several:
+        if _np is not None and beside:
+            beside(True, *values)
+        sizes = [getattr(v, "shape", ()) for v in values]
+        full = _broadcast_shape(*sizes) if shape is None else _broadcast_shape(shape, *sizes)
+        if shape is not None and full != shape:
+            raise ValueError(f"Output size {shape} is not compatible with broadcast dimensions of inputs {full}.")
+        shape = full
+    elif beside:
+        beside(False, *values)
+    if draw in _NUMBERS:
+        mem = _state(bg)
+        if mem is not None:
+            return _drawn(mem, getattr(bg, "_mem", mem), draw, shape, dtype, values, out)
+    if out is not None:
+        made = _draws(bg, draw, size, *parameters, dtype=dtype)
+        if out.flags.c_contiguous:
+            out[...] = made
+        else:
+            out.T[...] = made.reshape(out.shape[::-1])      # it is filled in the order it lies in
+        return out
+    if not several:
+        return _out([draw(bg, *values) for _ in range(_count(shape))], shape, dtype)
+    columns = [[v] * _count(shape) if isinstance(v, (int, float)) else _spread(v.tolist() if _np is None else v.reshape(-1).tolist(), v.shape, shape)
+               for v in values]
+    rows = list(zip(*columns))
+    if _np is None and beside:
         for row in rows:
-            check(*row)
-    if len(rows) == 1 and _count(shape) != 1:
-        rows = rows * _count(shape)
+            beside(True, *row)
     return _out([draw(bg, *row) for row in rows], shape, dtype)
+
+
+_native = None          # set by party.numpy: the functions of _draws.py
+_NUMBERS = {}           # a distribution's function here: its number there, and whether it is a legacy one
+
+
+def _drawn(mem, spare, draw, shape, dtype, values, out):
+    """What _draws does, done by _draws.py."""
+    code, old = _NUMBERS[draw]
+    if out is None:
+        out = _np.empty((1,) if shape is None else shape, dtype)
+    places, steps = [], []
+    for v in values:
+        many = not isinstance(v, (int, float))
+        steps.append(8 if many else 0)
+        places.append(_np.ascontiguousarray(_np.broadcast_to(v, shape)) if many else _np.array([v]))
+    while len(places) < 3:
+        steps.append(0)
+        places.append(out)
+    if out.size and old == 2:                   # in 32 bits
+        _native.fill32(mem, out, code, out.size, places[0], steps[0])
+    elif out.size:
+        _native.fill(mem, spare, old, code, out, out.size, *places, *steps)
+    return out.tolist()[0] if shape is None else out
 
 
 def _values(x):
@@ -1681,6 +2759,8 @@ def _lanes(shape, axis):
 
 def _axis(axis, ndim):
     if not -ndim <= axis < ndim:
+        if _np is not None:
+            raise _np.exceptions.AxisError(axis, ndim)
         raise IndexError(f"axis {axis} is out of bounds for array of dimension {ndim}")
     return axis % ndim
 
@@ -1695,77 +2775,117 @@ def _take(flat, shape, axis, order):
     return out, new_shape
 
 
-def _check_scale(*names):
-    """A check that the named parameters (by position) are not negative."""
-    def check(*row):
-        for name, v in zip(names, row):
-            _need(name is None or v >= 0.0, f"{name} < 0")
-    return check
+def _picked(flat, shape, name, axis, idx, picked):
+    """The answer of a choice: the places themselves, or what is there."""
+    if flat is None:
+        if _np is None or not isinstance(idx, _np.ndarray):
+            return _out(idx, picked, name)
+        return int(idx[0]) if picked is None else idx.reshape(picked)
+    if _np is None:
+        flat, _ = _take(flat, shape, axis, idx)
+        return _out(flat, shape[:axis] + (picked or ()) + shape[axis + 1:] or None, name)
+    if picked is None:
+        return flat[(slice(None),) * axis + (int(idx[0]),)]
+    if picked == () and flat.ndim == 1:
+        return flat[int(idx[0]):][:1].reshape(()).copy()
+    return flat.take(_np.asarray(idx, "int64").reshape(picked), axis) if flat.dtype.names is None and flat.dtype.kind != "O" \
+        else flat[(slice(None),) * axis + (_np.asarray(idx, "int64").reshape(picked),)]
 
 
-def _check_positive(*names):
-    def check(*row):
-        for name, v in zip(names, row):
-            _need(name is None or v > 0.0, f"{name} <= 0")
-    return check
+def _some(x):
+    return bool(x.any()) if hasattr(x, "any") else bool(x)
 
 
-def _check_p(n, p):
-    _need(0.0 <= p <= 1.0, "p < 0, p > 1 or p is NaN")
-    _need(n >= 0, "n < 0")
+def _in_order(several, left, mode, right):
+    _need(not _some(left > mode), "left > mode")
+    _need(not _some(mode > right), "mode > right")
+    _need(not _some(left == right), "left == right")
 
 
-def _check_triangular(left, mode, right):
-    _need(left <= mode, "left > mode")
-    _need(mode <= right, "mode > right")
-    _need(left != right, "left == right")
+def _enough_balls(several, good, bad, sample):
+    _need(not _some(good + bad < sample), "ngood + nbad < nsample")
 
 
-def _check_lam(lam):
-    _need(lam >= 0.0, "lam < 0 or lam is NaN")
-    _need(lam <= 9.223372006484771e18, "lam value too large")
+def _balls(several, good, bad, sample):
+    _need(not _some(good >= 1000000000) and not _some(bad >= 1000000000), "both ngood and nbad must be less than 1000000000")
+    _enough_balls(several, good, bad, sample)
 
 
-def _check_geometric(p):
-    _need(0.0 < p <= 1.0, "p must be in the interval (0, 1]")
+def _not_too_many(several, n, p):
+    """For the negative binomial: no poisson number larger than there can be."""
+    root = math.sqrt(n) if isinstance(n, (int, float)) else _np.sqrt(n)
+    _need(not _some((1.0 - p) / p * (n + 10.0 * root) > _LARGEST_LAM), "n too large or p too small, see Generator.negative_binomial Notes")
 
 
-class Generator:
+def _whole_range(several, low, high):
+    """For RandomState.uniform."""
+    span = high - low
+    if _some(span != span) or _some(abs(span) == _INF):
+        raise OverflowError("Range exceeds valid bounds")
+
+
+def _range(several, low, high):
+    span = high - low
+    if _some(span != span) or _some(abs(span) == _INF):
+        raise OverflowError("Range exceeds valid bounds" if several else "high - low range exceeds valid bounds")
+    _need(not _some(span < 0.0 if _np is None and several else _np.signbit(span) if several else math.copysign(1.0, span) < 0.0), "high - low < 0")
+
+
+class _Named:
+    """What Generator and RandomState are printed as."""
+
+    def __str__(self):
+        return f"{type(self).__name__}({type(self._bit_generator).__name__})"
+
+    def __repr__(self):
+        return f"{self} at 0x{id(self):X}"
+
+
+class Generator(_Named):
     """NumPy's Generator: what default_rng() returns."""
 
+    _poisson_lam_max = _LARGEST_LAM
+
     def __init__(self, bit_generator):
-        self.bit_generator = bit_generator
+        if isinstance(bit_generator, type):
+            raise ValueError("Invalid bit generator. The bit generator must be instantiated.")
+        if not hasattr(bit_generator, "next_uint64"):
+            raise AttributeError(f"'{type(bit_generator).__name__}' object is not a bit generator")
+        self.bit_generator = self._bit_generator = bit_generator
+        _ready()
+
+    def __reduce__(self):
+        return _unpickled_generator, (self.bit_generator,), None
+
+    def __getstate__(self):
+        return None
+
+    def __setstate__(self, state):
+        if isinstance(state, dict):             # out of a pickle of an older NumPy
+            self.bit_generator.state = state
 
     def spawn(self, n_children):
+        """n_children new generators, independent of this one and of each other."""
         return [type(self)(bg) for bg in self.bit_generator.spawn(n_children)]
 
     # -- uniform floats, whole numbers, bytes
 
-    def random(self, size=None, dtype="float64"):
+    def random(self, size=None, dtype="float64", out=None):
         """Floats in [0, 1)."""
-        name = _dtype_name(dtype)
-        if name not in ("float64", "float32"):
-            raise TypeError(f"Unsupported dtype {name} for random")
-        shape = _shape(size)
-        draw = self.bit_generator.next_double if name == "float64" else lambda: _float32(self.bit_generator)
-        return _out([draw() for _ in range(_count(shape))], shape, name)
+        return self._standard(size, dtype, out, _even, _float32, "random")
 
     def uniform(self, low=0.0, high=1.0, size=None):
-        def check(low, high):
-            if not math.isfinite(high - low):
-                raise OverflowError("high - low range exceeds valid bounds")
-            _need(high >= low, "high < low")
-
-        return _draws(self.bit_generator, lambda bg, low, high: _uniform(bg, low, high - low), size,
-                      (low, high), check=check)
+        """Floats from low up to high."""
+        return _draws(self.bit_generator, _uniform, size, (low, "low", _ANY), (high, "high", _ANY), beside=_range)
 
     def integers(self, low, high=None, size=None, dtype="int64", endpoint=False):
         """Whole numbers from low up to high, high itself only with endpoint=True."""
         if high is None:
-            low, high = 0, low
+            return _integers(self.bit_generator, 0, low, size, dtype, endpoint, masked=False, alone=True)
         return _integers(self.bit_generator, low, high, size, dtype, endpoint, masked=False)
 
     def bytes(self, length):
+        """So many random bytes."""
         return _random_bytes(self.bit_generator.next_uint32, length)
 
     # -- picking and reordering
@@ -1774,41 +2894,48 @@ class Generator:
         """Items of `a` (or of range(a)) picked at random, by the weights p when given."""
         bg = self.bit_generator
         a = _whole(a)
-        if isinstance(a, int):
-            flat, shape, name, pop = None, (), "int64", a
-            _need(pop > 0 or size is not None and _count(_shape(size)) == 0,
-                  "a must be a positive integer unless no samples are taken")
-        else:
-            flat, shape, name = _values(a)
-            axis = _axis(axis, len(shape))
-            pop = shape[axis]
-            _need(pop > 0 or size is not None and _count(_shape(size)) == 0,
-                  "a cannot be empty unless no samples are taken")
-        if p is not None:
-            p = _weights(p, pop)
         picked = _shape(size)
         count = _count(picked)
+        if isinstance(a, int):
+            flat, shape, name, pop = None, (), "int64", a
+            _need(pop > 0 or count == 0, "a must be a positive integer unless no samples are taken")
+        elif _np is not None:
+            flat = _np.asarray(a)
+            shape, name = flat.shape, None
+            _need(shape, f"a must be a sequence or an integer, not {type(a)}")
+            axis = _axis(axis, len(shape))
+            pop = shape[axis]
+            _need(pop > 0 or count == 0, "a cannot be empty unless no samples are taken")
+        else:
+            flat, shape, name = _values(a)
+            _need(shape, f"a must be a sequence or an integer, not {type(a)}")
+            axis = _axis(axis, len(shape))
+            pop = shape[axis]
+            _need(pop > 0 or count == 0, "a cannot be empty unless no samples are taken")
+        if p is not None:
+            p = _weights(p, pop)
         if replace:
             if p is not None:
-                if _np is not None and count > 1 and not shape[1:]:
-                    places = _np.searchsorted(_np.array(_cdf(p)), self.random(picked), side="right")
-                    return places if flat is None else _np.asarray(flat, name)[places]
-                cdf = _cdf(p)
-                idx = [bisect_right(cdf, bg.next_double()) for _ in range(count)]
-            elif _np is not None and count > 1 and not shape[1:]:
-                places = self.integers(0, pop, picked)
-                return places if flat is None else _np.asarray(flat, name)[places]
+                if _np is not None and count > 1:
+                    idx = _np.searchsorted(_np.array(_cdf(p)), self.random(count), side="right")
+                else:
+                    cdf = _cdf(p)
+                    idx = [bisect_right(cdf, bg.next_double()) for _ in range(count)]
+            elif _np is not None and count > 1:
+                idx = self.integers(0, pop, count)
             else:
                 idx = [_bounded64(bg, pop - 1) for _ in range(count)]
         else:
             _need(count <= pop, "Cannot take a larger sample than population when replace is False")
+            mem = _state(bg)
             if p is not None:
                 _need(sum(x > 0 for x in p) >= count, "Fewer non-zero entries in p than size")
-                idx = _weighted_unique(lambda n: [bg.next_double() for _ in range(n)], p, count)
+                idx = _weighted_unique(lambda n: [bg.next_double() for _ in range(n)] if _np is None else self.random(n), p, count)
             elif pop > 10000 and count > pop // (50 if shuffle else 20):
-                idx = list(range(pop))          # shuffle only the tail that is taken
-                _shuffle(bg, idx, _bounded64, max(pop - count, 1))
-                idx = idx[pop - count:]
+                idx = _order(bg, pop, _bounded64, max(pop - count, 1))[pop - count:]      # only the tail that is taken is shuffled
+            elif mem is not None and count and pop <= _M32:
+                idx = _np.empty((count,), "int64")
+                _native.pick(mem, idx, count, pop, bool(shuffle))
             else:
                 idx, seen = [], set()           # Floyd's algorithm
                 for j in range(pop - count, pop):
@@ -1818,170 +2945,228 @@ class Generator:
                     seen.add(value)
                     idx.append(value)
                 if shuffle:
-                    _shuffle(bg, idx, _bounded64)
-        if flat is None:
-            return _out(idx, picked, name)
-        flat, _ = _take(flat, shape, axis, idx)
-        return _out(flat, shape[:axis] + (picked or ()) + shape[axis + 1:] or None, name)
+                    for i in range(count - 1, 0, -1):
+                        j = _bounded64(bg, i)
+                        idx[i], idx[j] = idx[j], idx[i]
+        return _picked(flat, shape, name, axis, idx, picked)
 
     def shuffle(self, x, axis=0):
-        """Reorder a list in place (its rows, when it is a list of lists)."""
-        if axis != 0:
-            raise NotImplementedError("Axis argument is only supported on ndarray objects")
-        _shuffle(self.bit_generator, x)
+        """Reorder an array along `axis`, or a list, in place."""
+        _shuffle(self.bit_generator, x, axis)
 
     def permutation(self, x, axis=0):
         """A shuffled copy of x along `axis`, or the numbers below x shuffled."""
-        x = _whole(x)
-        if isinstance(x, int):
-            order = list(range(x))
-            _shuffle(self.bit_generator, order)
-            return _out(order, (x,), "int64")
-        flat, shape, name = _values(x)
-        axis = _axis(axis, len(shape))
-        order = list(range(shape[axis]))
-        _shuffle(self.bit_generator, order)
-        return _out(_take(flat, shape, axis, order)[0], shape, name)
+        return _permutation(self.bit_generator, x, axis, None)
 
-    def permuted(self, x, axis=None):
+    def permuted(self, x, *, axis=None, out=None):
         """A copy of x with every line along `axis` shuffled on its own (all of x when axis is None)."""
-        flat, shape, name = _values(x)
-        flat = list(flat)
-        lanes = [range(len(flat))] if axis is None else _lanes(shape, _axis(axis, len(shape)))
-        for lane in lanes:
-            line = [flat[i] for i in lane]
-            _shuffle(self.bit_generator, line)
-            for i, v in zip(lane, line):
-                flat[i] = v
-        return _out(flat, shape, name)
+        bg = self.bit_generator
+        if _np is None:
+            flat, shape, name = _values(x)
+            flat = list(flat)
+            for lane in [range(len(flat))] if axis is None else _lanes(shape, _axis(axis, len(shape))):
+                line = [flat[i] for i in lane]
+                _shuffle(bg, line)
+                for i, v in zip(lane, line):
+                    flat[i] = v
+            return _out(flat, shape, name)
+        x = _np.asarray(x)
+        if out is not None:
+            if not isinstance(out, _np.ndarray):
+                raise TypeError("out must be a numpy array")
+            _need(out.shape == x.shape, "out must have the same shape as x")
+            if not _np.can_cast(x.dtype, out.dtype):
+                raise TypeError(f"Cannot cast array data from {x.dtype!r} to {out.dtype!r} according to the rule 'safe'")
+            _need(out.flags.writeable, "array is read-only")
+        if x.ndim == 0:
+            raise TypeError("len() of unsized object")
+        lanes = x.reshape(-1) if axis is None else _np.moveaxis(x, _axis(axis, x.ndim), -1)
+        n = lanes.shape[-1]
+        count = lanes.size // n if n else 0
+        mem = _state(bg)
+        if count and n > 1:
+            if mem is None:
+                order = _np.stack([_order(bg, n) for _ in range(count)]).reshape(lanes.shape)
+            else:
+                order = _np.empty(lanes.shape, "int64")
+                _native.mix(mem, order, count, n, 1, 0, 1)
+            lanes = _np.take_along_axis(lanes, order, -1)
+        done = lanes.reshape(x.shape) if axis is None else _np.moveaxis(lanes, -1, axis)
+        if out is None:
+            return _np.array(done)
+        out[...] = done
+        return out
 
     # -- the distributions
 
-    def standard_normal(self, size=None, dtype="float64"):
-        return self._standard(size, dtype, _std_normal, _std_normal_f, "standard_normal")
+    def standard_normal(self, size=None, dtype="float64", out=None):
+        """Normal numbers around 0, of width 1."""
+        return self._standard(size, dtype, out, _std_normal, _std_normal_f, "standard_normal")
 
-    def standard_exponential(self, size=None, dtype="float64", method="zig"):
+    def standard_exponential(self, size=None, dtype="float64", method="zig", out=None):
+        """Exponential numbers of scale 1, by the ziggurat or (method="inv") by the logarithm."""
         if method == "zig":
-            return self._standard(size, dtype, _std_exponential, _std_exponential_f, "standard_exponential")
-        return self._standard(size, dtype, _std_exponential_inv, _std_exponential_inv_f, "standard_exponential")
+            return self._standard(size, dtype, out, _std_exponential, _std_exponential_f, "standard_exponential")
+        return self._standard(size, dtype, out, _std_exponential_inv, _std_exponential_inv_f, "standard_exponential")
 
-    def _standard(self, size, dtype, draw64, draw32, what):
+    def _standard(self, size, dtype, out, draw64, draw32, what, *parameters):
+        """The distributions that also come as 32-bit floats and into an array that is there."""
         name = _dtype_name(dtype)
-        if name not in ("float64", "float32"):
-            raise TypeError(f"Unsupported dtype {name} for {what}")
-        return _draws(self.bit_generator, draw64 if name == "float64" else draw32, size, (), name)
+        if name not in ("float64", "float32") or not getattr(dtype, "isnative", True) or isinstance(dtype, str) and dtype[:1] == ">":
+            raise TypeError(f"Unsupported dtype {dtype!r} for {what}" if _np is None else f"Unsupported dtype {_np.dtype(dtype)!r} for {what}")
+        if out is None:
+            return _draws(self.bit_generator, draw64 if name == "float64" else draw32, size, *parameters, dtype=name)
+        if not isinstance(out, _np.ndarray) or not (out.flags.c_contiguous or out.flags.f_contiguous and not parameters) or not out.flags.writeable or not out.dtype.isnative:
+            raise ValueError(f"Supplied output array must be {'C-' if parameters else ''}contiguous, writable, aligned, and in machine byte-order.")
+        if out.dtype.name != name:
+            raise TypeError(f"Supplied output array has the wrong type. Expected {name}, got {out.dtype.name}")
+        _need(size is None or _shape(size) == out.shape, "size must match out.shape when used together")
+        return _draws(self.bit_generator, draw64 if name == "float64" else draw32, out.shape, *parameters, dtype=name, out=out)
+
+    def standard_gamma(self, shape, size=None, dtype="float64", out=None):
+        """Gamma numbers of scale 1."""
+        return self._standard(size, dtype, out, _std_gamma, _std_gamma_f, "standard_gamma", (shape, "shape", _NOT_BELOW_0))
 
     def normal(self, loc=0.0, scale=1.0, size=None):
-        return _draws(self.bit_generator, _normal, size, (loc, scale), check=_check_scale(None, "scale"))
+        """The bell curve around loc, as wide as scale."""
+        return _draws(self.bit_generator, _normal, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
 
     def exponential(self, scale=1.0, size=None):
-        return _draws(self.bit_generator, _exponential, size, (scale,), check=_check_scale("scale"))
-
-    def standard_gamma(self, shape, size=None):
-        return _draws(self.bit_generator, _std_gamma, size, (shape,), check=_check_scale("shape"))
+        """The time to the next of events that come at random, `scale` apart on average."""
+        return _draws(self.bit_generator, _exponential, size, (scale, "scale", _NOT_BELOW_0))
 
     def gamma(self, shape, scale=1.0, size=None):
-        return _draws(self.bit_generator, _gamma, size, (shape, scale), check=_check_scale("shape", "scale"))
+        """The time to the `shape`-th of events that come at random, `scale` apart on average."""
+        return _draws(self.bit_generator, _gamma, size, (shape, "shape", _NOT_BELOW_0), (scale, "scale", _NOT_BELOW_0))
 
     def beta(self, a, b, size=None):
-        return _draws(self.bit_generator, _beta, size, (a, b), check=_check_positive("a", "b"))
+        """Shares from 0 to 1: of a gamma number in the sum of it and another."""
+        return _draws(self.bit_generator, _beta, size, (a, "a", _ABOVE_0), (b, "b", _ABOVE_0))
 
     def chisquare(self, df, size=None):
-        return _draws(self.bit_generator, _chisquare, size, (df,), check=_check_positive("df"))
+        """The sum of the squares of df normal numbers."""
+        return _draws(self.bit_generator, _chisquare, size, (df, "df", _ABOVE_0))
 
-    def laplace(self, loc=0.0, scale=1.0, size=None):
-        return _draws(self.bit_generator, _laplace, size, (loc, scale), check=_check_scale(None, "scale"))
+    def f(self, dfnum, dfden, size=None):
+        """The ratio of two chisquare numbers, each over its degrees of freedom."""
+        return _draws(self.bit_generator, _f, size, (dfnum, "dfnum", _ABOVE_0), (dfden, "dfden", _ABOVE_0))
 
-    def logistic(self, loc=0.0, scale=1.0, size=None):
-        return _draws(self.bit_generator, _logistic, size, (loc, scale), check=_check_scale(None, "scale"))
+    def noncentral_chisquare(self, df, nonc, size=None):
+        """The sum of the squares of df normal numbers that lie around other places than 0."""
+        return _draws(self.bit_generator, _noncentral_chisquare, size, (df, "df", _ABOVE_0), (nonc, "nonc", _NOT_BELOW_0))
 
-    def lognormal(self, mean=0.0, sigma=1.0, size=None):
-        if _many(size, mean, sigma) and sigma >= 0:
-            return _np.exp(self.normal(mean, sigma, size))
-        return _draws(self.bit_generator, _lognormal, size, (mean, sigma), check=_check_scale(None, "sigma"))
-
-    def rayleigh(self, scale=1.0, size=None):
-        if _many(size, scale) and scale >= 0:
-            return scale * _np.sqrt(2.0 * self.standard_exponential(size))
-        return _draws(self.bit_generator, _rayleigh, size, (scale,), check=_check_scale("scale"))
+    def noncentral_f(self, dfnum, dfden, nonc, size=None):
+        """The f distribution with a noncentral chisquare above."""
+        return _draws(self.bit_generator, _noncentral_f, size,
+                      (dfnum, "dfnum", _ABOVE_0), (dfden, "dfden", _ABOVE_0), (nonc, "nonc", _NOT_BELOW_0))
 
     def standard_cauchy(self, size=None):
-        return _draws(self.bit_generator, _std_cauchy, size, ())
+        """The ratio of two normal numbers."""
+        return _draws(self.bit_generator, _std_cauchy, size)
 
     def standard_t(self, df, size=None):
-        return _draws(self.bit_generator, _std_t, size, (df,), check=_check_positive("df"))
+        """Student's t with df degrees of freedom."""
+        return _draws(self.bit_generator, _std_t, size, (df, "df", _ABOVE_0))
 
-    def triangular(self, left, mode, right, size=None):
-        return _draws(self.bit_generator, _triangular, size, (left, mode, right), check=_check_triangular)
-
-    def weibull(self, a, size=None):
-        return _draws(self.bit_generator, _weibull, size, (a,), check=_check_scale("a"))
+    def vonmises(self, mu, kappa, size=None):
+        """Angles from -pi to pi around mu, the closer the larger kappa is."""
+        return _draws(self.bit_generator, _vonmises, size, (mu, "mu", _ANY), (kappa, "kappa", _NOT_BELOW_0))
 
     def pareto(self, a, size=None):
-        if _many(size, a) and a > 0:
-            return _np.expm1(self.standard_exponential(size) / a)
-        return _draws(self.bit_generator, _pareto, size, (a,), check=_check_positive("a"))
+        """Pareto's distribution, from 0 on (also called Lomax's)."""
+        return _draws(self.bit_generator, _pareto, size, (a, "a", _ABOVE_0))
+
+    def weibull(self, a, size=None):
+        """Weibull's distribution with the shape a."""
+        return _draws(self.bit_generator, _weibull, size, (a, "a", _NOT_BELOW_0))
 
     def power(self, a, size=None):
-        return _draws(self.bit_generator, _power, size, (a,), check=_check_positive("a"))
+        """From 0 to 1, the density growing with the power a - 1."""
+        return _draws(self.bit_generator, _power, size, (a, "a", _ABOVE_0))
+
+    def laplace(self, loc=0.0, scale=1.0, size=None):
+        """An exponential number to either side of loc."""
+        return _draws(self.bit_generator, _laplace, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
+
+    def gumbel(self, loc=0.0, scale=1.0, size=None):
+        """The largest of many numbers, as Gumbel has it."""
+        return _draws(self.bit_generator, _gumbel, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
+
+    def logistic(self, loc=0.0, scale=1.0, size=None):
+        """The logistic distribution around loc."""
+        return _draws(self.bit_generator, _logistic, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
+
+    def lognormal(self, mean=0.0, sigma=1.0, size=None):
+        """exp of normal numbers."""
+        return _draws(self.bit_generator, _lognormal, size, (mean, "mean", _ANY), (sigma, "sigma", _NOT_BELOW_0))
+
+    def rayleigh(self, scale=1.0, size=None):
+        """How far from 0 a point in the plane is whose two coordinates are normal numbers."""
+        return _draws(self.bit_generator, _rayleigh, size, (scale, "scale", _NOT_BELOW_0))
+
+    def wald(self, mean, scale, size=None):
+        """The inverse Gaussian: when a walk at random that drifts first comes by."""
+        return _draws(self.bit_generator, _wald, size, (mean, "mean", _ABOVE_0), (scale, "scale", _ABOVE_0))
+
+    def triangular(self, left, mode, right, size=None):
+        """From left to right, the density a triangle with its top at mode."""
+        return _draws(self.bit_generator, _triangular, size,
+                      (left, "left", _ANY), (mode, "mode", _ANY), (right, "right", _ANY), beside=_in_order)
 
     def binomial(self, n, p, size=None):
-        return _draws(self.bit_generator, _binomial, size, (n, p), "int64", (int, float), _check_p)
+        """How often something of chance p happens in n trials."""
+        return _draws(self.bit_generator, _binomial, size, (n, "n", _NOT_BELOW_0, int), (p, "p", _UP_TO_1), dtype="int64")
+
+    def negative_binomial(self, n, p, size=None):
+        """How many trials fail before the n-th that does not."""
+        return _draws(self.bit_generator, _negative_binomial, size,
+                      (n, "n", _ABOVE_0_NUMBER), (p, "p", _SOME_UP_TO_1), dtype="int64", beside=_not_too_many)
 
     def poisson(self, lam=1.0, size=None):
-        return _draws(self.bit_generator, _poisson, size, (lam,), "int64", check=_check_lam)
+        """How many events come in a time in which lam come on average."""
+        return _draws(self.bit_generator, _poisson, size, (lam, "lam", _LAM), dtype="int64")
+
+    def zipf(self, a, size=None):
+        """Whole numbers from 1, the chance of k as k to the power -a."""
+        return _draws(self.bit_generator, _zipf, size, (a, "a", _ABOVE_1), dtype="int64")
 
     def geometric(self, p, size=None):
-        return _draws(self.bit_generator, _geometric, size, (p,), "int64", check=_check_geometric)
+        """How many trials it takes to the first that works, each with the chance p."""
+        return _draws(self.bit_generator, _geometric, size, (p, "p", _SOME_UP_TO_1), dtype="int64")
+
+    def hypergeometric(self, ngood, nbad, nsample, size=None):
+        """How many good ones are among nsample balls out of an urn."""
+        return _draws(self.bit_generator, _hypergeometric, size,
+                      (ngood, "ngood", _NOT_BELOW_0, int), (nbad, "nbad", _NOT_BELOW_0, int), (nsample, "nsample", _NOT_BELOW_0, int), dtype="int64", beside=_balls)
+
+    def logseries(self, p, size=None):
+        """Whole numbers from 1, the chance of k as p to the power k over k."""
+        return _draws(self.bit_generator, _logseries, size, (p, "p", _BELOW_1), dtype="int64")
 
     def multinomial(self, n, pvals, size=None):
-        """Counts of n trials over outcomes with probabilities pvals: one row of counts per draw."""
-        pvals = [float(v) for v in _flat(pvals)[0]]
-        _need(all(0.0 <= v <= 1.0 for v in pvals), "pvals < 0, pvals > 1 or pvals contains NaNs")
-        _need(_kahan_sum(pvals[:-1]) <= 1.0 + 1e-12, "sum(pvals[:-1]) > 1.0")
-        _need(n >= 0, "n < 0")
-        shape = _shape(size) or ()
-        flat = [c for _ in range(_count(shape)) for c in _multinomial(self.bit_generator, int(n), pvals)]
-        return _out(flat, shape + (len(pvals),), "int64")
+        """Counts of n trials over outcomes with the chances pvals: one row of counts for each number of the size."""
+        return _multinomials(self.bit_generator, n, pvals, size, _binomial)
 
     def dirichlet(self, alpha, size=None):
-        """Rows of proportions that sum to 1: gammas scaled by their sum, or, when every
-        alpha is small, a stick broken by betas."""
-        bg = self.bit_generator
-        alpha = [float(v) for v in _flat(alpha)[0]]
-        _need(all(v >= 0.0 for v in alpha), "alpha < 0")
-        shape = _shape(size) or ()
-        k = len(alpha)
-        flat = []
-        if alpha and max(alpha) < 0.1:
-            rest = [0.0] * (k + 1)              # rest[j] = alpha[j] + ... + alpha[k - 1]
-            for j in range(k - 1, -1, -1):
-                rest[j] = rest[j + 1] + alpha[j]
-            for _ in range(_count(shape)):
-                row, left = [0.0] * k, 1.0
-                for j in range(k - 1):
-                    v = _beta(bg, alpha[j], rest[j + 1])
-                    row[j] = left * v
-                    left *= 1.0 - v
-                    if rest[j + 1] == 0.0:
-                        break
-                row[k - 1] = left
-                flat += row
-        else:
-            for _ in range(_count(shape)):
-                row = [_std_gamma(bg, a) for a in alpha]
-                total = 0.0
-                for v in row:
-                    total += v
-                scale = _div(1.0, total)
-                flat += [v * scale for v in row]
-        return _out(flat, shape + (k,), "float64")
+        """Rows of shares that sum to 1: gamma numbers scaled by their sum, or, when every alpha is small, a stick that is
+        broken by betas."""
+        return _dirichlets(self.bit_generator, alpha, size, _std_gamma)
+
+    def multivariate_normal(self, mean, cov, size=None, check_valid="warn", tol=1e-8, *, method="svd"):
+        """Rows of normal numbers around `mean` that go together as the matrix `cov` says."""
+        return _multivariate_normals(self, mean, cov, size, check_valid, tol, method)
+
+    def multivariate_hypergeometric(self, colors, nsample, size=None, method="marginals"):
+        """How many of each color there are among nsample balls out of an urn with so many of each."""
+        return _urns(self.bit_generator, colors, nsample, size, method)
 
 
 def default_rng(seed=None):
     """A Generator on PCG64 seeded with `seed` (or on the bit generator given)."""
     if isinstance(seed, Generator):
         return seed
+    if isinstance(seed, RandomState):
+        return Generator(seed._bit_generator)
     if isinstance(seed, BitGenerator):
         return Generator(seed)
     return Generator(PCG64(seed))
@@ -1990,11 +3175,18 @@ def default_rng(seed=None):
 # ---------------------------------------------------------------------------
 # the legacy RandomState and the module-level functions on one shared instance
 
+def _again(bit_generator="MT19937"):
+    """A RandomState out of a pickle."""
+    return RandomState(_unpickled_bits(bit_generator) if isinstance(bit_generator, str) else bit_generator)
+
+
 class _Legacy:
     """A bit generator together with the spare normal number the legacy polar method keeps."""
 
     def __init__(self, bit_generator):
-        mem = getattr(bit_generator, "_mem", b"")
+        _ready()
+        self.bit_generator = bit_generator
+        mem = getattr(bit_generator, "_mem", None) or b""
         self._mem = mem if len(mem) == 2544 else bytearray(2544)
         self.next_double = bit_generator.next_double
         self.next_uint32 = bit_generator.next_uint32
@@ -2003,8 +3195,10 @@ class _Legacy:
         self.gauss = 0.0
 
 
-class RandomState:
+class RandomState(_Named):
     """NumPy's legacy RandomState: the Mersenne Twister and the pre-1.17 algorithms."""
+
+    _poisson_lam_max = _LARGEST_LAM
 
     def __init__(self, seed=None):
         if isinstance(seed, BitGenerator):
@@ -2016,8 +3210,19 @@ class RandomState:
         self.bit_generator = self._bit_generator
         self._aug = _Legacy(self._bit_generator)
 
+    def __getstate__(self):
+        return self.get_state(legacy=False)
+
+    def __setstate__(self, state):
+        self.set_state(state)
+
+    def __reduce__(self):
+        return _again, (self._bit_generator,), self.get_state(legacy=False)
+
     def seed(self, seed=None):
         """Start the stream again from `seed` (from fresh entropy when it is None)."""
+        if not isinstance(self._bit_generator, MT19937):
+            raise TypeError("can only re-seed a MT19937 BitGenerator")
         self._bit_generator._legacy_seeding(seed)
         self._aug.has_gauss, self._aug.gauss = 0, 0.0
 
@@ -2025,6 +3230,10 @@ class RandomState:
         """The state as NumPy's tuple ('MT19937', key, pos, has_gauss, cached_gaussian), or as its
         dict. The key is a plain list of 624 ints."""
         state = self._bit_generator.state
+        if legacy and not isinstance(self._bit_generator, MT19937):
+            warnings.warn("get_state and legacy can only be used with the MT19937 BitGenerator. To silence this warning, "
+                          "set `legacy` to False.", RuntimeWarning, stacklevel=2)
+            legacy = False
         if legacy:
             return ("MT19937", state["state"]["key"], state["state"]["pos"], self._aug.has_gauss, self._aug.gauss)
         return {**state, "has_gauss": self._aug.has_gauss, "gauss": self._aug.gauss}
@@ -2056,23 +3265,23 @@ class RandomState:
         return self.standard_normal(shape or None)
 
     def uniform(self, low=0.0, high=1.0, size=None):
-        def check(low, high):
-            if not math.isfinite(high - low):
-                raise OverflowError("Range exceeds valid bounds")
+        """Floats from low up to high."""
+        return _draws(self._aug, _legacy_uniform, size, (low, "low", _ANY), (high, "high", _ANY), beside=_whole_range)
 
-        return _draws(self._aug, lambda aug, low, high: _uniform(aug, low, high - low), size, (low, high), check=check)
-
-    def randint(self, low, high=None, size=None, dtype="int64"):
+    def randint(self, low, high=None, size=None, dtype=int):
         """Whole numbers from low up to, not including, high."""
         if high is None:
-            low, high = 0, low
+            return _integers(self._aug, 0, low, size, dtype, closed=False, masked=True, alone=True)
         return _integers(self._aug, low, high, size, dtype, closed=False, masked=True)
 
     def random_integers(self, low, high=None, size=None):
         """Whole numbers from low up to and including high (from 1 when only one bound is given)."""
         if high is None:
+            warnings.warn(f"This function is deprecated. Please call randint(1, {low} + 1) instead", DeprecationWarning, stacklevel=2)
             low, high = 1, low
-        return self.randint(low, int(high) + 1, size)
+        else:
+            warnings.warn(f"This function is deprecated. Please call randint({low}, {high} + 1) instead", DeprecationWarning, stacklevel=2)
+        return self.randint(low, int(high) + 1, size, dtype="int64")
 
     def bytes(self, length):
         return _random_bytes(self._aug.next_uint32, length)
@@ -2083,124 +3292,289 @@ class RandomState:
         """Items of a one-dimensional `a` (or of range(a)) picked at random, by the weights p when given."""
         aug = self._aug
         a = _whole(a)
-        if isinstance(a, int):
-            flat, name, pop = None, "int64", a
-            _need(pop > 0 or size is not None and _count(_shape(size)) == 0,
-                  "a must be greater than 0 unless no samples are taken")
-        else:
-            flat, shape, name = _values(a)
-            _need(len(shape) == 1, "a must be 1-dimensional")
-            pop = shape[0]
-            _need(pop > 0 or size is not None and _count(_shape(size)) == 0,
-                  "'a' cannot be empty unless no samples are taken")
-        if p is not None:
-            p = _weights(p, pop)
         picked = _shape(size)
         count = _count(picked)
+        if isinstance(a, int):
+            flat, shape, name, pop = None, (), "int64", a
+            _need(pop > 0 or count == 0, "a must be greater than 0 unless no samples are taken")
+        else:
+            if _np is None:
+                flat, shape, name = _values(a)
+            else:
+                flat, name = _np.asarray(a), None
+                shape = flat.shape
+            _need(shape, "a must be 1-dimensional or an integer")
+            _need(len(shape) == 1, "a must be 1-dimensional")
+            pop = shape[0]
+            _need(pop > 0 or count == 0, "'a' cannot be empty unless no samples are taken")
+        if p is not None:
+            p = _weights(p, pop, True)
         if replace:
             if p is not None:
-                cdf = _cdf(p)
-                idx = [bisect_right(cdf, aug.next_double()) for _ in range(count)]
+                if _np is not None and count > 1:
+                    idx = _np.searchsorted(_np.array(_cdf(p)), self.random_sample(count), side="right")
+                else:
+                    cdf = _cdf(p)
+                    idx = [bisect_right(cdf, aug.next_double()) for _ in range(count)]
+            elif _np is not None and count > 1:
+                idx = self.randint(0, pop, count)
             else:
                 idx = [_bounded64(aug, pop - 1, True) for _ in range(count)]
         else:
             _need(count <= pop, "Cannot take a larger sample than population when 'replace=False'")
             if p is not None:
                 _need(sum(x > 0 for x in p) >= count, "Fewer non-zero entries in p than size")
-                idx = _weighted_unique(lambda n: [aug.next_double() for _ in range(n)], p, count)
+                idx = _weighted_unique(lambda n: [aug.next_double() for _ in range(n)] if _np is None else self.random_sample(n), p, count)
             else:
-                idx = list(range(pop))
-                _shuffle(aug, idx)
-                idx = idx[:count]
-        return _out(idx if flat is None else [flat[i] for i in idx], picked, name)
+                idx = _order(aug, pop)[:count]
+        return _picked(flat, shape, name, 0, idx, picked)
 
     def shuffle(self, x):
-        """Reorder a list in place (its rows, when it is a list of lists)."""
+        """Reorder an array or a list in place (its rows, when it has rows)."""
         _shuffle(self._aug, x)
 
     def permutation(self, x):
         """A copy of x with its items (its rows) shuffled, or the numbers below x shuffled."""
-        x = _whole(x)
-        if isinstance(x, int):
-            order = list(range(x))
-            _shuffle(self._aug, order)
-            return _out(order, (x,), "int64")
-        flat, shape, name = _values(x)
-        order = list(range(shape[0]))
-        _shuffle(self._aug, order)
-        return _out(_take(flat, shape, 0, order)[0], shape, name)
+        return _permutation(self._aug, x, 0, "x must be an integer or at least 1-dimensional")
 
     # -- the distributions
 
     def standard_normal(self, size=None):
-        return _draws(self._aug, _legacy_gauss, size, ())
-
-    def normal(self, loc=0.0, scale=1.0, size=None):
-        return _draws(self._aug, _legacy_normal, size, (loc, scale), check=_check_scale(None, "scale"))
+        """Normal numbers around 0, of width 1."""
+        return _draws(self._aug, _legacy_gauss, size)
 
     def standard_exponential(self, size=None):
-        return _draws(self._aug, _legacy_std_exponential, size, ())
-
-    def exponential(self, scale=1.0, size=None):
-        return _draws(self._aug, _legacy_exponential, size, (scale,), check=_check_scale("scale"))
+        """Exponential numbers of scale 1."""
+        return _draws(self._aug, _legacy_std_exponential, size)
 
     def standard_gamma(self, shape, size=None):
-        return _draws(self._aug, _legacy_std_gamma, size, (shape,), check=_check_scale("shape"))
+        """Gamma numbers of scale 1."""
+        return _draws(self._aug, _legacy_std_gamma, size, (shape, "shape", _NOT_BELOW_0))
+
+    def normal(self, loc=0.0, scale=1.0, size=None):
+        """The bell curve around loc, as wide as scale."""
+        return _draws(self._aug, _legacy_normal, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
+
+    def exponential(self, scale=1.0, size=None):
+        """The time to the next of events that come at random, `scale` apart on average."""
+        return _draws(self._aug, _legacy_exponential, size, (scale, "scale", _NOT_BELOW_0))
 
     def gamma(self, shape, scale=1.0, size=None):
-        return _draws(self._aug, _legacy_gamma, size, (shape, scale), check=_check_scale("shape", "scale"))
+        """The time to the `shape`-th of events that come at random, `scale` apart on average."""
+        return _draws(self._aug, _legacy_gamma, size, (shape, "shape", _NOT_BELOW_0), (scale, "scale", _NOT_BELOW_0))
 
     def beta(self, a, b, size=None):
-        return _draws(self._aug, _legacy_beta, size, (a, b), check=_check_positive("a", "b"))
+        """Shares from 0 to 1: of a gamma number in the sum of it and another."""
+        return _draws(self._aug, _legacy_beta, size, (a, "a", _ABOVE_0), (b, "b", _ABOVE_0))
+
+    def chisquare(self, df, size=None):
+        """The sum of the squares of df normal numbers."""
+        return _draws(self._aug, _legacy_chisquare, size, (df, "df", _ABOVE_0))
+
+    def f(self, dfnum, dfden, size=None):
+        """The ratio of two chisquare numbers, each over its degrees of freedom."""
+        return _draws(self._aug, _legacy_f, size, (dfnum, "dfnum", _ABOVE_0), (dfden, "dfden", _ABOVE_0))
+
+    def noncentral_chisquare(self, df, nonc, size=None):
+        """The sum of the squares of df normal numbers that lie around other places than 0."""
+        return _draws(self._aug, _legacy_noncentral_chisquare, size, (df, "df", _ABOVE_0), (nonc, "nonc", _NOT_BELOW_0))
+
+    def noncentral_f(self, dfnum, dfden, nonc, size=None):
+        """The f distribution with a noncentral chisquare above."""
+        return _draws(self._aug, _legacy_noncentral_f, size,
+                      (dfnum, "dfnum", _ABOVE_0), (dfden, "dfden", _ABOVE_0), (nonc, "nonc", _NOT_BELOW_0))
+
+    def standard_cauchy(self, size=None):
+        """The ratio of two normal numbers."""
+        return _draws(self._aug, _legacy_std_cauchy, size)
+
+    def standard_t(self, df, size=None):
+        """Student's t with df degrees of freedom."""
+        return _draws(self._aug, _legacy_std_t, size, (df, "df", _ABOVE_0))
+
+    def vonmises(self, mu, kappa, size=None):
+        """Angles from -pi to pi around mu, the closer the larger kappa is."""
+        return _draws(self._aug, _legacy_vonmises, size, (mu, "mu", _ANY), (kappa, "kappa", _NOT_BELOW_0))
+
+    def pareto(self, a, size=None):
+        """Pareto's distribution, from 0 on (also called Lomax's)."""
+        return _draws(self._aug, _legacy_pareto, size, (a, "a", _ABOVE_0))
+
+    def weibull(self, a, size=None):
+        """Weibull's distribution with the shape a."""
+        return _draws(self._aug, _legacy_weibull, size, (a, "a", _NOT_BELOW_0))
+
+    def power(self, a, size=None):
+        """From 0 to 1, the density growing with the power a - 1."""
+        return _draws(self._aug, _legacy_power, size, (a, "a", _ABOVE_0))
+
+    def laplace(self, loc=0.0, scale=1.0, size=None):
+        """An exponential number to either side of loc."""
+        return _draws(self._aug, _legacy_laplace, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
+
+    def gumbel(self, loc=0.0, scale=1.0, size=None):
+        """The largest of many numbers, as Gumbel has it."""
+        return _draws(self._aug, _legacy_gumbel, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
+
+    def logistic(self, loc=0.0, scale=1.0, size=None):
+        """The logistic distribution around loc."""
+        return _draws(self._aug, _legacy_logistic, size, (loc, "loc", _ANY), (scale, "scale", _NOT_BELOW_0))
+
+    def lognormal(self, mean=0.0, sigma=1.0, size=None):
+        """exp of normal numbers."""
+        return _draws(self._aug, _legacy_lognormal, size, (mean, "mean", _ANY), (sigma, "sigma", _NOT_BELOW_0))
+
+    def rayleigh(self, scale=1.0, size=None):
+        """How far from 0 a point in the plane is whose two coordinates are normal numbers."""
+        return _draws(self._aug, _legacy_rayleigh, size, (scale, "scale", _NOT_BELOW_0))
+
+    def wald(self, mean, scale, size=None):
+        """The inverse Gaussian: when a walk at random that drifts first comes by."""
+        return _draws(self._aug, _legacy_wald, size, (mean, "mean", _ABOVE_0), (scale, "scale", _ABOVE_0))
+
+    def triangular(self, left, mode, right, size=None):
+        """From left to right, the density a triangle with its top at mode."""
+        return _draws(self._aug, _legacy_triangular, size,
+                      (left, "left", _ANY), (mode, "mode", _ANY), (right, "right", _ANY), beside=_in_order)
 
     def binomial(self, n, p, size=None):
-        return _draws(self._aug, _legacy_binomial, size, (n, p), "int64", (int, float), _check_p)
+        """How often something of chance p happens in n trials."""
+        return _draws(self._aug, _legacy_binomial, size, (n, "n", _NOT_BELOW_0, int), (p, "p", _UP_TO_1), dtype="int64")
+
+    def negative_binomial(self, n, p, size=None):
+        """How many trials fail before the n-th that does not."""
+        return _draws(self._aug, _legacy_negative_binomial, size, (n, "n", _ABOVE_0), (p, "p", _UP_TO_1), dtype="int64")
 
     def poisson(self, lam=1.0, size=None):
-        return _draws(self._aug, _poisson, size, (lam,), "int64", check=_check_lam)
+        """How many events come in a time in which lam come on average."""
+        return _draws(self._aug, _legacy_poisson, size, (lam, "lam", _LAM), dtype="int64")
+
+    def zipf(self, a, size=None):
+        """Whole numbers from 1, the chance of k as k to the power -a."""
+        return _draws(self._aug, _legacy_zipf, size, (a, "a", _ABOVE_1), dtype="int64")
+
+    def geometric(self, p, size=None):
+        """How many trials it takes to the first that works, each with the chance p."""
+        return _draws(self._aug, _legacy_geometric, size, (p, "p", _SOME_UP_TO_1), dtype="int64")
+
+    def hypergeometric(self, ngood, nbad, nsample, size=None):
+        """How many good ones are among nsample balls out of an urn."""
+        return _draws(self._aug, _legacy_hypergeometric, size,
+                      (ngood, "ngood", _NOT_BELOW_0, int), (nbad, "nbad", _NOT_BELOW_0, int), (nsample, "nsample", _AT_LEAST_1, int), dtype="int64", beside=_enough_balls)
+
+    def logseries(self, p, size=None):
+        """Whole numbers from 1, the chance of k as p to the power k over k."""
+        return _draws(self._aug, _legacy_logseries, size, (p, "p", _BELOW_1), dtype="int64")
+
+    def multinomial(self, n, pvals, size=None):
+        """Counts of n trials over outcomes with the chances pvals: one row of counts for each number of the size."""
+        return _multinomials(self._aug, n, pvals, size, _legacy_binomial)
+
+    def dirichlet(self, alpha, size=None):
+        """Rows of shares that sum to 1: gamma numbers over their sum."""
+        return _dirichlets(self._aug, alpha, size, _legacy_std_gamma)
+
+    def multivariate_normal(self, mean, cov, size=None, check_valid="warn", tol=1e-8):
+        """Rows of normal numbers around `mean` that go together as the matrix `cov` says."""
+        return _multivariate_normals(self, mean, cov, size, check_valid, tol, None)
+
+    def tomaxint(self, size=None):
+        """Whole numbers from 0 to the largest there is, 2**63 - 1."""
+        shape = _shape(size)
+        mem = _state(self._aug)
+        if mem is not None and shape is not None:
+            out = _np.empty(shape, "uint64")
+            if out.size:
+                _native.words(mem, out, out.size, 64)
+            return _np.asarray(out >> 1, "int64")
+        return _out([self._aug.next_uint64() >> 1 for _ in range(_count(shape))], shape, "int64")
 
 
-_shared = None
+# numpy.random's functions are the methods of one RandomState. It is made when the first of them is asked for.
+_FUNCTIONS = """beta binomial bytes chisquare choice dirichlet exponential f gamma geometric get_state gumbel hypergeometric laplace
+logistic lognormal logseries multinomial multivariate_normal negative_binomial noncentral_chisquare noncentral_f normal pareto
+permutation poisson power rand randint randn random random_integers random_sample rayleigh set_state shuffle standard_cauchy
+standard_exponential standard_gamma standard_normal standard_t triangular uniform vonmises wald weibull zipf""".split()
+
+__all__ = sorted(_FUNCTIONS + ["ranf", "sample", "seed"]) + ["Generator", "RandomState", "SeedSequence", "MT19937", "Philox", "PCG64", "PCG64DXSM",
+                                                             "SFC64", "default_rng", "BitGenerator"]
 
 
-def _global():
-    """The RandomState behind the module-level functions, made on first use."""
-    global _shared
-    if _shared is None:
-        _shared = RandomState()
-    return _shared
+# NumPy's modules below numpy.random, for who looks there: the names, and what they are here
+_MODULES = {
+    "mtrand": "_rand RandomState ranf sample seed get_bit_generator set_bit_generator " + " ".join(_FUNCTIONS),
+    "bit_generator": "BitGenerator SeedSequence ISeedSequence ISpawnableSeedSequence SeedlessSeedSequence",
+    "_generator": "Generator default_rng", "_mt19937": "MT19937", "_pcg64": "PCG64 PCG64DXSM", "_philox": "Philox", "_sfc64": "SFC64",
+    "_common": "interface=_Interface",
+    "_pickle": "__generator_ctor=_unpickled_generator __bit_generator_ctor=_unpickled_bits __randomstate_ctor=_again",
+}
 
 
-def _forward(name):
-    """A module-level function that calls the shared RandomState's method of that name."""
-    def call(*args, **kwargs):
-        return getattr(_global(), name)(*args, **kwargs)
-
-    call.__name__ = call.__qualname__ = name
-    call.__doc__ = getattr(RandomState, name).__doc__
-    return call
+def _unpickled_bits(which="MT19937"):
+    return _new_generator(globals()[which] if isinstance(which, str) else which)
 
 
-seed = _forward("seed")
-get_state = _forward("get_state")
-set_state = _forward("set_state")
-rand = _forward("rand")
-randn = _forward("randn")
-random = _forward("random")
-random_sample = ranf = sample = _forward("random_sample")
-randint = _forward("randint")
-random_integers = _forward("random_integers")
-uniform = _forward("uniform")
-normal = _forward("normal")
-standard_normal = _forward("standard_normal")
-exponential = _forward("exponential")
-standard_exponential = _forward("standard_exponential")
-standard_gamma = _forward("standard_gamma")
-gamma = _forward("gamma")
-beta = _forward("beta")
-binomial = _forward("binomial")
-poisson = _forward("poisson")
-choice = _forward("choice")
-permutation = _forward("permutation")
-shuffle = _forward("shuffle")
-bytes = _forward("bytes")
+def _unpickled_generator(bit_generator="MT19937", make=_unpickled_bits):
+    return Generator(make(bit_generator) if isinstance(bit_generator, str) else bit_generator)
+
+
+def _share():
+    """Makes that RandomState, and its methods the functions of this module."""
+    shared = RandomState()
+    for name in _FUNCTIONS:
+        globals()[name] = getattr(shared, name)
+    globals()["_rand"] = shared
+
+
+def __getattr__(name):
+    if name in _FUNCTIONS or name == "_rand":
+        _share()
+        return globals()[name]
+    if name in _MODULES:
+        module = types.ModuleType(f"{__name__}.{name}")
+        for each in _MODULES[name].split():
+            each, _, here = each.partition("=")
+            setattr(module, each, _of_shared(here or each))
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted({*globals(), *_FUNCTIONS, *_MODULES})
+
+
+def _of_shared(name):
+    return globals().get(name) or __getattr__(name)
+
+
+def ranf(*args, **kwargs):
+    """The same as random_sample."""
+    return _of_shared("random_sample")(*args, **kwargs)
+
+
+def sample(*args, **kwargs):
+    """The same as random_sample."""
+    return _of_shared("random_sample")(*args, **kwargs)
+
+
+def seed(seed=None):
+    """Start the stream of this module's functions again from `seed`."""
+    shared = _of_shared("_rand")
+    if isinstance(shared._bit_generator, MT19937):
+        shared.seed(seed)
+    else:                                       # another kind: as a new one with that seed would be
+        shared._bit_generator.state = type(shared._bit_generator)(seed).state
+        shared._aug.has_gauss, shared._aug.gauss = 0, 0.0
+
+
+def get_bit_generator():
+    """The bit generator behind this module's functions."""
+    return _of_shared("_rand")._bit_generator
+
+
+def set_bit_generator(bitgen):
+    """Puts another bit generator behind this module's functions."""
+    shared = _of_shared("_rand")
+    shared.bit_generator = shared._bit_generator = bitgen
+    shared._aug = _Legacy(bitgen)

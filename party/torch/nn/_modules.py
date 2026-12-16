@@ -798,7 +798,7 @@ class Module:
 
     def to_empty(self, *, device, recurse=True):
         """Gives every parameter and buffer new storage, its numbers not chosen yet."""
-        return self._apply(lambda t: torch.empty_like(t).to(device), recurse=recurse)
+        return self._apply(lambda t: torch.empty_like(t, device=device), recurse=recurse)
 
     def share_memory(self):
         """Puts the tensors where other processes can reach them."""

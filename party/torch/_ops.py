@@ -47,8 +47,9 @@ def _plain(data):
     return data
 
 
-def tensor(data, *, dtype=None, device=None, requires_grad=False, pin_memory=False):
-    _device(device)
+def _tensor_here(data, *, dtype=None, device=None, requires_grad=False, pin_memory=False):
+    if hasattr(data, "_storage_bytes"):
+        return _seen_as(data, dtype)
     if isinstance(data, Tensor):
         a = data._a.copy()
     else:
@@ -78,7 +79,21 @@ def tensor(data, *, dtype=None, device=None, requires_grad=False, pin_memory=Fal
     return _leaf(a, requires_grad)
 
 
+def tensor(*args, device=None, **kwargs):
+    made = _tensor_here(*args, **kwargs)
+    return _t._meta(made.shape, made.dtype, made.requires_grad) if _t._on_meta(device) else made
+
+
+def _seen_as(storage, dtype):
+    """The bytes of a storage, where they are, read as numbers of this kind; what does not fill a whole one is left out."""
+    kind = _t.int64 if dtype is None else _as_dtype(dtype)
+    raw = storage._storage_bytes()
+    return _wrap(raw[:raw.size // kind.itemsize * kind.itemsize].view(kind.np))
+
+
 def as_tensor(data, dtype=None, device=None):
+    if hasattr(data, "_storage_bytes"):
+        return _seen_as(data, dtype)
     if isinstance(data, Tensor):
         return data if dtype is None else data.to(dtype)
     if isinstance(data, _np.ndarray) and (dtype is None or _as_dtype(dtype).np is data.dtype):
@@ -97,32 +112,44 @@ def scalar_tensor(value, *, dtype=None):
     return full((), value, dtype=dtype or _STATE["float"])
 
 
-def _device(d):
-    if d is not None:
-        _t.device(d)
-
-
 def _kind(dtype):
     return _STATE["float"] if dtype is None else _as_dtype(dtype)
 
 
-def zeros(*size, out=None, dtype=None, layout=None, device=None, pin_memory=False, requires_grad=False):
-    _device(device)
+def _named_size(size, named):
+    """torch.zeros(size=(2, 3)), with the sizes by name."""
+    if size or list(named) != ["size"]:
+        raise TypeError(f"got an unexpected keyword argument '{next(k for k in named if k != 'size' or size)}'")
+    return (tuple(named["size"]),)
+
+
+def zeros(*size, out=None, dtype=None, layout=None, device=None, pin_memory=False, requires_grad=False, **named):
+    if named:
+        size = _named_size(size, named)
+    if _t._on_meta(device):
+        return _t._meta(_dims(size), _kind(dtype), requires_grad)
     return _leaf(_np.zeros(_dims(size), _kind(dtype).np), requires_grad)
 
 
-def ones(*size, out=None, dtype=None, layout=None, device=None, pin_memory=False, requires_grad=False):
-    _device(device)
+def ones(*size, out=None, dtype=None, layout=None, device=None, pin_memory=False, requires_grad=False, **named):
+    if named:
+        size = _named_size(size, named)
+    if _t._on_meta(device):
+        return _t._meta(_dims(size), _kind(dtype), requires_grad)
     return _leaf(_np.ones(_dims(size), _kind(dtype).np), requires_grad)
 
 
-def empty(*size, out=None, dtype=None, layout=None, device=None, pin_memory=False, requires_grad=False, memory_format=None):
-    _device(device)
+def empty(*size, out=None, dtype=None, layout=None, device=None, pin_memory=False, requires_grad=False, memory_format=None, **named):
+    if named:
+        size = _named_size(size, named)
+    if _t._on_meta(device):
+        return _t._meta(_dims(size), _kind(dtype), requires_grad)
     return _leaf(_np.zeros(_dims(size), _kind(dtype).np), requires_grad)
 
 
 def full(size, fill_value, *, out=None, dtype=None, layout=None, device=None, requires_grad=False):
-    _device(device)
+    if _t._on_meta(device):
+        return _t._meta(_dims((size,)) if not isinstance(size, _b.int) else [size], _t._of_number(fill_value) if dtype is None else _as_dtype(dtype), requires_grad)
     fill_value = fill_value.item() if isinstance(fill_value, Tensor) else fill_value
     d = _t._of_number(fill_value) if dtype is None else _as_dtype(dtype)
     return _leaf(_np.full(_dims((size,)) if not isinstance(size, _b.int) else [size], _t._operand(fill_value, d), d.np), requires_grad)
@@ -130,7 +157,7 @@ def full(size, fill_value, *, out=None, dtype=None, layout=None, device=None, re
 
 def _like(make):
     def fn(input, *, dtype=None, layout=None, device=None, requires_grad=False, memory_format=None):
-        return make(tuple(input._a.shape), dtype=dtype or input.dtype, device=device, requires_grad=requires_grad)
+        return make(tuple(input._a.shape), dtype=dtype or input.dtype, device=device or input.device, requires_grad=requires_grad)
     return fn
 
 
@@ -140,8 +167,8 @@ zeros_like, ones_like = _like(zeros), _like(ones)
 def empty_like(input, *, dtype=None, layout=None, device=None, requires_grad=False, memory_format=None):
     """A tensor like this one whose numbers lie in memory in the same order too: the order in which random ones are drawn."""
     a, d = input._a, input.dtype if dtype is None else _as_dtype(dtype)
-    if _np._f_in_order(a) or not a.size:
-        return empty(tuple(a.shape), dtype=d, device=device, requires_grad=requires_grad)
+    if _np._f_in_order(a) or not a.size or _t._is_meta(input) or device is not None:
+        return empty(tuple(a.shape), dtype=d, device=device or input.device, requires_grad=requires_grad)
     order = sorted(range(a.ndim), key=lambda i: (-a.strides[i], i))
     back = [0] * a.ndim
     for place, i in enumerate(order):
@@ -153,8 +180,7 @@ def full_like(input, fill_value, *, dtype=None, layout=None, device=None, requir
     return full(tuple(input._a.shape), fill_value, dtype=dtype or input.dtype, device=device, requires_grad=requires_grad)
 
 
-def arange(start=0, end=None, step=1, *, out=None, dtype=None, layout=None, device=None, requires_grad=False):
-    _device(device)
+def _arange_here(start=0, end=None, step=1, *, out=None, dtype=None, layout=None, device=None, requires_grad=False):
     if end is None:
         start, end = 0, start
     start, end, step = (x.item() if isinstance(x, Tensor) else x for x in (start, end, step))
@@ -172,8 +198,12 @@ def arange(start=0, end=None, step=1, *, out=None, dtype=None, layout=None, devi
     return _leaf(a, requires_grad)
 
 
-def linspace(start, end, steps, *, out=None, dtype=None, layout=None, device=None, requires_grad=False):
-    _device(device)
+def arange(*args, device=None, **kwargs):
+    made = _arange_here(*args, **kwargs)
+    return _t._meta(made.shape, made.dtype, made.requires_grad) if _t._on_meta(device) else made
+
+
+def _linspace_here(start, end, steps, *, out=None, dtype=None, layout=None, device=None, requires_grad=False):
     d = _kind(dtype)
     start, end = (x.item() if isinstance(x, Tensor) else x for x in (start, end))
     if steps < 0:
@@ -188,6 +218,11 @@ def linspace(start, end, steps, *, out=None, dtype=None, layout=None, device=Non
     low, high, step = (_b.float(x) for x in (lo, hi, (hi - lo) / _np.asarray(steps - 1, d.np)))
     half = steps // 2               # from each end to the middle, so that both ends are exact
     return _leaf(_np.array([_fma(step, i, low) if i < half else _fma(-step, steps - 1 - i, high) for i in range(steps)], dtype=d.np), requires_grad)
+
+
+def linspace(*args, device=None, **kwargs):
+    made = _linspace_here(*args, **kwargs)
+    return _t._meta(made.shape, made.dtype, made.requires_grad) if _t._on_meta(device) else made
 
 
 _fma = getattr(_math, "fma", lambda a, b, c: a * b + c)
@@ -617,7 +652,9 @@ def _fit(shape, steps, to, item):
     return out[::-1]
 
 
-def view(input, *shape):
+def view(input, *shape, dtype=None, size=None):
+    if dtype is not None or size is not None:           # by name
+        shape = (dtype,) if dtype is not None else (size,)
     if len(shape) == 1 and (isinstance(shape[0], _t.dtype)):
         return _wrap(input._a.view(shape[0].np))
     a = input._a
@@ -1618,11 +1655,24 @@ def inner(input, other):
 
 
 def addmm(input, mat1, mat2, *, beta=1, alpha=1):
+    a, x, y = input._a, mat1._a, mat2._a
+    if x.ndim != 2 or y.ndim != 2:
+        raise RuntimeError(f"mat1 must be a matrix, got {x.ndim}-D tensor" if x.ndim != 2 else f"mat2 must be a matrix, got {y.ndim}-D tensor")
+    shape = (x.shape[0], y.shape[1])
+    if beta == 1 and alpha == 1 and x.dtype is y.dtype is a.dtype and x.dtype.name in ("float32", "float64") and x.size and y.size and x.shape[1] == y.shape[0] and (
+            a.ndim <= 2 and _b.all(n == 1 or n == m for n, m in zip(a.shape[::-1], shape[::-1]))):
+        made = _t._linear(x, y.T, _np._ordered(a if a.shape == shape[1:] else _np._stretch(a, shape)))          # the product is added to it number by number: one rounding less
+        if not _STATE["grad"]:
+            return _wrap(made)
+
+        def back(g):
+            return (_reduce_to(g, a.shape) if input._wants else None, _first_back(g, mat1, mat2) if mat1._wants else None, _second_back(g, mat1, mat2) if mat2._wants else None)
+        return _made(made, "AddmmBackward0", (input, mat1, mat2), back, (mat1, mat2))
     return (input * beta if beta != 1 else input) + (matmul(mat1, mat2) * alpha if alpha != 1 else matmul(mat1, mat2))
 
 
 def baddbmm(input, batch1, batch2, *, beta=1, alpha=1):
-    return addmm(input, batch1, batch2, beta=beta, alpha=alpha)
+    return (input * beta if beta != 1 else input) + (matmul(batch1, batch2) * alpha if alpha != 1 else matmul(batch1, batch2))
 
 
 def tensordot(a, b, dims=2):
@@ -1925,6 +1975,8 @@ Tensor.clamp_max_ = lambda self, max: self.clamp_(max=max)
 
 
 def _fill(self, value):
+    if _t._is_meta(self):
+        return self
     if not _STATE["grad"] or not (self._wants or isinstance(value, Tensor) and value._wants):
         self._a[...] = value._a if isinstance(value, Tensor) else _t._operand(value, self.dtype)
         self._version[0] += 1
@@ -1933,6 +1985,8 @@ def _fill(self, value):
 
 
 def _copy(self, src, non_blocking=False):
+    if _t._is_meta(self):
+        return self
     if not _STATE["grad"] or not (self._wants or src._wants):
         self._a[...] = src._a if src._a.dtype is self._a.dtype else src._a.astype(self._a.dtype)
         self._version[0] += 1

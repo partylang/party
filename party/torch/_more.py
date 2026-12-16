@@ -2259,11 +2259,15 @@ def set_flush_denormal(mode):
 
 
 def get_default_device():
-    return _t._CPU
+    """Where new tensors go."""
+    return _t._STATE["device"] or _t._CPU
 
 
 def set_default_device(device):
-    _t.device("cpu" if device is None else device)
+    """Makes new tensors go to the CPU, or to "meta"."""
+    where = None if device is None else _t.device(device)
+    _t._on_meta(where)
+    _t._set_default_device(where)
 
 
 def get_device(input):

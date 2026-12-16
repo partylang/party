@@ -12,6 +12,18 @@ import party.torch.nn as nn
 import party.torch.nn.functional as F
 ```
 
+A program whose imports should stay as they are, or a package that imports
+PyTorch itself, gets the cup like this:
+
+```python
+from party import cups
+cups.stand_in("torch")          # from here on `import torch` is party.torch, for every package
+```
+
+or from outside, `python3 -m party.cups program.py`. Hugging Face's
+`transformers` loads and runs the real GPT-2 that way, unchanged, and writes
+the same text as on PyTorch ([demos/party-transformer](../demos/party-transformer/README.md)).
+
 Nothing of PyTorch is used, and it need not be installed. From the same seed
 the weights, the losses and the results are PyTorch's.
 
@@ -132,7 +144,7 @@ says which answer is meant.
 
 ## What is there
 
-690 of the 1,030 names in `torch`, 564 of the 604 attributes and methods of a
+738 of the 1,030 names in `torch`, 565 of the 604 attributes and methods of a
 tensor, 171 of the 182 names in `torch.nn`, 133 of the 162 in `nn.functional`,
 44 of the 45 in `torch.linalg`, 57 of the 60 in `torch.special`, 23 of the 26
 in `torch.fft`, 16 of the 20 in `torch.optim`, all the learning-rate schedules
@@ -150,9 +162,11 @@ devices and their libraries.
 
 ## What is different, and what is missing
 
-- **The CPU only.** `torch.cuda.is_available()` is False; a device other than
-  `cpu` is an error.
-- **Not there yet**: `torch.compile` gives the model back as it is; sparse and quantized
+- **The CPU only.** `torch.cuda.is_available()` is False, and to put a tensor
+  on another device is an error. The `meta` device is there, for tensors that
+  have a shape and no numbers.
+- **Not there yet**: `torch.compile` gives the model back as it is; `torch.distributed`,
+  `torch.distributions`, sparse and quantized
   tensors, TorchScript, `bfloat16`.
 - **`torch.save` writes a Python pickle**, not PyTorch's file format; files
   from one cannot be read by the other.

@@ -27,20 +27,27 @@ _spec.loader.exec_module(mine)
 mine._make = lambda flat, shape, name: real.array(flat, dtype=name).reshape(shape)
 
 warnings.simplefilter("ignore")
+NAN, INF = math.nan, math.inf
 TALLY = {}          # method -> [identical, total]
 SHOWN = {}          # method -> mismatches printed so far
 
 
 def exact(x):
     """A value in a form where == means bit-for-bit the same."""
-    if isinstance(x, real.ndarray):
-        return ("array", x.dtype.name, x.shape, x.tobytes())
-    if isinstance(x, (bool, real.bool_)):
-        return ("bool", bool(x))
-    if isinstance(x, (int, real.integer)):
-        return ("int", int(x))
-    if isinstance(x, (float, real.floating)):
-        return ("float", float(x).hex())
+    if type(x).__name__ == "ndarray":       # NumPy's or the cup's
+        words = x.tobytes()
+        if x.dtype.name == "float64":           # what is no number is no number, whatever its sign
+            words = real.frombuffer(words, float)
+            words = real.where(real.isnan(words), NAN, words).tobytes()
+        return ("array", x.dtype.name, tuple(x.shape), words)
+    if hasattr(x, "dtype") and hasattr(x, "item"):      # a scalar
+        x = x.item()
+    if isinstance(x, bool):
+        return ("bool", x)
+    if isinstance(x, int):
+        return ("int", x)
+    if isinstance(x, float):
+        return ("float", x.hex())
     if isinstance(x, dict):
         return tuple((k, exact(v)) for k, v in sorted(x.items()))
     if isinstance(x, (tuple, list)):
@@ -73,7 +80,7 @@ def plain(x):
     """A state with NumPy's arrays of words as the plain lists ours are kept in."""
     if isinstance(x, dict):
         return {k: plain(v) for k, v in x.items()}
-    return x.tolist() if isinstance(x, real.ndarray) else x
+    return x.tolist() if hasattr(x, "tolist") else x
 
 
 def state(bit_generator):
@@ -195,6 +202,12 @@ def bit_generators():
     a = real.random.Philox(counter=2 ** 200 + 17, key=2 ** 100 + 3)
     b = mine.Philox(counter=2 ** 200 + 17, key=2 ** 100 + 3)
     tally("Philox seeding", exact(a.random_raw(9)) == exact(b.random_raw(9)) and state(a) == state(b))
+    for name in ("PCG64", "PCG64DXSM", "Philox") + (("MT19937",) if mine.__name__ != "party_numpy_rng" else ()):
+        for seed in SEEDS[:3]:
+            a, b = getattr(real.random, name)(seed), getattr(mine, name)(seed)
+            a.random_raw(7), b.random_raw(7)
+            for jumps in (1, 3):
+                tally(name + " jumped", state(a.jumped(jumps)) == state(b.jumped(jumps)))
     for seed in LEGACY_SEEDS:
         tally("MT19937 legacy seeding (np.random.seed)",
               legacy_state(real.random.RandomState(seed)) == legacy_state(mine.RandomState(seed)))
@@ -570,10 +583,132 @@ def ziggurat_probes():
               (i * 0x9E3779B9 % 2 ** 32) << 32 | ((1 << 23) - 1 - i) << 9)
 
 
+# ---------------------------------------------------------------------------
+# the distributions that came later, each on both classes, and what NumPy says where a parameter is not what it has to be
+
+DISTRIBUTIONS = {
+    "f": ((3.0, 5.0), (2.0, 1.0), (0.5, 40.0), (INF, 3.0), (NAN, 3.0)),
+    "gumbel": ((0.0, 1.0), (-3.5, 2.25), (1e300, 1e300), (0.0, NAN)),
+    "hypergeometric": ((20, 30, 5), (30, 20, 45), (200, 300, 50), (300, 200, 450), (3000, 2000, 450), (0, 20, 5), (20, 0, 5), (9, 9, 18),
+                       (10 ** 8, 10 ** 8, 10 ** 8), (5, 6, 9), (5, 6, 10), (15, 6, 11), (500, 3, 100), (70, 60, 64)),
+    "logseries": ((0.6,), (0.99,), (1e-9,), (0.0,), (1 - 1e-12,)),
+    "negative_binomial": ((5.0, 0.3), (50.0, 0.1), (0.5, 0.9), (1e6, 0.5), (3, 1.0), (10.0, 1e-9)),
+    "noncentral_chisquare": ((3.0, 1.5), (0.5, 1.5), (0.5, 0.0), (0.5, 40.0), (1.0, 2.0), (1e-3, 300.0), (30.0, NAN)),
+    "noncentral_f": ((3.0, 5.0, 1.5), (0.5, 5.0, 1.5), (3.0, 0.5, 0.0), (1.0, 1.0, 25.0)),
+    "vonmises": ((0.5, 2.0), (0.0, 1e-9), (1.0, 1e-6), (3.0, 1e7), (2.0, 700.0), (0.0, 0.0), (100.0, 3.0), (-7.0, 0.5), (0.0, NAN), (INF, 2.0)),
+    "wald": ((1.0, 2.0), (100.0, 0.2), (1e-3, 1e3), (1e-300, 1.0), (NAN, 1.0)),
+    "zipf": ((2.5,), (1.1,), (4.0,), (30.0,), (1.02,), (1000.0,)),
+    "chisquare": ((0.5,), (3.0,), (NAN,)), "standard_t": ((0.5,), (7.5,)), "geometric": ((0.9,), (0.34,), (0.33,), (1e-3,), (1e-18,)),
+    "laplace": ((0.5, 2.0), (0.0, 0.0)), "logistic": ((-1.5, 0.75),), "lognormal": ((0.25, 1.5), (0.0, 1e4)), "rayleigh": ((3.0,),),
+    "standard_cauchy": ((),), "triangular": ((-1.0, 0.5, 4.0), (0.0, 0.0, 1.0), (0.0, 1.0, 1.0)), "weibull": ((0.3,), (5.0,), (0.0,)),
+    "pareto": ((0.3,), (5.0,)), "power": ((0.3,), (5.0,)),
+}
+UNFIT = (NAN, -1.0, -1, 0.0, 1.5, 1e19, INF, None, "x", 1j, [1.0, -1.0], [NAN], [0.0, 0.5], [2.0], [], [[1.0], [2.0, 3.0]])
+
+
+def said(g, name, given, size=None):
+    """What a call comes to: its numbers, or the kind of error and the words."""
+    try:
+        return exact(getattr(g, name)(*given, size=size))
+    except Exception as error:
+        return type(error).__name__, str(error)
+
+
+def later_methods():
+    for name, cases in DISTRIBUTIONS.items():
+        for case in cases:
+            gen(name, lambda g, size: getattr(g, name)(*case, size))
+            if not (name == "vonmises" and case == (0.0, NAN)):
+                leg(name, lambda g, size: getattr(g, name)(*case, size))
+        case = cases[0]
+        if not case:
+            continue
+        for i, v in enumerate(case):            # one parameter an array, then all of them
+            arrays = [v, v, v] if isinstance(v, int) else [v, v * 1.25, v]
+            given = [*case[:i], arrays, *case[i + 1:]]
+            gen(name + " (arrays)", lambda g, size: getattr(g, name)(*given))
+            gen(name + " (arrays)", lambda g, size: getattr(g, name)(*given, size=(4, 3)))
+            leg(name + " (arrays)", lambda g, size: getattr(g, name)(*given))
+        rows = [[[v], [v]] if i else [v, v, v] for i, v in enumerate(case)]
+        gen(name + " (arrays)", lambda g, size: getattr(g, name)(*rows))
+        leg(name + " (arrays)", lambda g, size: getattr(g, name)(*rows))
+        for i in range(len(case)):
+            for v in UNFIT:
+                given = [*case[:i], v, *case[i + 1:]]
+                for old in (False, True):
+                    if old and name in ("vonmises", "zipf") and v in (1e19, INF):       # NumPy does not come back from these
+                        continue
+                    if v is None or isinstance(v, (complex, str)) or v == [[1.0], [2.0, 3.0]] or name == "vonmises" and v == INF:
+                        continue                                                        # (the words are those of another place)
+                    a = said(real.random.RandomState(3) if old else real.random.default_rng(3), name, given)
+                    b = said(mine.RandomState(3) if old else mine.default_rng(3), name, given)
+                    tally(name + " (what does not fit)", a == b, lambda: f"{given}: numpy {str(a)[:90]} party {str(b)[:90]}")
+    for n, pvals in ((10, [0.2, 0.3, 0.5]), (1000, [0.1] * 10), (0, [0.5, 0.5]), (20, [1.0, 0.0, 0.0])):
+        leg("multinomial", lambda g, size: g.multinomial(n, pvals, size))
+    gen("multinomial (arrays)", lambda g, size: g.multinomial([10, 20], [0.2, 0.3, 0.5]))
+    gen("multinomial (arrays)", lambda g, size: g.multinomial([[10], [20]], [[0.2, 0.3, 0.5], [0.1, 0.1, 0.8]]))
+    gen("multinomial (arrays)", lambda g, size: g.multinomial([10, 20], [0.2, 0.3, 0.5], size=(3, 2)))
+    for alpha in ([1.0, 2.0, 3.0], [0.5, 0.5], [0.01, 0.02, 0.05]):
+        leg("dirichlet", lambda g, size: g.dirichlet(alpha, size))
+    gen("dirichlet", lambda g, size: g.dirichlet([0.01, 0.0, 0.03], size))
+    gen("dirichlet", lambda g, size: g.dirichlet([0.0, 0.0], size))
+    for colors, sample in (([3, 4, 5], 6), ([30, 40, 50], 80), ([3, 4, 5], 12), ([300, 0, 500, 20], 400), ([7], 3), ([0, 0], 0)):
+        for method in ("marginals", "count"):
+            gen("multivariate_hypergeometric", lambda g, size: g.multivariate_hypergeometric(colors, sample, size, method=method))
+    for shape in SHAPES:
+        gen("standard_gamma (float32)", lambda g, size: g.standard_gamma(shape, size, dtype="float32"))
+    leg("tomaxint", lambda g, size: g.tomaxint(size))
+
+
+def on_the_cup():
+    """What only party.numpy as a whole has: arrays in and out, and the linear algebra."""
+    import party.numpy as cup
+    for theirs, ours, _ in generators():
+        for dtype in ("f4", "f8"):
+            for name, given in (("random", ()), ("standard_normal", ()), ("standard_exponential", ()), ("standard_gamma", (2.5,)), ("standard_gamma", (0.5,))):
+                def fill(g, np):
+                    out = np.empty((7, 30), dtype)
+                    made = getattr(g, name)(*given, dtype=dtype, out=out)
+                    return out if made is out else None
+                tally(f"{name} (out=, {dtype})", exact(fill(theirs, real)) == exact(fill(ours, cup)) and state(theirs.bit_generator) == state(ours.bit_generator))
+        mean, cov = [0.5, -1.0, 2.0], [[2.0, 0.3, 0.1], [0.3, 1.0, 0.2], [0.1, 0.2, 3.0]]
+        for method in ("svd", "eigh", "cholesky"):
+            for size in (None, 5, (2, 3)):
+                run(f"multivariate_normal ({method})", theirs, ours, lambda g: g.multivariate_normal(mean, cov, size, method=method),
+                    state_of=lambda g: state(g.bit_generator))
+        for dtype in ("i1", "f4", "i8", "f8", "U3"):
+            for shape in ((40,), (9, 4), (3, 5, 2)):
+                for axis in range(len(shape)):
+                    def mix(g, np):
+                        x = np.arange(math.prod(shape)).reshape(shape).astype(dtype)
+                        a, b, c = g.permutation(x, axis=axis), g.permuted(x, axis=axis), g.permuted(x)
+                        g.shuffle(x, axis)
+                        g.shuffle(x.T)
+                        return [np.ascontiguousarray(v) for v in (a, b, c, x)]
+                    tally(f"shuffles of arrays ({dtype})", exact(mix(theirs, real)) == exact(mix(ours, cup)) and state(theirs.bit_generator) == state(ours.bit_generator))
+        for size in (None, (), 4, (2, 3)):
+            run("choice (from an array)", theirs, ours, lambda g: g.choice([[1, 2, 3], [4, 5, 6]], size, axis=1), state_of=lambda g: state(g.bit_generator))
+    for theirs, ours, _ in legacies():
+        for size in (None, 5, (2, 3)):
+            run("RandomState.multivariate_normal", theirs, ours, lambda g: g.multivariate_normal([0.5, -1.0], [[2.0, 0.3], [0.3, 1.0]], size), state_of=legacy_state)
+
+
 def main():
+    global mine
     print(f"party/numpy/_rng.py against NumPy {real.__version__}")
-    for part in (seed_sequences, bit_generators, generator_methods, legacy_methods, module_functions, ziggurat_probes):
+    for part in (seed_sequences, bit_generators, generator_methods, legacy_methods, later_methods, module_functions, ziggurat_probes):
         part()
+    alone = dict(TALLY)
+    TALLY.clear()
+    sys.path.insert(0, ROOT)                    # the same once more as party.numpy does it: by its native loops, with arrays of its own
+    import party.numpy as cup
+    mine = cup.random
+    for part in (seed_sequences, bit_generators, generator_methods, legacy_methods, later_methods, module_functions, on_the_cup):
+        part()
+    whole = {"party.numpy: " + name: count for name, count in TALLY.items()}
+    TALLY.clear()
+    TALLY.update(alone)
+    TALLY.update(whole)
     width = max(len(name) for name in TALLY)
     for name, (same, total) in TALLY.items():
         print(f"{name:<{width}}  {same}/{total}{'' if same == total else '   <-- not exact'}")

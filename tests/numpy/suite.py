@@ -42,6 +42,8 @@ NUMPY = pathlib.Path(importlib.util.find_spec("numpy").origin).parent
 USUAL = ["lib/tests", "polynomial/tests", "ma/tests", "linalg/tests", "fft/tests"] + [
     f"_core/tests/test_{name}.py" for name in (
         "umath", "multiarray", "numeric", "ufunc", "indexing", "shape_base", "einsum", "scalarmath", "dtype")]
+PACKAGE, HOME = "numpy", NUMPY             # whose tests these are: tests/scipy/suite.py puts SciPy here
+MORE_FIXTURES = {}                          # fixtures that belong to no file: name -> a function that makes it
 MEMORY = 6 << 20        # kilobytes a test process may have
 
 
@@ -385,6 +387,8 @@ def put_cup_in_place(with_numpy):
     for name in ("linalg", "fft", "random", "exceptions", "dtypes", "char", "strings", "emath", "typing"):
         if name in vars(cup):
             modules[f"numpy.{name}"] = Alias(f"numpy.{name}", [getattr(cup, name)])
+    for name in getattr(cup.random, "_MODULES", ()):
+        modules[f"numpy.random.{name}"] = Alias(f"numpy.random.{name}", [getattr(cup.random, name)])
     for name in ("testing", "ma", "polynomial", "linalg", "fft", "random", "exceptions", "rec", "char", "strings", "emath", "typing"):
         if f"numpy.{name}" in modules:
             setattr(plain, name, modules[f"numpy.{name}"])
@@ -402,7 +406,7 @@ def load(path):
 
     The file is run statement by statement. One that raises is left out; of a class, only the member that did.
     """
-    module = types.ModuleType(".".join(("numpy", *path.relative_to(NUMPY).with_suffix("").parts)))
+    module = types.ModuleType(".".join((PACKAGE, *path.relative_to(HOME).with_suffix("").parts)))
     module.__file__ = str(path)
     module.__package__ = module.__name__.rpartition(".")[0]
     sys.modules[module.__name__] = module
@@ -544,7 +548,7 @@ class Fixtures:
 
     def get(self, name):
         if name not in self.made:
-            self.made[name] = self._own(name) if name in self.known else getattr(self, "_" + name)()
+            self.made[name] = self._own(name) if name in self.known else MORE_FIXTURES[name](self) if name in MORE_FIXTURES else getattr(self, "_" + name)()
         return self.made[name]
 
     def _own(self, name):
@@ -629,7 +633,7 @@ def runs(module, name, cls, function, marks):
 def skipped_by(marks):
     """Whether marks say not to run a test: it is slow, or expected to fail, or a condition holds."""
     for m in marks:
-        if m.name in ("skip", "slow", "xfail") and not (m.name == "xfail" and m.args and not isinstance(m.args[0], str) and not m.args[0]):
+        if m.name in ("skip", "slow", "xslow", "xfail") and not (m.name == "xfail" and m.args and not isinstance(m.args[0], str) and not m.args[0]):
             return True
         if m.name == "skipif" and (m.args or m.kwargs) and (m.args[0] if m.args else m.kwargs.get("condition")):
             return True
@@ -709,7 +713,7 @@ def cause_of(e, path):
     """What to remember of a test's exception: its type and text, and the line of the test and of the cup it came from."""
     frames = traceback.extract_tb(e.__traceback__)
     there = [f for f in frames if f.filename == str(path)]
-    cup = [f for f in frames if "/party/numpy/" in f.filename and not f.filename.endswith("_testing.py")]
+    cup = [f for f in frames if f"/party/{PACKAGE}/" in f.filename and not f.filename.endswith("_testing.py")]
     text = str(e)
     return {"type": type(e).__name__, "text": text[:1500], "line": there[-1].lineno if there else 0, "code": there[-1].line if there else "",
             "cup": f"{os.path.basename(cup[-1].filename)}:{cup[-1].name}" if cup else ""}
@@ -725,7 +729,7 @@ def run_file(path, mode, limit):
             log, seen = pathlib.Path(folder, f"out{attempt}"), pathlib.Path(folder, "done")
             log.touch()
             seen.write_text(json.dumps(done))
-            command = [sys.executable, __file__, "--one", str(path), "--mode", mode, "--done", str(seen), "--log", str(log), "--limit", str(limit)]
+            command = [sys.executable, os.path.abspath(sys.argv[0]), "--one", str(path), "--mode", mode, "--done", str(seen), "--log", str(log), "--limit", str(limit)]
             process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE if attempt == 0 else subprocess.DEVNULL,
                                        cwd=folder, text=True, start_new_session=True)
             why = watch(process, log, limit)
@@ -794,7 +798,7 @@ def group_of(result):
 
 def files_of(names):
     for name in names:
-        path = NUMPY / name
+        path = HOME / name
         if path.is_dir() and path.name != "tests" and (path / "tests").is_dir():
             path = path / "tests"
         yield from sorted(path.glob("test_*.py")) if path.is_dir() else [path]
@@ -820,7 +824,7 @@ def main():
     kinds, everything, sums = ("passed", "failed", "error", "skipped"), [], dict.fromkeys(("passed", "failed", "error", "skipped"), 0)
     print(f"{'file':44}{'passed':>8}{'failed':>8}{'errors':>8}{'skipped':>8}   share of those run")
     for path in files_of(options.files):
-        name = str(path.relative_to(NUMPY))
+        name = str(path.relative_to(HOME))
         results = run_file(path, mode, options.limit)
         everything += [{"file": name, **r} for r in results]
         counts = {k: sum(r["outcome"] == k for r in results) for k in kinds}

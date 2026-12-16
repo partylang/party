@@ -1370,14 +1370,12 @@ def _power_latex(i, arg_str, needs_parens):
 def polyvalfromroots(x, r, tensor=True):
     """The value at x of the polynomial with leading coefficient 1 and roots r."""
     r = _floats(r)
-    if isinstance(x, (tuple, list)):
-        x = np.asarray(x)
-    if isinstance(x, np.ndarray):
-        if tensor:
-            r = r.reshape(r.shape + (1,) * x.ndim)
-        elif x.ndim >= r.ndim:
+    points = np.asarray(x) if isinstance(x, (tuple, list)) else x
+    if isinstance(points, np.ndarray):
+        if not tensor and points.ndim >= r.ndim:
             raise ValueError("x.ndim must be < r.ndim when tensor == False")
-    return np.prod(x - r, axis=0)
+        r = r[(...,) + (None,) * points.ndim] if tensor else r          # each column of roots meets every point
+    return (points - r).prod(axis=0)
 
 
 # ---- Chebyshev series also interpolate, at the points where the error is spread evenly

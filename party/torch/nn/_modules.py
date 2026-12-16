@@ -1555,18 +1555,19 @@ class LazyLinear(_LazyLayer, Linear):
 
     def initialize_parameters(self, input):
         """Takes in_features from an input and draws the weights."""
-        if self.has_uninitialized_params():
-            with torch.no_grad():
-                self.in_features = input.shape[-1]
-                self.weight.materialize((self.out_features, self.in_features))
-                if self.bias is not None:
-                    self.bias.materialize((self.out_features,))
-                self.reset_parameters()
-        if self.in_features == 0:
-            if input.shape[-1] != self.weight.shape[-1]:
-                raise AssertionError(f"The in_features inferred from input: {input.shape[-1]} is not equal to "
-                                     f"in_features from self.weight: {self.weight.shape[-1]}")
-            self.in_features = input.shape[-1]
+        seen = input.shape[-1]
+        if not self.has_uninitialized_params():             # loaded from a state_dict, which says nothing of in_features
+            have = self.weight.shape[-1]
+            if self.in_features == 0 and have != seen:
+                raise AssertionError(f"The in_features inferred from input: {seen} is not equal to in_features from self.weight: {have}")
+            self.in_features = self.in_features or seen
+            return
+        self.in_features = seen
+        shapes = {"weight": (self.out_features, seen), "bias": (self.out_features,)}
+        with torch.no_grad():
+            for name, tensor in self.named_parameters(recurse=False):
+                tensor.materialize(shapes[name])
+            self.reset_parameters()
 
 
 class Bilinear(Module):
@@ -3156,14 +3157,9 @@ class Upsample(Module):
     def __init__(self, size=None, scale_factor=None, mode="nearest", align_corners=None,
                  recompute_scale_factor=None):
         super().__init__()
-        self.name = type(self).__name__
-        self.size = size
-        if isinstance(scale_factor, tuple):
-            self.scale_factor = tuple(float(factor) for factor in scale_factor)
-        else:
-            self.scale_factor = float(scale_factor) if scale_factor else None
-        self.mode, self.align_corners = mode, align_corners
-        self.recompute_scale_factor = recompute_scale_factor
+        by = tuple(map(float, scale_factor)) if isinstance(scale_factor, tuple) else float(scale_factor) if scale_factor else None
+        self.name, self.size, self.scale_factor = type(self).__name__, size, by
+        self.mode, self.align_corners, self.recompute_scale_factor = mode, align_corners, recompute_scale_factor
 
     def forward(self, input):
         return F.interpolate(input, self.size, self.scale_factor, self.mode, self.align_corners,

@@ -20,6 +20,7 @@ party = "party.cli:main"
 
 [tool.setuptools]
 packages = ["party", "party.torch", "party.torch.nn", "party.numpy"]
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 
 [tool.setuptools.package-data]
 party = ["lib/*.py", "boostsite/*.py"]

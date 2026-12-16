@@ -1059,6 +1059,21 @@ class _Flags:
         return "\n".join(f"  {n} : {getattr(self, n.lower())}" for n in ("C_CONTIGUOUS", "F_CONTIGUOUS", "OWNDATA", "WRITEABLE", "ALIGNED", "WRITEBACKIFCOPY"))
 
 
+def _must_fit(value, shape):
+    """Raises the error of an assignment whose value does not spread over the place, when the place is empty and nothing
+    else would notice."""
+    have = asarray(value).shape
+    while len(have) > len(shape) and have[0] == 1:
+        have = have[1:]
+    if len(have) > len(shape) or _b.any(n != 1 and n != m for n, m in zip(have[::-1], shape[::-1])):
+        raise ValueError(f"could not broadcast input array from shape {asarray(value).shape} into shape {tuple(shape)}")
+
+
+def _is_truth(p):
+    """Whether a part of an index is a single true or false."""
+    return isinstance(p, (_b.bool, bool_)) or isinstance(p, ndarray) and not p.shape and p.dtype.kind == "b"
+
+
 class _Methods:
     """What an ndarray and a scalar can do that is written in Python. The types themselves are
     made by _front.py, which does the commonest things without any Python; these are put on them
@@ -1423,11 +1438,11 @@ class _Methods:
             return _wide.field(self, index)
         if type(index) is tuple and _b.any(type(p) is tuple for p in index):            # rows of places
             index = tuple(array(p, dtype=None if p else int64) if type(p) is tuple else p for p in index)
-        if isinstance(index, (_b.bool, bool_)) and self.shape:
+        if isinstance(index, (_b.bool, bool_)):
             return self[None][slice(0, 1 if index else 0)].copy()
-        if type(index) is tuple and _b.any(isinstance(p, (_b.bool, bool_)) for p in index) and _b.all(
-                p is None or p is Ellipsis or isinstance(p, (slice, _b.bool, bool_)) for p in index):
-            return self._with_truths(index)
+        if type(index) is tuple and _b.any(_is_truth(p) for p in index):
+            window, places = self._truths_as_places(index)
+            return window[places]
         if not self.shape:
             if type(index) is tuple and not index:
                 return _scalar_of(self)
@@ -1454,18 +1469,22 @@ class _Methods:
 
     __class_getitem__ = classmethod(_types.GenericAlias)                # np.ndarray[shape, dtype], for those who write types
 
-    def _with_truths(self, index):
-        """a[..., True, False, ...]: one more dimension for them all, of length 1 when all are true and else 0."""
-        flags = [i for i, p in enumerate(index) if isinstance(p, (_b.bool, bool_))]
-        together = flags[-1] - flags[0] == len(flags) - 1
-        rest = [p for p in index if not isinstance(p, (_b.bool, bool_))]
-        at = flags[0] if together else 0
-        if _b.any(p is Ellipsis for p in rest[:at]):        # each of the parts after it stands for one dimension
-            at = -1 - len(rest[at:])
-        out = expand_dims(self[tuple(rest)], at)
-        keep = [slice(None)] * out.ndim
-        keep[at] = slice(0, 1 if _b.all(index[i] for i in flags) else 0)
-        return out[tuple(keep)].copy()
+    def _truths_as_places(self, index):
+        """(window, index) that mean a[index] when some of its parts are a single true or false: each of those gets a
+        dimension of length 1 of its own, and takes its place 0, or no place at all when it is false."""
+        window, places = [], []
+        for p in index:
+            if _is_truth(p):
+                window.append(None)
+                places.append(zeros(1 if p else 0, int64))
+                continue
+            places.append(p)
+            if p is Ellipsis:
+                window.append(p)
+            elif p is not None:
+                taken = asarray(p) if isinstance(p, (list, ndarray)) else None
+                window += [slice(None)] * (taken.ndim if taken is not None and taken.dtype.kind == "b" else 1)
+        return self[tuple(window)], tuple(places)
 
     def _setitem(self, index, value):
         if self.dtype._t == 14:
@@ -1476,13 +1495,13 @@ class _Methods:
                 return
         if type(index) is tuple and _b.any(type(p) is tuple for p in index):
             index = tuple(array(p, dtype=None if p else int64) if type(p) is tuple else p for p in index)
+        if _b.any(_is_truth(p) for p in (index if type(index) is tuple else (index,))):
+            window, places = self._truths_as_places(index if type(index) is tuple else (index,))
+            window[places] = value
+            return
         if not self.shape:
             given = index if type(index) is tuple else (index,)
             if not _b.all(p is None or p is Ellipsis for p in given):
-                if isinstance(index, (_b.bool, bool_)) or isinstance(index, _OURS) and index.dtype.kind == "b" and not index.shape:
-                    if index:
-                        self[...] = value
-                    return
                 raise IndexError(f"too many indices for array: array is 0-dimensional, but {len(given)} were indexed")
             plan = ("window", 0, [], [])
         else:
@@ -1490,6 +1509,7 @@ class _Methods:
         if plan[0] == "window":
             target = self._window(*plan[1:])
             if not target.size:
+                _must_fit(value, target.shape)
                 return
             value = _to_be_put(value, target.dtype)
             if value.dtype._t == 14 or target.dtype._t == 14:
@@ -1513,6 +1533,9 @@ class _Methods:
         else:
             target = self if _f_in_order(self) else _f_cast(self, self.dtype._t)
             places = _index_places(self.shape, index)
+            if not places.size:
+                _must_fit(value, places.shape)
+                return
             _f_put_flat(target.reshape(-1), places, _for_places(value, places, self.dtype).reshape(-1))
         if target is not self:
             self[...] = target

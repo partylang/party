@@ -1029,6 +1029,8 @@ def set_readonly(a: int, yes: int):
 def _noted(op: int) -> int:
     """After a loop: what the processor noted in it, told as the user wants it. 0, or -1 with an error raised."""
     f = __c("pk_fp_take") & __load64(ST + S_FPMASK)
+    if op % 400 == ABS + 100:           # a length always has an answer: the loop for complex numbers divides 0 by 0 and throws that away
+        f = f & 14
     if f == 0:
         return 0
     args = __c("malloc", 16)

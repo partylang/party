@@ -686,14 +686,9 @@ def rollaxis(a, axis, start=0):
         start += n
     if not 0 <= start < n + 1:
         raise np.exceptions.AxisError(f"'start' arg requires {-n} <= start < {n + 1}, but {start} was passed in")
-    if axis < start:
-        start -= 1
-    if axis == start:
-        return a[...]
-    axes = list(range(n))
-    axes.remove(axis)
-    axes.insert(start, axis)
-    return np.transpose(a, axes)
+    to = start - (axis < start)             # counted without the axis that moves
+    others = [d for d in range(n) if d != axis]
+    return a[...] if to == axis else np.transpose(a, others[:to] + [axis] + others[to:])
 
 
 def fliplr(m):

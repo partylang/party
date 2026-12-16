@@ -432,13 +432,10 @@ class format:
 
     def isfileobj(f):
         """Whether f is a file of the system's."""
-        if not isinstance(f, (_io.FileIO, _io.BufferedReader, _io.BufferedWriter)):
-            return False
-        try:
-            f.fileno()
-        except OSError:
-            return False
-        return True
+        if isinstance(f, (_io.FileIO, _io.BufferedReader, _io.BufferedWriter)):
+            with _contextlib.suppress(OSError):             # one over memory has no number
+                return f.fileno() is not None
+        return False
 
 
 for _name, _value in list(vars(format).items()):
@@ -1212,20 +1209,15 @@ class StringConverter:
             return self.default
 
     def _strict_call(self, value):
-        try:
+        with _contextlib.suppress(ValueError, *([OverflowError] if self.func is int else [])):
             made = self.func(value)
             if self.func is int:
-                try:
-                    np.array(value, dtype=self.type)
-                except OverflowError:
-                    raise ValueError from None
+                np.array(value, dtype=self.type)            # too big for the dtype is as wrong as no number
             return made
-        except ValueError:
-            if value.strip() in self.missing_values:
-                if not self._status:
-                    self._checked = False
-                return self.default
-            raise ValueError(f"Cannot convert string '{value}'") from None
+        if value.strip() not in self.missing_values:
+            raise ValueError(f"Cannot convert string '{value}'")
+        self._checked = self._checked and bool(self._status)
+        return self.default
 
     def __call__(self, value):
         return self._callingfunction(value)

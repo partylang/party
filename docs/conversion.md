@@ -275,3 +275,5 @@ Accelerator limits, measured or known:
 - **2026-12-15** System modules: defining a function twice is an error, and the message about functions that could not be exported says why for each.
 - **2026-12-16** `bench/cups/`: fifteen whole programs run on NumPy and PyTorch and on the cups. It showed at once what single operations had not: the first random number cost 0.14 s (tables worked out each time; now a file).
 - **2026-12-16** `party.numpy` passes 96% of the NumPy tests in the chosen files, from 28%: arrays of objects, text, dates and records, types derived from arrays, floating-point warnings and `errstate`, `ma`, `polynomial`, `testing`, `char`, `strings`.
+- **2026-12-16** `party.numpy`: an index with a single true or false in it (`a[True, 0]`, `a[np.False_] = x`) means what it means in NumPy. Before, `a[False] = x` wrote to the first row, and a value that does not fit an empty place was taken without an error. 9,696 cases (`tests/numpy/truths.py`), none different. `abs()` of complex numbers no longer warns of an invalid value.
+- **2026-12-16** `THIRD-PARTY-NOTICES.md`: whose published coefficients the cups use, and the licenses.

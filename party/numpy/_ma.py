@@ -837,12 +837,12 @@ class MaskedArray(np.ndarray):
 
     def _set_dtype(self, dtype):
         super()._set_dtype(dtype)
-        if self._mask is not nomask:
-            self._mask = self._mask.view(make_mask_descr(dtype), np.ndarray)
-            try:
-                self._mask = self._mask.reshape(self.shape)
-            except (AttributeError, TypeError):
-                pass
+        if self._mask is nomask:
+            return
+        mask = self._mask.view(make_mask_descr(dtype), np.ndarray)      # a field of a record has a mask of its own
+        with _contextlib.suppress(AttributeError, TypeError):
+            mask = mask.reshape(self.shape)
+        self._mask = mask
 
     @property
     def dtype(self):

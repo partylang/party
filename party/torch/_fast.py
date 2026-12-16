@@ -27,6 +27,21 @@ def _again(general, inputs, g, out=None):
     return [next(found) if isinstance(x, Tensor) and x._wants else None for x in inputs]
 
 
+def matrix_on_its_side(general, input, weight, bias):
+    """linear for an x of two dimensions whose rows do not follow one another."""
+    if bias is None:
+        return _ops.matmul(input, weight.t())
+    made = _linear(input._a, weight._a, _ordered(bias._a))
+    if not _STATE["grad"]:
+        return _wrap(made)
+
+    def back(g):
+        other = weight.t()
+        return (_ops._first_back(g, input, other) if input._wants else None, _ops._second_back(g, input, other).t() if weight._wants else None,
+                g.sum(0) if bias._wants else None)
+    return _made(made, "AddmmBackward0", (input, weight, bias), back, (input, weight))
+
+
 def linear(general):
     def fn(input, weight, bias=None):
         x, w = input._a, weight._a
@@ -34,8 +49,17 @@ def linear(general):
         if not ((d is _F4 or d is _F8) and w.dtype is d and w.ndim == 2 and x.ndim >= 2 and x.shape[-1] == w.shape[1] and x.size
                 and (bias is None or bias._a.dtype is d and bias._a.ndim == 1 and bias._a.shape[0] == w.shape[0])):
             return general(input, weight, bias)
+        turned = x.ndim > 2 and not _in_order(x)
+        if turned and not weight._wants:                    # table by table, as matmul has it
+            made = _ops.matmul(input, weight.t())
+            return made if bias is None else made + bias
+        if x.ndim == 2 and not _in_order(x):                # a table on its side goes to the product as it lies
+            return matrix_on_its_side(general, input, weight, bias)
         x = _ordered(x)
-        made = _linear(x, w, None if bias is None else _ordered(bias._a))
+        if turned and bias is not None:                     # the product first and then the bias, two roundings
+            made = _linear(x, w, None) + bias._a
+        else:
+            made = _linear(x, w, None if bias is None else _ordered(bias._a))
         if not _STATE["grad"]:
             return _wrap(made)
         wants = (1 if input._wants else 0) | (2 if weight._wants else 0) | (4 if bias is not None and bias._wants else 0)

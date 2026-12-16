@@ -80,12 +80,13 @@ the same machine:
 
 | | Cases | Identical | To rounding | Different |
 |---|---:|---:|---:|---:|
-| `core.py`: each operation, its gradient, the gradient of that, changes in place, errors, printed text | 1,110 | 1,045 | 64 | 1 |
-| `whole.py`: every layer and loss with its first weights, output and gradients; 17 optimizers over 10 steps; schedules; small networks trained | 290 | 194 | 95 | 1 |
-| `layers.py`: convolutions, pooling, batch norm and recurrent layers with random options, all gradients and some second derivatives | 1,050 | 835 | 215 | |
+| `core.py`: each operation, its gradient, the gradient of that, changes in place, errors, printed text | 1,110 | 1,058 | 51 | 1 |
+| `whole.py`: every layer and loss with its first weights, output and gradients; 17 optimizers over 10 steps; schedules; small networks trained | 290 | 199 | 90 | 1 |
+| `layers.py`: convolutions, pooling, batch norm and recurrent layers with random options, all gradients and some second derivatives | 1,400 | 1,127 | 273 | |
+| `linear.py`: linear layers and products of tables that lie in memory in every way, with gradients | 864 | 864 | | |
 | `complex.py`: gradients of functions of complex numbers, to 1e-12 | 48 | | 48 | |
 | `views.py`: changes in place to views, hooks | 35 | 35 | | |
-| `more.py`: `torch.linalg`, `fft`, `special` and the rest of the functions, with gradients and second derivatives | 2,945 | 2,650 | 295 | |
+| `more.py`: `torch.linalg`, `fft`, `special` and the rest of the functions, with gradients and second derivatives | 2,945 | 2,684 | 261 | |
 | `draws.py`: the native random draws and what is drawn after them | 1,408 | 1,408 | | |
 | `engine.py`: errors on the way back, runs within runs, deep and wide graphs | 16 | 16 | | |
 | `rng.py`: random numbers and generator states | 34,835 | 34,835 | | |

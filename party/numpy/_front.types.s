@@ -3139,12 +3139,27 @@ _pk_runs_of:
     .text
 
 // pk_chain_<kind>(x0 to, x1 a, x2 a's step, x3 b, x4 b's step, x5 how many): the sum of a * b, each
-// product fused into the sum so far, one after the other
-.macro CHAIN T, R
+// product fused into the sum so far, one after the other. Where both lie one number after the other
+// PyTorch's compiler made products four float32 (eight float64) at a time, each rounded before it is
+// added, and fused only what is left over.
+.macro CHAIN T, R, ITEM, BLOCK
     .globl _pk_chain_\T
     .p2align 4
 _pk_chain_\T:
     movi d0, #0
+    cbz x5, 9f
+    cmp x2, #\ITEM
+    ccmp x4, #\ITEM, #0, eq
+    b.ne 1f
+    and x6, x5, #-\BLOCK
+    sub x5, x5, x6
+    cbz x6, 1f
+2:  ldr \R\()1, [x1], #\ITEM
+    ldr \R\()2, [x3], #\ITEM
+    fmul \R\()1, \R\()1, \R\()2
+    fadd \R\()0, \R\()0, \R\()1
+    subs x6, x6, #1
+    b.ne 2b
     cbz x5, 9f
 1:  ldr \R\()1, [x1]
     ldr \R\()2, [x3]
@@ -3156,8 +3171,8 @@ _pk_chain_\T:
 9:  str \R\()0, [x0]
     ret
 .endm
-    CHAIN f4, s
-    CHAIN f8, d
+    CHAIN f4, s, 4, 4
+    CHAIN f8, d, 8, 8
 
 // pk_trues(x0 to, x1 trues and falses, x2 how many) -> how many are true: the places of the
 // true ones, as 64-bit whole numbers. `to` has room for one more than it keeps.

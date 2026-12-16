@@ -6717,7 +6717,7 @@ def _product(t: int, more: int, ta: int, tb: int, m: int, n: int, k: int, a: int
 
 def n_linear(self: int, args: int, nargs: int) -> int:
     """linear(x, w, b): x @ w.T + b. x is rows of n in order, w is m by n, b is m or None; all
-    float32 or all float64."""
+    float32 or all float64. With two dimensions x may also lie on its side."""
     x = __load64(args)
     w = __load64(args + 8)
     b = __load64(args + 16)
@@ -6740,16 +6740,29 @@ def n_linear(self: int, args: int, nargs: int) -> int:
     if rows == 0 or m == 0:
         return out
     turned = 112 if lay == 111 else 111
+    side = 111
+    ldx = n
+    if nd == 2 and __load64(x + FLAGS) & 1 == 0:            # a table whose rows do not follow one another: on its side, or copied
+        side = _table(x, tmp)
+        ldx = __load64(tmp)
+        if side == 0:
+            x = cast(x, t)
+            side = 111
+            ldx = n
+        else:
+            __c("Py_IncRef", x)
+    else:
+        __c("Py_IncRef", x)
     if n == 0:
         __c("memset", z, 0, rows * m * item)
     elif _given(b):                         # PyTorch starts from the bias and adds the product to it
         row = __load64(b + DATA)
         for r in range(rows):
             __c("memcpy", z + r * m * item, row, m * item)
-        _product(t, 1, 111, turned, rows, m, n, __load64(x + DATA), n, __load64(w + DATA), ldw, z)
-        return out
+        _product(t, 1, side, turned, rows, m, n, __load64(x + DATA), ldx, __load64(w + DATA), ldw, z)
     else:
-        _product(t, 0, 111, turned, rows, m, n, __load64(x + DATA), n, __load64(w + DATA), ldw, z)
+        _product(t, 0, side, turned, rows, m, n, __load64(x + DATA), ldx, __load64(w + DATA), ldw, z)
+    __c("Py_DecRef", x)
     return out
 
 
@@ -9901,13 +9914,16 @@ def n_best(self: int, args: int, nargs: int) -> int:
 
 
 def _t_length(a: int) -> int:
-    """The root of the sum of the squares of everything."""
-    squares = _any2(MUL, a, a, False, False)
-    total = reduce(1, squares, (1 << __load64(a + ND)) - 1, 0, -1)
-    __c("Py_DecRef", squares)
-    out = _any1(SQRT, total, False)
-    __c("Py_DecRef", total)
-    return _as_tensor(out)
+    """The root of the sum of the squares of everything, for numbers in order; 0 when Python has to do it."""
+    if __load64(a + FLAGS) & 1 == 0:
+        return 0
+    t = __load64(a + TYPE)
+    o = _new(0, 0, t)
+    if t == F4:
+        __c("pk_norm_f4", __load64(o + DATA), __load64(a + DATA), __load64(a + SIZE))
+    else:
+        __c("pk_norm_f8", __load64(o + DATA), __load64(a + DATA), __load64(a + SIZE))
+    return _tensor_of(o)
 
 
 def _t_parts(code: int, o: int, a: int, args: int, nargs: int) -> int:

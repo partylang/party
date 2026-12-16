@@ -1649,6 +1649,9 @@ def _added(a, squares):
 def _length(a, axes):
     """The square root of the sum of squares over these dimensions, added in PyTorch's order."""
     nd = a.ndim
+    if len(axes) == nd and not _np._f_in_order(a):          # of everything: in the order it lies in memory
+        turned = a.transpose(sorted(range(nd), key=lambda d: -a.strides[d]))
+        a = turned if _np._f_in_order(turned) else a
     last = [nd - 1 - i for i in range(len(axes))]
     rest = [d for d in range(nd) if d not in axes]
     if sorted(axes, reverse=True) == last and _np._f_in_order(a) and a.dtype.kind == "f" and a.dtype.name != "float16":
@@ -1661,9 +1664,13 @@ def _length(a, axes):
         total = sums[..., 0]
         for j in range(1, lanes):
             total = total + sums[..., j]
+        from ._special import _together
+        plain = cut + 4 if lanes == 8 and n - cut >= 4 else cut     # four left-over float32 go together, each square rounded
+        total = _np.asarray(total)
         for j in range(cut, n):
-            total = total + rows[..., j] * rows[..., j]
-        return _np.sqrt(_np.asarray(total))
+            side = _np.asarray(rows[..., j])
+            total = total + side * side if j < plain else _np.asarray(_together(_np.ascontiguousarray(side), _np.ascontiguousarray(side), _np.ascontiguousarray(total)))
+        return _np.sqrt(_np.asarray(total)).reshape([a.shape[d] for d in rest])
     size = _size(a) if a.dtype.kind == "c" else a
     wide = size.astype("float32") if size.dtype.name == "float16" else size
     moved = _np.ascontiguousarray(wide.transpose(list(axes) + rest)).reshape([-1] + [a.shape[d] for d in rest])

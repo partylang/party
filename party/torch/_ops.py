@@ -545,13 +545,8 @@ def norm(input, p="fro", dim=None, keepdim=False, out=None, dtype=None):
         raise RuntimeError("linalg.vector_norm: Expected a floating point or complex tensor as input. Got Long")
     axes = _axes(dim, input.ndim)
     if p in ("fro", None, 2, 2.0):
-        shape = input._a.shape
-        x = input._a
-        result = _array(_np.sqrt(_np.sum(x * x if input.dtype.category == 2 else _np.absolute(x) ** 2, axis=axes, keepdims=keepdim)) if shape else _np.absolute(x))
-
-        def back(g, o):
-            return ((input / _open(o, shape, axes, keepdim)).masked_fill(_open(o, shape, axes, keepdim) == 0, 0) * _open(g, shape, axes, keepdim),)
-        return _made(result, "NormBackward1" if dim is not None else "NormBackward0", (input,), back, (input,), keep=True)
+        from ._linalg import vector_norm            # (adds in PyTorch's order)
+        return vector_norm(input, 2, None if dim is None else axes, keepdim)
     size = input.abs()
     if p in (inf, "inf"):
         return size.amax(axes, keepdim)
@@ -1509,6 +1504,13 @@ def isin(elements, test_elements):
 
 def matmul(input, other, *, out=None):
     a, b = input._a, other._a
+    if b.ndim == 2 and a.ndim > 2 and a.size and b.size and a.shape[-1] == b.shape[0] and a.dtype is b.dtype and not _np._f_in_order(a):
+        if other._wants:                    # PyTorch makes one long table of them when the second is being trained,
+            return matmul(input.reshape(-1, a.shape[-1]), other).reshape(*a.shape[:-1], b.shape[1])
+        rows = input.reshape(-1, *a.shape[-2:])     # and goes table by table when not
+        if a.itemsize not in a.strides[-2:] and a.shape[-2] * a.shape[-1] * b.shape[1] >= 400:
+            rows = rows.contiguous()                # (no row and no column lies in one piece: it is copied first)
+        return matmul(rows, other.expand(rows._a.shape[0], *b.shape)).reshape(*a.shape[:-1], b.shape[1])
     made = _t._matmul(a, b)
     if made is not None:
         return _recorded_product(input, other, made)
@@ -1533,6 +1535,21 @@ def matmul(input, other, *, out=None):
     return _recorded_product(input, other, _array(made))
 
 
+def _by_columns(t):
+    """Whether a table lies in memory column after column."""
+    a = t._a
+    return a.strides[0] == a.itemsize and a.strides[1] == a.itemsize * _b.max(a.shape[0], 1) and not _np._f_in_order(a)
+
+
+def _first_back(g, x, y):
+    """The gradient of x in x @ y, two tables: turned when x is, as PyTorch works it out (the last bit can depend on it)."""
+    return matmul(y, g.t()).t() if _by_columns(x) else matmul(g, y.t())
+
+
+def _second_back(g, x, y):
+    return matmul(g.t(), x).t() if _by_columns(y) else matmul(x.t(), g)
+
+
 def _recorded_product(input, other, made):
     """The array `made`, input @ other, as a tensor with its gradient."""
     a, b = input._a, other._a
@@ -1551,10 +1568,10 @@ def _recorded_product(input, other, made):
                     _reduce_to(matmul(x.mT, g.unsqueeze(-1)).squeeze(-1), y.shape) if other._wants else None)
         gx = gy = None
         if input._wants:
-            gx = _reduce_to(matmul(g, y.mT), x.shape)
+            gx = _first_back(g, x, y) if x.ndim == y.ndim == 2 else _reduce_to(matmul(g, y.mT), x.shape)
         if other._wants:
-            if y.ndim == 2 and x.ndim > 2:
-                gy = matmul(x.reshape(-1, x.shape[-1]).t(), g.reshape(-1, g.shape[-1]))
+            if y.ndim == 2:
+                gy = _second_back(g.reshape(-1, g.shape[-1]), x.reshape(-1, x.shape[-1]), y)
             else:
                 gy = _reduce_to(matmul(x.mT, g), y.shape)
         return gx, gy

@@ -7,6 +7,9 @@ command, and a playground for trying your own code:
 python3 demos/playground/server.py      # then open http://127.0.0.1:8777
 ```
 
+The [notebooks](notebooks/README.md) race NumPy and PyTorch programs against Party's cups
+of them: a GPT that writes Shakespeare, a network that reads digits, the Mandelbrot set.
+
 The [playground](playground/README.md) runs any Python program under CPython
 and as a Party binary side by side and shows both times.
 

@@ -4877,7 +4877,8 @@ l_c_mean_back_plane:
 .set C_R_C0, 24         // (LSTM)
 .set C_R_WI, 32         // the weights: G * H, I
 .set C_R_WH, 40         // and G * H, H, for G gates: LSTM 4 (in, forget, new, out), GRU 3 (reset,
-.set C_R_BI, 48         // update, new), plain 1. The two biases, G * H, or 0
+.set C_R_BI, 48         // update, new), plain 1. The two biases, G * H, or 0; the first one's address plus 1
+                        // says that it is added to the product of the input and the weights, not its start
 .set C_R_BH, 56
 .set C_R_T, 64
 .set C_R_B, 72
@@ -5076,6 +5077,7 @@ l_c_rnn_input:
     stp x9, x5, [sp]
 1:  ldr x24, [x19, #C_R_BI]
     cbz x24, 3f
+    tbnz x24, #0, 4f
     mov x12, x21
 2:  mov x9, x24
     mov x11, x22
@@ -5085,6 +5087,19 @@ l_c_rnn_input:
     bl _pk_sgemm_more
     C_DONE
 3:  bl _pk_sgemm
+    C_DONE
+4:  bl _pk_sgemm                    // the product first, and then the bias on every row of it
+    sub x24, x24, #1
+5:  mov x9, x24
+    mov x10, x22
+6:  ldr s0, [x23]
+    ldr s1, [x9], #4
+    fadd s0, s0, s1
+    str s0, [x23], #4
+    subs x10, x10, #1
+    b.ne 6b
+    subs x21, x21, #1
+    b.ne 5b
     C_DONE
 
 // weights (G * H rows, as many columns as the field `many` says) turned, into x0: the products go

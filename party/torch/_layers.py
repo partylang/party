@@ -272,6 +272,7 @@ def recurrent(general):
         weights = [getattr(self, name) for name in self._all_weights[place]]
         if reaching is not None or self.proj_size or not _usual(data, *states, *weights) or data._a.ndim != 3:
             return general(self, data, states, reaching, place, backwards)
+        late = not _in_order(data._a)           # PyTorch adds the input's bias last when the batch comes first (see linear in _fast.py)
         if backwards:
             data = data.flip(0)
         loop, loop_back, kept, name = _KINDS[self.mode]
@@ -279,15 +280,16 @@ def recurrent(general):
         x, *first = (_ordered(t._a) for t in (data, *states))
         h0, c0 = first if len(first) == 2 else (first[0], None)
         w = [_ordered(t._a) for t in weights] + [None] * (4 - len(weights))
+        given = [*w[:2], _np._f_address(w[2]) + 1, w[3]] if late and w[2] is not None else w        # (w keeps the numbers alive)
         T, B, size = x.shape
         H = h0.shape[-1]
         y, work = _new((T, B, H), _F4), _new((T * B * H * kept,), _F4)
         cn = None if c0 is None else _new((B, H), _F4)
-        fields = (h0, c0, *w, T, B, size, H, work, cn)
+        fields = (h0, c0, *given, T, B, size, H, work, cn)
         _net(loop, x, y, *fields, *(0,) * 10)
         told = []                       # the gradient of the last cell state, which comes by itself
 
-        def back(g):
+        def back(g, held=w):            # (the fields have only the address of the bias)
             gc = told.pop() if told else None
             if _STATE["grad"]:
                 return _steps_again(self, general, inputs, len(states), place, g, gc)

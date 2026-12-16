@@ -165,6 +165,7 @@ annotations.
 - **Cups**: Party's own versions of libraries, under the same names. The same programs with the
   same output run 2.3× as fast on [party.numpy](docs/numpy.md) as on NumPy (ten programs) and
   5.3× as fast on [party.torch](docs/torch.md) as on PyTorch (five): [the table](docs/performance.md#the-cups).
+  See them race in the [notebooks](demos/notebooks/README.md): a GPT that writes Shakespeare 2× sooner, letter for letter the same.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.
 - **Classes included.** A method that loops is compiled when it is first called

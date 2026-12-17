@@ -21,6 +21,7 @@ import struct
 
 from . import ir
 from .kernels import KernelMixin, ProvenMixin
+from .nodes import MatchAs, MatchMapping, MatchStar, TypeAlias
 from .lower_class import ClassMixin
 from .lower_data import DataMixin
 from .lower_match import MatchMixin
@@ -114,9 +115,9 @@ def bound_names(node):
             names.add((n.asname or n.name).split(".")[0])
         elif isinstance(n, (ast.Global, ast.Nonlocal)):
             names.update(n.names)
-        elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name:
+        elif isinstance(n, (ast.ExceptHandler, MatchAs, MatchStar)) and n.name:
             names.add(n.name)
-        elif isinstance(n, ast.MatchMapping) and n.rest:
+        elif isinstance(n, MatchMapping) and n.rest:
             names.add(n.rest)
     return names
 
@@ -385,7 +386,7 @@ class Lowerer(GenMixin, DataMixin, ClassMixin, ModuleMixin, FnMixin, MatchMixin,
                 self.declare_class(st)
             elif isinstance(st, ast.FunctionDef):
                 self.funcs[st.name] = self.template(st)
-            elif isinstance(st, ast.TypeAlias):
+            elif isinstance(st, TypeAlias):
                 self.stmt_TypeAlias(st)     # the annotations of the functions below may use it
             elif isinstance(st, (ast.Import, ast.ImportFrom)):
                 self.bind_import(st)    # classes and functions below may refer to what it brings in

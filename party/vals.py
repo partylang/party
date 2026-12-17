@@ -4,6 +4,7 @@ import copy
 import collections
 import os
 
+from .nodes import Match, MatchAs, MatchStar
 from .typesys import INT, CompileError, mangle
 
 # Object layout, see rt.py.
@@ -440,7 +441,7 @@ class Async(ast.NodeTransformer):
             st.finalbody = self.body(st.finalbody, value_tasks)
             for h in st.handlers:
                 h.body = self.body(h.body, value_tasks)
-        elif isinstance(st, ast.Match):
+        elif isinstance(st, Match):
             st.subject = self.hoist(st.subject, pre)
             for case in st.cases:
                 case.body = self.body(case.body, value_tasks)
@@ -746,7 +747,7 @@ def stored_names(stmts):
             names.add(n.name)
         elif isinstance(n, ast.FunctionDef):    # a nested def is a local variable holding a function
             names.add(n.name)
-        elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:    # names a pattern binds
+        elif isinstance(n, (MatchAs, MatchStar)) and n.name:    # names a pattern binds
             names.add(n.name)
         elif isinstance(n, ast.Global):
             declared_global.update(n.names)

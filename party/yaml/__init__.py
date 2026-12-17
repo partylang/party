@@ -3,6 +3,12 @@
     import party.yaml as yaml
     yaml.safe_load(text), yaml.safe_dump(data), yaml.load(text, Loader=yaml.FullLoader) ...
 """
+import sys as _sys
+
+if _sys.version_info < (3, 11):
+    raise ImportError("party.yaml needs Python 3.11 or newer, and this is Python %d.%d. Apple's python3 is 3.9: install a newer one "
+                      "from python.org or with `brew install python`. (The compiler itself runs on 3.9.)" % _sys.version_info[:2])
+
 import io
 
 from . import _quick, loader          # (yaml.loader; `loader` is also the name of an argument below)

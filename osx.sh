@@ -15,8 +15,8 @@ set -e
 MODE="${1:-build}"
 case "$MODE" in build|notarize) ;; *) echo "osx.sh: unknown mode '$MODE' (build | notarize)" >&2; exit 2 ;; esac
 
-export NOTARY_TOOL_KEYCHAIN_PROFILE="${NOTARY_TOOL_KEYCHAIN_PROFILE:-ciign}"
-INSTALLER_IDENTITY="${INSTALLER_IDENTITY:-Developer ID Installer: CIIGN LLC (VB3DPD2466)}"
+export NOTARY_TOOL_KEYCHAIN_PROFILE="${NOTARY_TOOL_KEYCHAIN_PROFILE:-camouflage}"
+INSTALLER_IDENTITY="${INSTALLER_IDENTITY:-Developer ID Installer: Camouflage Networks, Inc. (L9JA79SL8T)}"
 APP_NAME="Party"
 BUNDLE_ID="org.partylang.party"
 PREFIX="/usr/local"

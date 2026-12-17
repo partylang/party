@@ -23,6 +23,7 @@ runs instead (see autorun.py).
 import ast
 
 from .ir import MOST_PARAMS
+from .nodes import Match
 
 ALLOWED = {"len", "range", "abs", "min", "max", "sum", "sorted", "reversed", "enumerate", "zip", "int", "str",
            "float", "bool", "list", "dict", "any", "all", "map", "filter", "ord", "round", "repr"}
@@ -32,7 +33,7 @@ READ_METHODS = {"index", "count", "copy"}
 SCALARS = ("int", "bool", "str", "float")
 FORBIDDEN = (ast.Try, ast.With, ast.Global, ast.Nonlocal, ast.Yield, ast.YieldFrom, ast.Await, ast.Import,
              ast.ImportFrom, ast.ClassDef, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.Delete,
-             ast.NamedExpr, ast.Starred, ast.Set, ast.SetComp, ast.Match)
+             ast.NamedExpr, ast.Starred, ast.Set, ast.SetComp, Match)
 
 
 def type_name(node):

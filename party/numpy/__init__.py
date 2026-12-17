@@ -16,6 +16,12 @@ arrays are copied over, NumPy does the work, the answer is copied back, and
 `party.numpy.fallbacks` remembers which names went that way. Without NumPy
 such a name raises an error that says so.
 """
+import sys as _sys
+
+if _sys.version_info < (3, 11):
+    raise ImportError("party.numpy needs Python 3.11 or newer, and this is Python %d.%d. Apple's python3 is 3.9: install a newer one "
+                      "from python.org or with `brew install python`. (The compiler itself runs on 3.9.)" % _sys.version_info[:2])
+
 import builtins as _b
 import functools as _functools
 import importlib as _importlib

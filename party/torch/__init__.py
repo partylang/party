@@ -13,6 +13,12 @@ loaders and the random numbers are Python on top, each in a file of its own.
 
 What is not here raises an error that says so; nothing is silently different.
 """
+import sys as _sys
+
+if _sys.version_info < (3, 11):
+    raise ImportError("party.torch needs Python 3.11 or newer, and this is Python %d.%d. Apple's python3 is 3.9: install a newer one "
+                      "from python.org or with `brew install python`. (The compiler itself runs on 3.9.)" % _sys.version_info[:2])
+
 import builtins as _b
 import ctypes as _ctypes
 import os as _os

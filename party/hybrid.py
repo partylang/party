@@ -100,6 +100,13 @@ def library():
     return None
 
 
+def library_folders():
+    """Linker options that say where a program finds that library when it starts. Apple's Python, and some others, name
+    it relative to such a folder ("@rpath/Python3.framework/..."); a Python that gives a full path has no use for them."""
+    cfg = sysconfig.get_config_vars()
+    return [f"-Wl,-rpath,{folder}" for folder in dict.fromkeys((cfg.get("PYTHONFRAMEWORKPREFIX"), cfg.get("LIBDIR"))) if folder]
+
+
 def compile_parts(source, path):
     """Compile the functions of the program that only compute (see auto.py).
     Returns (assembly, names to use from Python, {name: why not}) or None."""

@@ -48,7 +48,8 @@ statement and all 29 kinds of expression in Python 3.15's grammar, from
 **[Download the installer for macOS](https://github.com/partylang/party/releases/latest/download/party-0.3.1.pkg)**
 (Apple silicon; signed and notarized). It puts the `party` command in
 `/usr/local/bin`. Party needs `python3` and `cc`, which Apple's command line
-tools provide: `xcode-select --install`.
+tools provide: `xcode-select --install`. The [cups](docs/performance.md#the-cups)
+(party.numpy, party.torch, party.yaml) need Python 3.11 or newer.
 
 Or, from a clone of this repository: `pip install .`
 

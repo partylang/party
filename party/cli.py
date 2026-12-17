@@ -124,7 +124,7 @@ def main(argv=None):
             print(f"party: compiled to assembly inside it, and used when the argument types fit: "
                   f"{', '.join(parts[1])}", file=sys.stderr)
         text = hybrid.assembly(source, args.source, parts)
-        link = [python_lib]
+        link = [python_lib] + hybrid.library_folders()
 
     stem = os.path.splitext(os.path.basename(args.source))[0]
     if args.asm_only or args.ir:

@@ -139,6 +139,11 @@ python3 bench/run.py        # measure it yourself
 
 ## Frameworks
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/frameworks-dark.svg">
+  <img src="docs/assets/frameworks-light.svg" alt="Response times with plain Python and with Party: Django /cards 43.7 to 1.86 ms, FastAPI /score 33 to 1.6 ms, Django /prices 20.9 to 0.83 ms, and a page that only routes the same" width="100%">
+</picture>
+
 A Django site and a FastAPI service, run as they are with
 `python -m party.boost` in place of `python`. Neither mentions Party.
 
@@ -165,6 +170,11 @@ The full tables, with throughput, start time and memory, are in
 [Boost](docs/boost.md).
 
 ## Machine learning
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ml-dark.svg">
+  <img src="docs/assets/ml-light.svg" alt="The Python stages of seven machine-learning programs are 3.7 to 35.4 times faster; the frameworks' own work stays as it is" width="100%">
+</picture>
 
 Party does not make PyTorch, transformers, scikit-learn, NumPy or MLX
 themselves faster:
@@ -214,6 +224,11 @@ Every stage of every program is in [Performance](docs/performance.md#machine-lea
 what a loop over an array may do is in [Boost](docs/boost.md#numpy-arrays).
 
 ## A transformer in plain Python
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/transformer-dark.svg">
+  <img src="docs/assets/transformer-light.svg" alt="Training a small transformer on Tiny Shakespeare: plain Python 400 s, Party with every sum in Python's order 5.51 s, PyTorch 1.11 s, Party 991 ms" width="100%">
+</picture>
 
 Two blocks, self-attention, hand-written gradients and Adam, in
 [one file of plain Python](demos/transformer/gpt.py) that imports nothing but `math`,

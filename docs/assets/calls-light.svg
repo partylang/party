@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 292" width="880" height="292" role="img" aria-label="How many times faster compiled functions are inside Python programs">
+<rect width="880" height="292" rx="14" fill="#ffffff"/>
+<text x="28" y="38" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#191919">Compiled functions inside Python programs</text>
+<text x="28" y="60" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#666666">Times the speed of the same function in Python. Small calls lose: crossing over costs more than they do.</text>
+<line x1="454.8" y1="84" x2="454.8" y2="278" stroke="#666666" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="28" y="104" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">Django view counting primes</text>
+<text x="426" y="104" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">222 ms to 9.7 ms</text>
+<path d="M440,91 h336.0 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-336.0 z" fill="#e81ca2"/>
+<text x="788.0" y="105" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">23×</text>
+<text x="28" y="142" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">FastAPI endpoint, same function</text>
+<text x="426" y="142" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">223 ms to 10.2 ms</text>
+<path d="M440,129 h321.2173913043478 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-321.2173913043478 z" fill="#e81ca2"/>
+<text x="773.2" y="143" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">22×</text>
+<text x="28" y="180" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">a script built by party</text>
+<text x="426" y="180" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">374 ms to 26 ms</text>
+<path d="M440,167 h202.95652173913044 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-202.95652173913044 z" fill="#e81ca2"/>
+<text x="655.0" y="181" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">14×</text>
+<text x="28" y="218" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">word lengths of a long text</text>
+<text x="426" y="218" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">the text has to be copied</text>
+<path d="M440,205 h4.869565217391305 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-4.869565217391305 z" fill="#666666"/>
+<text x="462.8" y="219" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">0.6×</text>
+<text x="28" y="256" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">one call of a trivial function</text>
+<text x="426" y="256" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">crossing costs a third of a µs</text>
+<path d="M440,243 h1.5 a1.5,1.5 0 0 1 1.5,1.5 v14.0 a1.5,1.5 0 0 1 -1.5,1.5 h-1.5 z" fill="#666666"/>
+<text x="462.8" y="257" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">0.1×</text>
+</svg>

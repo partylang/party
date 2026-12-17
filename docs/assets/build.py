@@ -61,6 +61,25 @@ SERVICE = [("analytics in Python", 322.3), ("analytics compiled by Party", 16.2)
 # Milliseconds to load 100 KB of YAML, from tests/yaml/measure.py.
 YAML = [("PyYAML", 74.562), ("its C library, libyaml", 8.874), ("party.yaml", 0.280)]
 
+# From demos/projects/measure.py: median milliseconds of a route on plain Python and boosted.
+ROUTES = [("Django /cards", "checks 60,000 card numbers", 43.7, 1.86), ("FastAPI /score", "a 200,000-step walk, scored", 33.0, 1.60),
+          ("Django /prices", "prices 1,500 order sizes", 20.9, 0.83), ("Django /", "routing only, nothing to compute", 0.19, 0.19)]
+
+# From demos/projects/ml.py: the stages that are Python loops, seconds on plain Python and boosted.
+STAGES = [("Q-learning over a NumPy table", "NumPy", 2.85, 0.0805), ("three models written as classes", "NumPy", 2.21, 0.1017),
+          ("labels for 76,800 points", "PyTorch", 0.2558, 0.0150), ("token error rate of 300 utterances", "PyTorch", 1.52, 0.1101),
+          ("half a million training rows", "MLX", 1.43, 0.1779), ("sampling, tagging, aligning", "transformers", 0.2423, 0.0594),
+          ("a classifier's report", "scikit-learn", 0.2017, 0.0546)]
+
+# From demos/transformer/measure.py, Tiny Shakespeare: seconds to train.
+TRANSFORMER = [("Plain Python 3.15.2", 400.0, "400 s", "python"), ("Party, every sum in Python's order", 5.51, "5.51 s", "bar"),
+               ("PyTorch 2.15.0, the same model", 1.11, "1.11 s", "other"), ("Party", 0.991, "991 ms", "bar")]
+
+# From demos/accelerator and the demos' apps: how many times the speed, the cost of crossing over included.
+CALLS = [("Django view counting primes", "222 ms to 9.7 ms", 23.0), ("FastAPI endpoint, same function", "223 ms to 10.2 ms", 22.0),
+         ("a script built by party", "374 ms to 26 ms", 14.0), ("word lengths of a long text", "the text has to be copied", 0.6),
+         ("one call of a trivial function", "crossing costs a third of a µs", 0.1)]
+
 # The wordmark's letters, as the logo set draws them (partylang/assets,
 # build.py): strokes, not a font, so a banner shows the same letters on every
 # machine. They are on the logo's grid, where the popper is a square of 330 at
@@ -182,6 +201,100 @@ def yaml_chart(theme):
                    f'font-weight="700" fill="{t["text"]}">{ms:.2g} ms</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
+
+
+def frame(t, height, title, under, label):
+    return [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 {height}" width="880" height="{height}" role="img" aria-label="{escape(label)}">',
+            f'<rect width="880" height="{height}" rx="14" fill="{t["surface"]}"/>',
+            f'<text x="28" y="38" font-family="{SANS}" font-size="19" font-weight="700" fill="{t["text"]}">{escape(title)}</text>',
+            f'<text x="28" y="60" font-family="{SANS}" font-size="13" fill="{t["muted"]}">{escape(under)}</text>']
+
+
+def legend(t, items, y=86):
+    out, x = [], 28
+    for name, colour in items:
+        out.append(f'<rect x="{x}" y="{y - 10}" width="12" height="12" rx="3" fill="{colour}"/>'
+                   f'<text x="{x + 18}" y="{y}" font-family="{SANS}" font-size="13" fill="{t["text"]}">{escape(name)}</text>')
+        x += 34 + 7.4 * len(name)
+    return out
+
+
+def pairs_chart(theme, title, under, rows, unit, label, names=("Python", "Party")):
+    """Two bars for each row, Python's and Party's, and how many times as fast (or as little) it is. rows: (name, note, python, party)."""
+    t = THEMES[theme]
+    top, each, left, right = 106, 46, 290, 690
+    scale = (right - left) / max(max(a, b) for _, _, a, b in rows)
+    out = frame(t, top + each * len(rows) + 14, title, under, label) + legend(t, [(names[0], t["python"]), (names[1], t["bar"])])
+    for i, (name, note, a, b) in enumerate(rows):
+        y = top + i * each
+        out.append(f'<text x="28" y="{y + 14}" font-family="{SANS}" font-size="13.5" font-weight="600" fill="{t["text"]}">{escape(name)}</text>')
+        out.append(f'<text x="28" y="{y + 31}" font-family="{SANS}" font-size="11.5" fill="{t["muted"]}">{escape(note)}</text>')
+        for k, (v, colour) in enumerate(((a, t["python"]), (b, t["bar"]))):
+            w = max(3.0, v * scale)
+            out.append(bar(left, y + 2 + k * 16, w, 13, colour, radius=min(3.5, w / 2)))
+            out.append(f'<text x="{left + w + 7:.1f}" y="{y + 13 + k * 16}" font-family="{SANS}" font-size="11.5" fill="{t["muted"]}">{v:.3g} {unit}</text>')
+        out.append(f'<text x="852" y="{y + 24}" text-anchor="end" font-family="{SANS}" font-size="19" font-weight="800" fill="{t["text"] if a / b > 1.05 else t["muted"]}">{a / b:.1f}×</text>')
+    return "\n".join(out + ["</svg>"]) + "\n"
+
+
+def times_chart(theme, title, under, rows, label):
+    """One bar for each row: how many times the speed. rows: (name, note, times). What is slower is drawn in grey."""
+    t = THEMES[theme]
+    top, each, left, right = 88, 38, 440, 780
+    scale = (right - left) / max(v for _, _, v in rows)
+    height = top + each * len(rows) + 14
+    out = frame(t, height, title, under, label)
+    one = left + scale
+    out.append(f'<line x1="{one:.1f}" y1="{top - 4}" x2="{one:.1f}" y2="{height - 14}" stroke="{t["muted"]}" stroke-width="1" stroke-dasharray="3 3"/>')
+    for i, (name, note, v) in enumerate(rows):
+        y, w = top + i * each, max(3.0, v * scale)
+        out.append(f'<text x="28" y="{y + 16}" font-family="{SANS}" font-size="13.5" font-weight="600" fill="{t["text"]}">{escape(name)}</text>')
+        out.append(f'<text x="{left - 14}" y="{y + 16}" text-anchor="end" font-family="{SANS}" font-size="11.5" fill="{t["muted"]}">{escape(note)}</text>')
+        out.append(bar(left, y + 3, w, 17, t["bar"] if v >= 1 else t["muted"], radius=min(4, w / 2)))
+        out.append(f'<text x="{max(left + w, one) + 8:.1f}" y="{y + 17}" font-family="{SANS}" font-size="14" font-weight="700" fill="{t["text"]}">{f'{v:.0f}' if v == int(v) else f'{v:.1f}'}×</text>')
+    return "\n".join(out + ["</svg>"]) + "\n"
+
+
+def transformer_chart(theme):
+    t = THEMES[theme]
+    colours = {"python": t["python"], "bar": t["bar"], "other": t["muted"]}
+    top, each, left, right = 88, 38, 290, 770
+    scale = (right - left) / TRANSFORMER[0][1]
+    out = frame(t, top + each * len(TRANSFORMER) + 14, "Training a transformer written in plain Python: 400 s becomes 991 ms",
+                "Two blocks, 30,400 weights, 600 steps on Tiny Shakespeare (lower is better)", "Time to train a small transformer")
+    for i, (name, seconds, text, colour) in enumerate(TRANSFORMER):
+        y, w = top + i * each, max(3.0, seconds * scale)
+        out.append(f'<text x="28" y="{y + 16}" font-family="{SANS}" font-size="13.5" font-weight="{700 if name == "Party" else 400}" fill="{t["text"]}">{escape(name)}</text>')
+        out.append(bar(left, y + 3, w, 17, colours[colour], radius=min(4, w / 2)))
+        out.append(f'<text x="{left + w + 8:.1f}" y="{y + 17}" font-family="{SANS}" font-size="14" font-weight="700" fill="{t["text"]}">{text}</text>')
+    return "\n".join(out + ["</svg>"]) + "\n"
+
+
+def topline(theme, data):
+    """All of the performance page in one picture: eight numbers, each with what it was measured on."""
+    c = BANNERS[theme]
+    (torch, _), (numpy, _) = cup_times("torch"), cup_times("numpy")
+    tiles = [(f'{data["geometric_mean"]:.1f}×', "the speed of Python", f'average of {len(data["benchmarks"])} compiled programs'),
+             (f"{torch:.1f}×", "the speed of PyTorch", "5 whole programs, on the CPU"),
+             (f"{numpy:.1f}×", "the speed of NumPy", "average of 10 whole programs"),
+             (f"{YAML[0][1] / YAML[2][1]:.0f}×", "the speed of PyYAML", "loading 100 KB"),
+             ("403×", "training a transformer", "in plain Python: 400 s to 991 ms"),
+             (f"{STAGES[0][2] / STAGES[0][3]:.0f}×", "a loop over NumPy arrays", "Q-learning, 60,000 episodes"),
+             (f"{ROUTES[2][2] / ROUTES[2][3]:.0f}×", "a Django page", "that computes: 20.9 to 0.83 ms"),
+             (f"{SERVICE[0][1] / SERVICE[1][1]:.0f}×", "a FastAPI report", "322 ms to 16 ms")]
+    edge = f'<rect x="0.5" y="0.5" width="1199" height="415" rx="21.5" fill="none" stroke="{c["edge"]}"/>' if c["edge"] else ""
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 416" width="1200" height="416" role="img" aria-label="'
+           + ". ".join(f"{v} {a}, {b}" for v, a, b in tiles) + '"><defs>',
+           f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["ground"][0]}"/><stop offset="0.55" stop-color="{c["ground"][1]}"/><stop offset="1" stop-color="{c["ground"][2]}"/></linearGradient>',
+           f'<linearGradient id="number" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["number"][0]}"/><stop offset="1" stop-color="{c["number"][1]}"/></linearGradient>',
+           "".join(f'<radialGradient id="glow{i}" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="{colour}" stop-opacity="{opacity}"/><stop offset="1" stop-color="{colour}" stop-opacity="0"/></radialGradient>' for i, (colour, opacity) in enumerate(c["glow"])),
+           '<clipPath id="card"><rect width="1200" height="416" rx="22"/></clipPath></defs><g clip-path="url(#card)"><rect width="1200" height="416" fill="url(#bg)"/>',
+           '<ellipse cx="1040" cy="40" rx="420" ry="300" fill="url(#glow0)"/><ellipse cx="120" cy="450" rx="380" ry="220" fill="url(#glow1)"/>',
+           f'<text x="60" y="66" font-family="{SANS}" font-size="30" font-weight="800" fill="{c["text"]}">How fast is it?</text>',
+           f'<text x="1140" y="65" text-anchor="end" font-family="{SANS}" font-size="15" fill="{c["small"]}">Every number is printed by a script in this repository</text>']
+    for i, (value, a, b) in enumerate(tiles):
+        out.append(f'<g transform="translate(0,{-158 + 146 * (i // 4)})">{tile(c, 60 + (i % 4) * 274, value, a, b)}</g>'.replace('font-size="18" font-weight="700"', 'font-size="16.5" font-weight="700"'))
+    return "\n".join(out + ["</g>", edge, "</svg>"]) + "\n"
 
 
 def pipeline(theme):
@@ -320,6 +433,17 @@ def main():
         save(f"speed-{theme}.svg", speed_chart(theme, data))
         save(f"service-{theme}.svg", service_chart(theme))
         save(f"yaml-{theme}.svg", yaml_chart(theme))
+        save(f"topline-{theme}.svg", topline(theme, data))
+        by_memory = sorted(data["benchmarks"], key=lambda b: -b["cpython_mb"] / b["party_mb"])
+        save(f"memory-{theme}.svg", pairs_chart(theme, "Memory: how much less a binary needs", "Peak memory of each benchmark. strings is the one where Party uses more.",
+                                                [(b["name"], WHAT[b["name"]] if WHAT[b["name"]] != b["name"] else "numbers, strings, tuples" if b["name"] == "sorting" else "lists, dicts, sum, max", b["cpython_mb"], b["party_mb"]) for b in by_memory], "MB", "Peak memory under CPython and as a Party binary"))
+        save(f"frameworks-{theme}.svg", pairs_chart(theme, "Django and FastAPI: the pages that compute", "Median response time over HTTP, the project unchanged, run with python -m party.boost (lower is better)",
+                                                    ROUTES, "ms", "Response times of Django and FastAPI routes, plain and boosted", ("plain Python", "with Party")))
+        save(f"ml-{theme}.svg", times_chart(theme, "Machine learning: the Python loops around the framework", "How many times faster those stages are. The frameworks' own work, fitting and training, stays as it is (1×).",
+                                            [(n, lib, a / b) for n, lib, a, b in STAGES], "How many times faster the Python stages of seven machine-learning programs are"))
+        save(f"transformer-{theme}.svg", transformer_chart(theme))
+        save(f"calls-{theme}.svg", times_chart(theme, "Compiled functions inside Python programs", "Times the speed of the same function in Python. Small calls lose: crossing over costs more than they do.", CALLS,
+                                               "How many times faster compiled functions are inside Python programs"))
         save(f"pipeline-{theme}.svg", pipeline(theme))
 
 

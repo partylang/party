@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 304" width="880" height="304" role="img" aria-label="Response times of Django and FastAPI routes, plain and boosted">
+<rect width="880" height="304" rx="14" fill="#191919"/>
+<text x="28" y="38" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#efefef">Django and FastAPI: the pages that compute</text>
+<text x="28" y="60" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9c9c9c">Median response time over HTTP, the project unchanged, run with python -m party.boost (lower is better)</text>
+<rect x="28" y="76" width="12" height="12" rx="3" fill="#338ced"/><text x="46" y="86" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#efefef">plain Python</text>
+<rect x="150.8" y="76" width="12" height="12" rx="3" fill="#e81ca2"/><text x="168.8" y="86" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#efefef">with Party</text>
+<text x="28" y="120" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#efefef">Django /cards</text>
+<text x="28" y="137" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">checks 60,000 card numbers</text>
+<path d="M290,108 h396.5 a3.5,3.5 0 0 1 3.5,3.5 v6.0 a3.5,3.5 0 0 1 -3.5,3.5 h-396.5 z" fill="#338ced"/>
+<text x="697.0" y="119" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">43.7 ms</text>
+<path d="M290,124 h13.525171624713959 a3.5,3.5 0 0 1 3.5,3.5 v6.0 a3.5,3.5 0 0 1 -3.5,3.5 h-13.525171624713959 z" fill="#e81ca2"/>
+<text x="314.0" y="135" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">1.86 ms</text>
+<text x="852" y="130" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="800" fill="#efefef">23.5×</text>
+<text x="28" y="166" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#efefef">FastAPI /score</text>
+<text x="28" y="183" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">a 200,000-step walk, scored</text>
+<path d="M290,154 h298.5594965675057 a3.5,3.5 0 0 1 3.5,3.5 v6.0 a3.5,3.5 0 0 1 -3.5,3.5 h-298.5594965675057 z" fill="#338ced"/>
+<text x="599.1" y="165" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">33 ms</text>
+<path d="M290,170 h11.145308924485125 a3.5,3.5 0 0 1 3.5,3.5 v6.0 a3.5,3.5 0 0 1 -3.5,3.5 h-11.145308924485125 z" fill="#e81ca2"/>
+<text x="311.6" y="181" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">1.6 ms</text>
+<text x="852" y="176" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="800" fill="#efefef">20.6×</text>
+<text x="28" y="212" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#efefef">Django /prices</text>
+<text x="28" y="229" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">prices 1,500 order sizes</text>
+<path d="M290,200 h187.8043478260869 a3.5,3.5 0 0 1 3.5,3.5 v6.0 a3.5,3.5 0 0 1 -3.5,3.5 h-187.8043478260869 z" fill="#338ced"/>
+<text x="488.3" y="211" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">20.9 ms</text>
+<path d="M290,216 h4.097254004576658 a3.5,3.5 0 0 1 3.5,3.5 v6.0 a3.5,3.5 0 0 1 -3.5,3.5 h-4.097254004576658 z" fill="#e81ca2"/>
+<text x="304.6" y="227" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">0.83 ms</text>
+<text x="852" y="222" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="800" fill="#efefef">25.2×</text>
+<text x="28" y="258" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#efefef">Django /</text>
+<text x="28" y="275" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">routing only, nothing to compute</text>
+<path d="M290,246 h1.5 a1.5,1.5 0 0 1 1.5,1.5 v10.0 a1.5,1.5 0 0 1 -1.5,1.5 h-1.5 z" fill="#338ced"/>
+<text x="300.0" y="257" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">0.19 ms</text>
+<path d="M290,262 h1.5 a1.5,1.5 0 0 1 1.5,1.5 v10.0 a1.5,1.5 0 0 1 -1.5,1.5 h-1.5 z" fill="#e81ca2"/>
+<text x="300.0" y="273" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9c9c">0.19 ms</text>
+<text x="852" y="268" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="800" fill="#9c9c9c">1.0×</text>
+</svg>

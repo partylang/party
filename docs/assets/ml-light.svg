@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 368" width="880" height="368" role="img" aria-label="How many times faster the Python stages of seven machine-learning programs are">
+<rect width="880" height="368" rx="14" fill="#ffffff"/>
+<text x="28" y="38" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#191919">Machine learning: the Python loops around the framework</text>
+<text x="28" y="60" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#666666">How many times faster those stages are. The frameworks&#x27; own work, fitting and training, stays as it is (1×).</text>
+<line x1="449.6" y1="84" x2="449.6" y2="354" stroke="#666666" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="28" y="104" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">Q-learning over a NumPy table</text>
+<text x="426" y="104" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">NumPy</text>
+<path d="M440,91 h336.0 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-336.0 z" fill="#e81ca2"/>
+<text x="788.0" y="105" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">35.4×</text>
+<text x="28" y="142" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">three models written as classes</text>
+<text x="426" y="142" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">NumPy</text>
+<path d="M440,129 h204.68981697113972 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-204.68981697113972 z" fill="#e81ca2"/>
+<text x="656.7" y="143" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">21.7×</text>
+<text x="28" y="180" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">labels for 76,800 points</text>
+<text x="426" y="180" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">PyTorch</text>
+<path d="M440,167 h159.77183625730996 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-159.77183625730996 z" fill="#e81ca2"/>
+<text x="611.8" y="181" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">17.1×</text>
+<text x="28" y="218" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">token error rate of 300 utterances</text>
+<text x="426" y="218" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">PyTorch</text>
+<path d="M440,205 h128.58250075688767 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-128.58250075688767 z" fill="#e81ca2"/>
+<text x="580.6" y="219" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">13.8×</text>
+<text x="28" y="256" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">half a million training rows</text>
+<text x="426" y="256" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">MLX</text>
+<path d="M440,243 h73.19515201719871 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-73.19515201719871 z" fill="#e81ca2"/>
+<text x="525.2" y="257" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">8.0×</text>
+<text x="28" y="294" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">sampling, tagging, aligning</text>
+<text x="426" y="294" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">transformers</text>
+<path d="M440,281 h35.173908677417444 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-35.173908677417444 z" fill="#e81ca2"/>
+<text x="487.2" y="295" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">4.1×</text>
+<text x="28" y="332" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#191919">a classifier&#x27;s report</text>
+<text x="426" y="332" text-anchor="end" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#666666">scikit-learn</text>
+<path d="M440,319 h31.476698155645522 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-31.476698155645522 z" fill="#e81ca2"/>
+<text x="483.5" y="333" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#191919">3.7×</text>
+</svg>

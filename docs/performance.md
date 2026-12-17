@@ -2,8 +2,16 @@
 
 [Docs](README.md) · [Getting started](getting-started.md) · [Language](language.md) · [Library](standard-library.md) · [Hybrid](hybrid.md) · [Accelerator](accelerator.md) · [Performance](performance.md) · [How it works](how-it-works.md)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/topline-dark.svg">
+  <img src="assets/topline-light.svg" alt="How fast is it? 9.4 times the speed of Python, 5.0 times PyTorch on the CPU, 2.3 times NumPy, 266 times PyYAML, 403 times on training a transformer in plain Python, 35 times on a loop over NumPy arrays, 25 times on a Django page that computes, 20 times on a FastAPI report" width="100%">
+</picture>
+
 Every number here comes from a script in this repository. Run it and you get
-your own.
+your own. The pictures show the ones where Party gains little, or loses, too;
+the tables behind them are folded.
+
+[Compiled programs](#compiled-programs-against-cpython) · [Memory](#memory) · [The cups](#the-cups) · [A service](#a-real-service) · [Django and FastAPI](#frameworks) · [Machine learning](#machine-learning) · [A transformer](#a-transformer-in-plain-python) · [Functions inside Python](#compiled-functions-inside-python-programs)
 
 ## Compiled programs against CPython
 
@@ -21,6 +29,9 @@ takes the best of 3 runs, measures peak memory, and checks that both
 printed the same. Measured with CPython 3.15.2 on Apple silicon
 (Darwin 25.6.0).
 
+<details>
+<summary><b>Every benchmark, with its times and memory</b></summary>
+
 | Benchmark | What it stresses | CPython | Party | Speedup | CPython memory | Party memory |
 |---|---|---|---|---|---|---|
 | `nbody` | Float arithmetic: planets moving under gravity | 0.672 s | 0.020 s | **34.1×** | 14.2 MB | 1.5 MB |
@@ -37,9 +48,12 @@ printed the same. Measured with CPython 3.15.2 on Apple silicon
 | `dicts` | Dicts with string keys and with integer keys | 0.497 s | 0.246 s | **2.0×** | 267.0 MB | 71.4 MB |
 | `sorting` | Sorting numbers, strings and tuples | 0.534 s | 0.267 s | **2.0×** | 115.0 MB | 80.3 MB |
 
+</details>
+
 Geometric mean over the 13 benchmarks: **9.4×**.
 
-### Against the Python that Homebrew installs
+<details>
+<summary><b>Against Python 3.14, the other version in common use</b></summary>
 
 The Python in these tables is the ordinary one: `brew install python` gives
 Python 3.15, and that is the interpreter the numbers above were measured
@@ -67,16 +81,26 @@ results in `bench/results-python3.14.json`).
 The two interpreters are within a few percent of each other, and so are the
 speedups.
 
-Reading the table:
+</details>
+
+What the picture says:
 
 - **Loops, calls, objects and floats are where Party is strongest**: 8× to
   34×.
 - **Sorting, dicts and strings gain least** (2.0× to 2.5×). Their time goes
   into Party's runtime library, which is still simple; CPython's versions of
   the same things are tuned C.
-- **Memory is far lower for small programs** (1.5 MB against about 14 MB)
-  because there is no interpreter to load. `strings` is the one benchmark
-  where Party uses more, since it stores four bytes per character.
+
+### Memory
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/memory-dark.svg">
+  <img src="assets/memory-light.svg" alt="Peak memory of 13 benchmarks: 1.5 MB instead of about 14 MB for small programs; strings is the one where Party uses more" width="100%">
+</picture>
+
+Far lower for small programs, 1.5 MB against about 14 MB, because there is no
+interpreter to load. `strings` is the one benchmark where Party uses more,
+since it stores four bytes per character.
 
 ## The cups
 
@@ -99,6 +123,9 @@ fifteen do. Timed from the first line to the last, without the import. The
 best of 5 runs; PyTorch with the 6 threads it picks itself or with one,
 whichever was faster. NumPy 2.5.5, PyTorch 2.15.0, Python 3.15.2, Apple M5 Max.
 
+<details>
+<summary><b>All fifteen programs, with their times</b></summary>
+
 | Program | Library | The library | The cup | |
 |---|---|---:|---:|---:|
 | A convolutional network learns to tell ten kinds of 28 x 28 pictures apart, 120 steps | PyTorch | 1,367 ms | 192 ms | **7.1×** |
@@ -116,6 +143,8 @@ whichever was faster. NumPy 2.5.5, PyTorch 2.15.0, Python 3.15.2, Apple M5 Max.
 | A neural network of two layers, its gradients by hand, 400 steps on batches of 256 | NumPy | 58 ms | 37 ms | **1.6×** |
 | The Mandelbrot set on 900 x 600 points, 80 steps | NumPy | 107 ms | 74 ms | **1.4×** |
 | Conway's game of life on 512 x 512 cells, 400 generations | NumPy | 84 ms | 78 ms | **1.1×** |
+
+</details>
 
 As a geometric mean party.numpy is **2.3×** as fast as NumPy and party.torch
 **5.0×** as fast as PyTorch. The game of life gains least: it is nearly all
@@ -146,6 +175,9 @@ starts it as plain Python and as the binary that `party` builds, fills each
 with the same 1200 orders over HTTP, and times every endpoint (one client, one
 connection, medians):
 
+<details>
+<summary><b>Every endpoint</b></summary>
+
 | Endpoint | `python service.py` | The binary `party` builds |
 |---|---|---|
 | `POST /orders` (insert into SQLite) | 0.54 ms | 0.53 ms |
@@ -159,6 +191,8 @@ connection, medians):
 | Report with 8 clients at once, compiled analytics | 45.6 per second | 44.9 per second |
 | Memory in use at the end | 71 MB | 63 MB |
 
+</details>
+
 - The binary is as fast as plain Python on everything the framework and the
   database do: that code is the same CPython.
 - The endpoint that computes is **19.9× faster** with its analytics compiled.
@@ -166,6 +200,11 @@ connection, medians):
   compiled code runs with Python's interpreter lock held.
 
 ## Frameworks
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/frameworks-dark.svg">
+  <img src="assets/frameworks-light.svg" alt="Response times with plain Python and with Party: Django /cards 43.7 to 1.86 ms, FastAPI /score 33 to 1.6 ms, Django /prices 20.9 to 0.83 ms, and a page that only routes the same" width="100%">
+</picture>
 
 ```
 python3 demos/projects/measure.py
@@ -177,6 +216,9 @@ project's own computing functions as they are imported). Neither project
 mentions Party. The script starts both servers side by side and asks them in
 turns over HTTP on one open connection; times are medians, and every answer
 is checked to be the same. Measured with Python 3.15.2 on Apple silicon.
+
+<details>
+<summary><b>Every route of both projects</b></summary>
 
 **Django 6.1.4** (`manage.py runserver`). Party compiled four functions of
 [`catalog/pricing.py`](../demos/projects/django_shop/catalog/pricing.py).
@@ -204,7 +246,9 @@ functions of [`scoring.py`](../demos/projects/fastapi_scores/scoring.py).
 | The same, the first time (Party compiles) | | 0.51 s | |
 | Memory in use at the end | 96 MB | 58 MB | |
 
-Reading the tables:
+</details>
+
+What the numbers say:
 
 - **A route that computes in plain Python is 21× to 25× faster.** These
   routes were written to spend nearly all their time in such functions:
@@ -233,6 +277,11 @@ Flask, a worker pool and the machine-learning programs below.
 
 ## Machine learning
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ml-dark.svg">
+  <img src="assets/ml-light.svg" alt="The Python stages of seven machine-learning programs are 3.7 to 35.4 times faster; the frameworks' own work stays as it is" width="100%">
+</picture>
+
 ```
 python3 demos/projects/ml.py
 ```
@@ -243,6 +292,9 @@ party.boost`). Every program reports how long each of its stages took, so
 the two parts can be told apart. The times are medians of five runs of each
 kind, taken in turns, with Python 3.15.2 on Apple silicon; both ways print
 the same, which the script checks.
+
+<details>
+<summary><b>The seven programs, stage by stage</b></summary>
 
 **NumPy 2.5.5: three models written as classes** ([`class_models/`](../demos/projects/class_models/)). A k-means clustering of 30,000 points, a particle swarm of 120 particles and a Q-learning agent, each a class in [`models.py`](../demos/projects/class_models/models.py) with its state on the object (arrays, lists, numbers) and its loops in methods that call each other. Party compiles each method when it is first called, for what the object holds.
 
@@ -300,7 +352,9 @@ the same, which the script checks.
 | PyTorch: training | 735.7 ms | 756.9 ms | 1.0× |
 | The whole run, imports included | 1.54 s | 1.34 s | 1.1× |
 
-Reading the tables:
+</details>
+
+What the numbers say:
 
 - **The stages that are Python loops are 3.7× to 35.4× faster.** Party compiles the
   functions in them to assembly, for the arrays they are called with.
@@ -335,9 +389,17 @@ programs on other versions of Python and of the frameworks are in
 
 ## A transformer in plain Python
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/transformer-dark.svg">
+  <img src="assets/transformer-light.svg" alt="Training a small transformer on Tiny Shakespeare: plain Python 400 s, Party with every sum in Python's order 5.51 s, PyTorch 1.11 s, Party 991 ms" width="100%">
+</picture>
+
 Two blocks, self-attention, hand-written gradients and Adam, in
 [one file of plain Python](../demos/transformer/gpt.py) that imports nothing but `math`,
 `sys` and `time`. It is trained from random weights, then it writes.
+
+<details>
+<summary><b>Both texts: training and writing, with and without <code>--exact</code></b></summary>
 
 **On the sentences in the file** (15888 weights, 240 steps):
 
@@ -356,6 +418,8 @@ Two blocks, self-attention, hand-written gradients and Adam, in
 | Party | 991 ms | 39 ms |
 | Party `--exact` | 5.51 s | 198 ms |
 | PyTorch 2.15.0 | 1.11 s | 124 ms |
+
+</details>
 
 - **Party** trains it 301× and 403× faster than Python and writes with it 208× and 261× faster. Every loss it prints, to four decimals, is the one Python prints, and here so is the text.
 - **Against PyTorch**, which runs the same model as a reference: Party trains it in 170 ms against 350 ms, and in 991 ms against 1.11 s.
@@ -378,6 +442,14 @@ weights, so its losses are not these; it is there for its times.
 
 ## Compiled functions inside Python programs
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/calls-dark.svg">
+  <img src="assets/calls-light.svg" alt="A Django view is 23 times faster with its function compiled, a FastAPI endpoint 22 times, a script 14 times; word lengths of a long text 0.6 times and one call of a trivial function 0.1 times: those are slower" width="100%">
+</picture>
+
+<details>
+<summary><b>Every case</b></summary>
+
 | Case | Pure Python | Compiled | Ratio |
 |---|---|---|---|
 | Django view counting primes below 300,000 | 221.8 ms | 9.7 ms | 23× |
@@ -386,6 +458,8 @@ weights, so its losses are not these; it is there for its times.
 | One call of a trivial function | about 33 ns | about 335 ns | 0.1× |
 | Word lengths of an 88,000-character string | 0.32 ms | 0.51 ms | 0.6× |
 
-The last two rows are the cost of crossing between Python and compiled code:
+</details>
+
+The last two bars are the cost of crossing between Python and compiled code:
 a call costs about a third of a microsecond, and strings and lists are copied.
 Compiling pays for functions that do real work per call.

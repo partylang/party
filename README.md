@@ -36,9 +36,11 @@ It does not need type annotations. It infers types, and compiles a function
 once for every combination of argument types you call it with.
 
 **Every Python program builds.** `party app.py` compiles the program to
-assembly when it can type it; when it cannot (it imports Django, mixes types
-in one list, needs big integers), the same command still gives you one binary,
-which runs on the Python inside it with its computing functions compiled.
+assembly when it can type it; when it cannot (it imports Django, or mixes
+types in one list), the same command still gives you one binary, which runs on
+the Python inside it with its computing functions compiled. Integers in
+compiled code are 64-bit: a program whose results outgrow that stops with
+`OverflowError` ([differences from Python](docs/differences.md)).
 CPython's own test suite is the yardstick: a Party binary runs 75 of its
 language test modules, 5,500 tests, with the same results as `python`.
 

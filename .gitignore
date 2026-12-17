@@ -4,7 +4,7 @@ __pycache__/
 
 # build output
 build/
-# (installers are on the releases page)
+# (installers are in github.com/partylang/party-downloads)
 dist/
 *.egg-info/
 *.dylib

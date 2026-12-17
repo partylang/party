@@ -10,6 +10,7 @@
   <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-74%20of%2074-2ea44f?style=for-the-badge" alt="74 of 74 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
+  <a href="https://discord.gg/vk8fCCYk2M"><img src="https://img.shields.io/badge/Discord-join%20the%20party-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord server"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-facc15?style=for-the-badge" alt="MIT license"></a>
 </p>
 
@@ -17,7 +18,9 @@
   <a href="docs/getting-started.md"><b>Get started</b></a> ·
   <a href="docs/performance.md"><b>Performance</b></a> ·
   <a href="docs/README.md"><b>Docs</b></a> ·
-  <a href="docs/conversion.md"><b>Status</b></a>
+  <a href="docs/conversion.md"><b>Status</b></a> ·
+  <a href="https://github.com/partylang/mode"><b>Mode, the editor</b></a> ·
+  <a href="https://discord.gg/vk8fCCYk2M"><b>Discord</b></a>
 </p>
 
 ---

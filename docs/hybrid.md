@@ -7,12 +7,17 @@ party app.py
 ```
 
 A program that is inside [what Party compiles](language.md) is compiled to
-assembly. One that is not (it imports Django, needs big integers, mixes types in
-a list ...) still becomes a binary, with the same command: it carries the program's source and
+assembly. One that is not (it imports Django, mixes types in a list, has a
+number in it that does not fit in 64 bits ...) still becomes a binary, with the
+same command: it carries the program's source and
 runs it on CPython, which it links instead of compiling. `party` says which of
 the two happened; `party --strict app.py` refuses the second and reports the
 line and the reason instead. (`--hybrid` is still accepted: it is what `party`
 does anyway.)
+
+What decides is what can be seen when compiling. A program that was compiled to
+assembly, and only outgrows 64 bits while it runs, stops with `OverflowError`:
+it does not fall back ([differences from Python](differences.md)).
 
 Because such a binary runs CPython itself, it behaves like `python app.py`.
 `python3 tests/cpython/suite.py` checks that against CPython's own test suite:

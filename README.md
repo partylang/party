@@ -75,6 +75,32 @@ $ ./fib
 
 `python fib.py` takes 0.75 s on the same machine. `./fib` takes 0.044 s.
 
+## Cups: NumPy, PyTorch and YAML, without changing your program
+
+A **cup** is Party's own version of a library: the same interface, on Party's
+own engine and hand-written ARM64 assembly. Your program still says
+`import torch`. The library itself need not be installed.
+
+```
+python3 -m party.cups train.py
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cups-dark.svg">
+  <img src="docs/assets/cups-light.svg" alt="Bar chart of 15 programs: party.torch is 2.9 to 6.9 times as fast as PyTorch, party.numpy 1.0 to 4.3 times as fast as NumPy" width="100%">
+</picture>
+
+| Cup | Instead of | Speed | The same answers |
+|---|---|---:|---|
+| [party.torch](docs/torch.md) | PyTorch, on the CPU | **5.3×** (five whole programs) | Hugging Face's `transformers` runs the real GPT-2 on it and writes the same text |
+| [party.numpy](docs/numpy.md) | NumPy | **2.3×** (ten whole programs) | 31,611 of 32,827 tests in the chosen files of NumPy's own suite |
+| [party.yaml](docs/yaml.md) | PyYAML | **272×**, and **32×** its C library (loading 100 KB) | 1.5 million random texts and objects, none different |
+
+All fifteen programs print the same with the library and with the cup, and one
+is a draw. [Every row](docs/performance.md#the-cups), [notebooks that race
+them](demos/notebooks/README.md), and what is [still missing](docs/conversion.md).
+On Python 3.11 or newer, an Apple M5 Max in these measurements.
+
 ---
 
 ## The numbers

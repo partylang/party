@@ -9,7 +9,7 @@ your own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-  <img src="assets/speed-light.svg" alt="Bar chart: Party binaries are 2.0 to 33.7 times faster than CPython on 13 benchmarks" width="100%">
+  <img src="assets/speed-light.svg" alt="Bar chart: Party binaries are 2.0 to 34.1 times faster than CPython on 13 benchmarks" width="100%">
 </picture>
 
 ```
@@ -23,21 +23,21 @@ printed the same. Measured with CPython 3.15.2 on Apple silicon
 
 | Benchmark | What it stresses | CPython | Party | Speedup | CPython memory | Party memory |
 |---|---|---|---|---|---|---|
-| `nbody` | Float arithmetic: planets moving under gravity | 0.670 s | 0.020 s | **33.7×** | 14.2 MB | 1.5 MB |
-| `matrix` | Nested lists: matrix multiplication | 0.449 s | 0.015 s | **29.3×** | 18.3 MB | 5.1 MB |
-| `collatz` | Integer arithmetic in a tight loop | 2.191 s | 0.076 s | **29.0×** | 13.7 MB | 1.5 MB |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.628 s | 0.026 s | **23.9×** | 13.9 MB | 1.5 MB |
-| `fib` | Recursive calls | 0.786 s | 0.046 s | **17.2×** | 13.6 MB | 1.5 MB |
-| `queens` | Backtracking search: recursion with lists | 1.938 s | 0.186 s | **10.4×** | 13.7 MB | 1.5 MB |
-| `sieve` | Indexing and updating one large list | 1.124 s | 0.122 s | **9.2×** | 166.2 MB | 154.1 MB |
-| `exceptions` | Raising and catching exceptions | 0.458 s | 0.054 s | **8.5×** | 13.7 MB | 1.5 MB |
-| `objects` | Creating objects, reading fields, calling methods | 0.980 s | 0.119 s | **8.2×** | 213.4 MB | 115.9 MB |
-| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.563 s | 0.097 s | **5.8×** | 32.0 MB | 9.7 MB |
-| `strings` | Building, splitting, joining and searching strings | 0.209 s | 0.084 s | **2.5×** | 70.1 MB | 116.5 MB |
-| `dicts` | Dicts with string keys and with integer keys | 0.435 s | 0.179 s | **2.4×** | 267.0 MB | 71.4 MB |
-| `sorting` | Sorting numbers, strings and tuples | 0.519 s | 0.264 s | **2.0×** | 114.9 MB | 80.3 MB |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.672 s | 0.020 s | **34.1×** | 14.2 MB | 1.5 MB |
+| `matrix` | Nested lists: matrix multiplication | 0.454 s | 0.015 s | **30.6×** | 18.5 MB | 5.1 MB |
+| `collatz` | Integer arithmetic in a tight loop | 2.208 s | 0.078 s | **28.4×** | 13.8 MB | 1.5 MB |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.654 s | 0.027 s | **24.3×** | 13.9 MB | 1.5 MB |
+| `fib` | Recursive calls | 0.846 s | 0.049 s | **17.3×** | 13.7 MB | 1.5 MB |
+| `queens` | Backtracking search: recursion with lists | 1.920 s | 0.189 s | **10.2×** | 13.7 MB | 1.5 MB |
+| `sieve` | Indexing and updating one large list | 1.139 s | 0.123 s | **9.2×** | 166.3 MB | 154.1 MB |
+| `exceptions` | Raising and catching exceptions | 0.484 s | 0.056 s | **8.7×** | 13.7 MB | 1.5 MB |
+| `objects` | Creating objects, reading fields, calling methods | 0.980 s | 0.121 s | **8.1×** | 213.4 MB | 115.9 MB |
+| `comprehensions` | List and dict comprehensions, sum, min, max, any | 0.618 s | 0.113 s | **5.5×** | 32.2 MB | 9.7 MB |
+| `strings` | Building, splitting, joining and searching strings | 0.210 s | 0.084 s | **2.5×** | 70.1 MB | 116.5 MB |
+| `dicts` | Dicts with string keys and with integer keys | 0.497 s | 0.246 s | **2.0×** | 267.0 MB | 71.4 MB |
+| `sorting` | Sorting numbers, strings and tuples | 0.534 s | 0.267 s | **2.0×** | 115.0 MB | 80.3 MB |
 
-Geometric mean over the 13 benchmarks: **9.5×**.
+Geometric mean over the 13 benchmarks: **9.4×**.
 
 ### Against the Python that Homebrew installs
 
@@ -49,20 +49,20 @@ results in `bench/results-python3.14.json`).
 
 | Benchmark | Python 3.15.2 | Party | Speedup | Python 3.14.7 | Party | Speedup |
 |---|---|---|---|---|---|---|
-| `nbody` | 0.670 s | 0.020 s | **33.7×** | 0.703 s | 0.020 s | **35.7×** |
-| `matrix` | 0.449 s | 0.015 s | **29.3×** | 0.437 s | 0.015 s | **29.6×** |
-| `collatz` | 2.191 s | 0.076 s | **29.0×** | 2.020 s | 0.076 s | **26.7×** |
-| `shapes` | 0.628 s | 0.026 s | **23.9×** | 0.535 s | 0.026 s | **20.9×** |
-| `fib` | 0.786 s | 0.046 s | **17.2×** | 0.814 s | 0.046 s | **17.7×** |
-| `queens` | 1.938 s | 0.186 s | **10.4×** | 1.738 s | 0.186 s | **9.3×** |
-| `sieve` | 1.124 s | 0.122 s | **9.2×** | 1.073 s | 0.121 s | **8.9×** |
-| `exceptions` | 0.458 s | 0.054 s | **8.5×** | 0.455 s | 0.055 s | **8.3×** |
-| `objects` | 0.980 s | 0.119 s | **8.2×** | 0.952 s | 0.124 s | **7.7×** |
-| `comprehensions` | 0.563 s | 0.097 s | **5.8×** | 0.513 s | 0.096 s | **5.3×** |
-| `strings` | 0.209 s | 0.084 s | **2.5×** | 0.199 s | 0.083 s | **2.4×** |
-| `dicts` | 0.435 s | 0.179 s | **2.4×** | 0.401 s | 0.179 s | **2.2×** |
-| `sorting` | 0.519 s | 0.264 s | **2.0×** | 0.525 s | 0.260 s | **2.0×** |
-| Geometric mean | | | **9.5×** | | | **9.2×** |
+| `nbody` | 0.672 s | 0.020 s | **34.1×** | 0.718 s | 0.022 s | **32.1×** |
+| `matrix` | 0.454 s | 0.015 s | **30.6×** | 0.460 s | 0.016 s | **28.8×** |
+| `collatz` | 2.208 s | 0.078 s | **28.4×** | 2.059 s | 0.078 s | **26.5×** |
+| `shapes` | 0.654 s | 0.027 s | **24.3×** | 0.542 s | 0.027 s | **20.2×** |
+| `fib` | 0.846 s | 0.049 s | **17.3×** | 0.861 s | 0.049 s | **17.7×** |
+| `queens` | 1.920 s | 0.189 s | **10.2×** | 1.737 s | 0.190 s | **9.1×** |
+| `sieve` | 1.139 s | 0.123 s | **9.2×** | 1.085 s | 0.124 s | **8.7×** |
+| `exceptions` | 0.484 s | 0.056 s | **8.7×** | 0.458 s | 0.055 s | **8.4×** |
+| `objects` | 0.980 s | 0.121 s | **8.1×** | 0.961 s | 0.120 s | **8.0×** |
+| `comprehensions` | 0.618 s | 0.113 s | **5.5×** | 0.512 s | 0.098 s | **5.2×** |
+| `strings` | 0.210 s | 0.084 s | **2.5×** | 0.208 s | 0.084 s | **2.5×** |
+| `dicts` | 0.497 s | 0.246 s | **2.0×** | 0.410 s | 0.204 s | **2.0×** |
+| `sorting` | 0.534 s | 0.267 s | **2.0×** | 0.541 s | 0.278 s | **1.9×** |
+| Geometric mean | | | **9.4×** | | | **9.0×** |
 
 The two interpreters are within a few percent of each other, and so are the
 speedups.
@@ -85,7 +85,7 @@ for NumPy, [party.torch](torch.md) for PyTorch.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/cups-dark.svg">
-  <img src="assets/cups-light.svg" alt="Bar chart of 15 programs: party.torch is 2.9 to 6.9 times as fast as PyTorch, party.numpy 1.0 to 4.3 times as fast as NumPy" width="100%">
+  <img src="assets/cups-light.svg" alt="Bar chart of 15 programs: party.torch is 2.8 to 7.1 times as fast as PyTorch, party.numpy 1.1 to 4.5 times as fast as NumPy" width="100%">
 </picture>
 
 ```
@@ -101,26 +101,34 @@ whichever was faster. NumPy 2.5.5, PyTorch 2.15.0, Python 3.15.2, Apple M5 Max.
 
 | Program | Library | The library | The cup | |
 |---|---|---:|---:|---:|
-| A convolutional network learns to tell ten kinds of 28 x 28 pictures apart, 120 steps | PyTorch | 1,323 ms | 192 ms | **6.9×** |
-| An LSTM learns to continue a wave, 150 steps of 32 sequences of 60 | PyTorch | 869 ms | 140 ms | **6.2×** |
-| An autoencoder squeezes pictures of 784 numbers into 16 and back, 200 steps on batches of 128 | PyTorch | 546 ms | 91 ms | **6.0×** |
-| A network for tables: 20 numbers to a price, 1,500 steps on batches of 64 | PyTorch | 490 ms | 90 ms | **5.4×** |
-| Grouping 60,000 points into 12 clusters (k-means) | NumPy | 328 ms | 77 ms | **4.3×** |
-| Blurring a picture of 1,200 x 1,200 and finding its edges, 12 times | NumPy | 107 ms | 31 ms | **3.5×** |
-| A million visits to a site: per hour, per visitor, the busiest pages | NumPy | 249 ms | 86 ms | **2.9×** |
-| Heat spreading over a plate of 400 x 400 points, 1,500 steps | NumPy | 685 ms | 236 ms | **2.9×** |
-| A small GPT that learns to spell from a text, 150 steps, then writes 200 letters | PyTorch | 1,333 ms | 463 ms | **2.9×** |
-| The price of an option from 400,000 simulated paths of 50 days | NumPy | 101 ms | 36 ms | **2.8×** |
-| Fitting 200 models to 2,000 rows of 60 measurements (least squares), with their errors | NumPy | 46 ms | 19 ms | **2.4×** |
-| Cleaning a noisy signal of 2 ** 18 samples through its spectrum, 40 times | NumPy | 214 ms | 107 ms | **2.0×** |
-| A neural network of two layers, its gradients by hand, 400 steps on batches of 256 | NumPy | 64 ms | 37 ms | **1.7×** |
-| The Mandelbrot set on 900 x 600 points, 80 steps | NumPy | 133 ms | 91 ms | **1.5×** |
-| Conway's game of life on 512 x 512 cells, 400 generations | NumPy | 113 ms | 113 ms | **1.0×** |
+| A convolutional network learns to tell ten kinds of 28 x 28 pictures apart, 120 steps | PyTorch | 1,367 ms | 192 ms | **7.1×** |
+| An autoencoder squeezes pictures of 784 numbers into 16 and back, 200 steps on batches of 128 | PyTorch | 512 ms | 88 ms | **5.8×** |
+| A network for tables: 20 numbers to a price, 1,500 steps on batches of 64 | PyTorch | 501 ms | 94 ms | **5.3×** |
+| An LSTM learns to continue a wave, 150 steps of 32 sequences of 60 | PyTorch | 865 ms | 170 ms | **5.1×** |
+| Grouping 60,000 points into 12 clusters (k-means) | NumPy | 258 ms | 57 ms | **4.5×** |
+| Heat spreading over a plate of 400 x 400 points, 1,500 steps | NumPy | 472 ms | 119 ms | **3.9×** |
+| Blurring a picture of 1,200 x 1,200 and finding its edges, 12 times | NumPy | 83 ms | 25 ms | **3.3×** |
+| A small GPT that learns to spell from a text, 150 steps, then writes 200 letters | PyTorch | 1,402 ms | 495 ms | **2.8×** |
+| The price of an option from 400,000 simulated paths of 50 days | NumPy | 87 ms | 31 ms | **2.8×** |
+| A million visits to a site: per hour, per visitor, the busiest pages | NumPy | 173 ms | 62 ms | **2.8×** |
+| Fitting 200 models to 2,000 rows of 60 measurements (least squares), with their errors | NumPy | 28 ms | 14 ms | **1.9×** |
+| Cleaning a noisy signal of 2 ** 18 samples through its spectrum, 40 times | NumPy | 147 ms | 77 ms | **1.9×** |
+| A neural network of two layers, its gradients by hand, 400 steps on batches of 256 | NumPy | 58 ms | 37 ms | **1.6×** |
+| The Mandelbrot set on 900 x 600 points, 80 steps | NumPy | 107 ms | 74 ms | **1.4×** |
+| Conway's game of life on 512 x 512 cells, 400 generations | NumPy | 84 ms | 78 ms | **1.1×** |
 
 As a geometric mean party.numpy is **2.3×** as fast as NumPy and party.torch
-**5.3×** as fast as PyTorch. The game of life is a draw: it is nearly all
+**5.0×** as fast as PyTorch. The game of life gains least: it is nearly all
 copying of small numbers, which memory decides. Importing party.torch takes
-65 ms, PyTorch 382 ms; party.numpy takes longer than NumPy, 70 ms to 27.
+54 ms, PyTorch 345 ms; party.numpy takes longer than NumPy, 55 ms to 23.
+
+YAML is one function rather than a program: `yaml.safe_load` of a 100 KB file.
+The other rows, slower ones too, are in [party.yaml](yaml.md#how-fast-it-is).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/yaml-dark.svg">
+  <img src="assets/yaml-light.svg" alt="Loading 100 KB of YAML takes PyYAML 75 ms, its C library 8.9 ms and party.yaml 0.28 ms" width="100%">
+</picture>
 
 ## A real service
 

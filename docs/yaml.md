@@ -18,24 +18,29 @@ For a program or package that says `import yaml` itself:
 
 ## How fast it is
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/yaml-dark.svg">
+  <img src="assets/yaml-light.svg" alt="Loading 100 KB of YAML takes PyYAML 75 ms, its C library 8.9 ms and party.yaml 0.28 ms" width="100%">
+</picture>
+
 Milliseconds, the best of several runs, on an Apple M5 Max with Python 3.15 and
 PyYAML 6.0.5: as `yaml.safe_load` runs it, and over libyaml, the C library that
 `CSafeLoader` uses (`tests/yaml/measure.py`).
 
 | | PyYAML | libyaml | party.yaml | against PyYAML | against libyaml |
 |---|---:|---:|---:|---:|---:|
-| load, 3 lines | 0.057 | 0.007 | 0.003 | **20×** | **2.6×** |
-| load, 100 KB | 73.5 | 8.66 | 0.27 | **272×** | **32×** |
-| load, 100 KB in brackets | 76.4 | 8.73 | 0.288 | **265×** | **30×** |
-| load with a tag of one's own | 74.3 | 8.59 | 6.05 | **12×** | **1.4×** |
+| load, 3 lines | 0.058 | 0.008 | 0.004 | **15×** | **1.9×** |
+| load, 100 KB | 74.6 | 8.87 | 0.28 | **266×** | **32×** |
+| load, 100 KB in brackets | 76.8 | 8.96 | 0.284 | **271×** | **32×** |
+| load with a tag of one's own | 75.3 | 8.66 | 6.11 | **12×** | **1.4×** |
 | dump, 3 lines | 0.032 | 0.008 | 0.003 | **11×** | **3.0×** |
-| dump, 100 KB | 40.2 | 7.96 | 0.508 | **79×** | **16×** |
-| dump 500 objects of a class | 13.4 | 3.48 | 0.16 | **84×** | **22×** |
-| `compose` | 68.9 | 5.33 | 1.86 | **37×** | **2.9×** |
-| `serialize` | 35 | 4.27 | 1.03 | **34×** | **4.2×** |
-| `parse` | 62.1 | 4.14 | 46.9 | **1.3×** | 0.1× |
-| `scan` | 46.8 | 5.74 | 37.5 | **1.2×** | 0.2× |
-| `emit` | 25.4 | 1.53 | 16.3 | **1.6×** | 0.1× |
+| dump, 100 KB | 40.3 | 8.2 | 0.514 | **78×** | **16×** |
+| dump 500 objects of a class | 13.6 | 3.55 | 0.161 | **84×** | **22×** |
+| `compose` | 71.1 | 5.57 | 1.91 | **37×** | **2.9×** |
+| `serialize` | 35.4 | 4.41 | 1.02 | **35×** | **4.3×** |
+| `parse` | 62.9 | 4.19 | 47.6 | **1.3×** | 0.1× |
+| `scan` | 48 | 5.77 | 38 | **1.3×** | 0.2× |
+| `emit` | 25.6 | 1.52 | 16.2 | **1.6×** | 0.1× |
 
 The last three, as steps by themselves, are still worked in Python: faster than
 PyYAML, slower than libyaml.

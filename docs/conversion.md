@@ -30,7 +30,7 @@ compiler or the library changes.
 | Methods, with Party in front against plain Python (`python tests/methods/run.py`) | 51 of 51 calls give the same value, of the same type, and leave the object with the same attributes, on Python 3.12 to 3.15 | all, for more kinds of object |
 | Functions over NumPy arrays, with Party in front against plain Python (`python tests/arrays/run.py`) | 342 of 342 cases give the same value, of the same type, and leave the arrays the same, on arrays of `float64`, `float32`, `int64`, `int32` and `uint8` | all, on more kinds of array |
 | Real projects boosted, same answers as plain Python (`python3 demos/projects/matrix.py`) | 66 of 72 project, framework and Python combinations (the other 6 could not be installed: NumPy 1.26 has no build for Python 3.13 or later) | all |
-| Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 9.5x; float n-body: 33.7x) | |
+| Benchmarks faster than CPython 3.15 (`python3 bench/run.py`) | 13 of 13 (geometric mean 9.4x; float n-body: 34.1x) | |
 
 Syntax handled is not the whole story. Party still fixes one type per variable
 (an int variable cannot later hold a float) and has no big integers, and most

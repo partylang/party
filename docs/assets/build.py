@@ -4,13 +4,17 @@
     python3 docs/assets/build.py
 
 The speed chart is drawn from bench/results.json (written by
-`python3 bench/run.py --json bench/results.json`), so the pictures always
-show measured numbers. The service numbers come from
-demos/shop/measure.py and are recorded in SERVICE below. The banners carry
+`python3 bench/run.py --json bench/results.json`) and the cups' numbers in the
+banners from bench/cups/results.json (`python3 bench/cups/run.py --json
+bench/cups/results.json --chart`, which draws the cups' own chart), so the
+pictures always show measured numbers. The service numbers come from
+demos/shop/measure.py and are recorded in SERVICE below, those of the YAML cup
+from tests/yaml/measure.py, in YAML. The banners carry
 the Party icon, the party popper in icon.svg (public domain, by Sensa:
 https://www.svgrepo.com/svg/434191/party-popper/).
 """
 import json
+import math
 import os
 import re
 from html import escape
@@ -39,13 +43,13 @@ BANNERS = {
     "dark": {"ground": ["#2a0f3f", "#150a1f", "#1f0b2e"], "edge": None,
              "glow": [("#9f00e8", 0.55), ("#e81ca2", 0.30)],
              "name": [("#e100ff", "#ff40bf"), ("#ff40bf", "#ffcb4b"), ("#ffcb4b", None)],
-             "text": "#ffffff", "lead": "#efe7f4", "small": "#b3a7bd",
+             "text": "#ffffff", "shine": "#ffcb4b", "number": ("#ffcb4b", "#ff40bf"), "lead": "#efe7f4", "small": "#b3a7bd",
              "tile": ("#ffffff", 0.045, "#ffffff", 0.10), "tile_a": "#d9d0e0", "tile_b": "#a497ae",
              "terminal": ("#0d0614", "#ffffff", 0.12)},
     "light": {"ground": ["#ffffff", "#fffaf0", "#fdf0f9"], "edge": "#eadcf2",
               "glow": [("#ffcb4b", 0.42), ("#ff40bf", 0.16)],
               "name": [("#7000a3", "#9f00e8"), ("#e81ca2", "#ff4e0d"), ("#ff9214", None)],
-              "text": "#150a1f", "lead": "#2b1a38", "small": "#5a4666",
+              "text": "#150a1f", "shine": "#b80f78", "number": ("#7000a3", "#e81ca2"), "lead": "#2b1a38", "small": "#5a4666",
               "tile": ("#ffffff", 0.75, "#7000a3", 0.16), "tile_a": "#3b2a47", "tile_b": "#5a4666",
               "terminal": ("#150a1f", "#150a1f", 0.0)},
 }
@@ -53,6 +57,9 @@ BANNERS = {
 # Median milliseconds of the shop service's report endpoint over HTTP, from
 # demos/shop/measure.py (the binary `party` builds).
 SERVICE = [("analytics in Python", 322.3), ("analytics compiled by Party", 16.2)]
+
+# Milliseconds to load 100 KB of YAML, from tests/yaml/measure.py.
+YAML = [("PyYAML", 74.562), ("its C library, libyaml", 8.874), ("party.yaml", 0.280)]
 
 # The wordmark's letters, as the logo set draws them (partylang/assets,
 # build.py): strokes, not a font, so a banner shows the same letters on every
@@ -75,6 +82,13 @@ WHAT = {"collatz": "integer loop", "shapes": "overridden methods", "fib": "recur
 def results():
     with open(os.path.join(ROOT, "bench", "results.json")) as f:
         return json.load(f)
+
+
+def cup_times(library):
+    """How many times the speed of a library its cup has: the geometric mean over the whole programs of bench/cups, and how many they are."""
+    with open(os.path.join(ROOT, "bench", "cups", "results.json")) as f:
+        times = [r["times"] for r in json.load(f)["rows"] if r["library"] == library]
+    return math.exp(sum(map(math.log, times)) / len(times)), len(times)
 
 
 def save(name, text):
@@ -149,6 +163,27 @@ def service_chart(theme):
     return "\n".join(out) + "\n"
 
 
+def yaml_chart(theme):
+    t = THEMES[theme]
+    width, height, left, right = 880, 216, 280, 760
+    scale = (right - left) / YAML[0][1]
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+           f'role="img" aria-label="Time to load 100 KB of YAML">',
+           f'<rect width="{width}" height="{height}" rx="14" fill="{t["surface"]}"/>',
+           f'<text x="28" y="38" font-family="{SANS}" font-size="19" font-weight="700" fill="{t["text"]}">'
+           f'Loading YAML: {YAML[0][1] / YAML[2][1]:.0f}× the speed of PyYAML, {YAML[1][1] / YAML[2][1]:.0f}× its C library</text>',
+           f'<text x="28" y="60" font-family="{SANS}" font-size="13" fill="{t["muted"]}">'
+           f'yaml.safe_load of a 100 KB file, the same objects out (lower is better)</text>']
+    for i, (label, ms) in enumerate(YAML):
+        y, w = 88 + i * 38, max(4.0, ms * scale)
+        out.append(f'<text x="28" y="{y + 15}" font-family="{SANS}" font-size="13" fill="{t["text"]}">{escape(label)}</text>')
+        out.append(bar(left, y + 2, w, 16, t["bar"] if i == 2 else t["python"], radius=2 if w < 8 else 4))
+        out.append(f'<text x="{left + w + 8:.1f}" y="{y + 16}" font-family="{SANS}" font-size="13" '
+                   f'font-weight="700" fill="{t["text"]}">{ms:.2g} ms</text>')
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
 def pipeline(theme):
     t = THEMES[theme]
     steps = [("app.py", "your Python", True), ("parse", "Python's own parser", False),
@@ -185,12 +220,12 @@ def pipeline(theme):
 
 def tile(c, x, value, label_a, label_b):
     fill, fill_opacity, stroke, stroke_opacity = c["tile"]
-    return (f'<g transform="translate({x},262)">'
-            f'<rect width="258" height="118" rx="14" fill="{fill}" fill-opacity="{fill_opacity}" stroke="{stroke}" '
+    return (f'<g transform="translate({x},256)">'
+            f'<rect width="258" height="130" rx="16" fill="{fill}" fill-opacity="{fill_opacity}" stroke="{stroke}" '
             f'stroke-opacity="{stroke_opacity}"/>'
-            f'<text x="22" y="62" font-family="{SANS}" font-size="50" font-weight="800" fill="{c["text"]}">{escape(value)}</text>'
-            f'<text x="22" y="86" font-family="{SANS}" font-size="13.5" fill="{c["tile_a"]}">{escape(label_a)}</text>'
-            f'<text x="22" y="104" font-family="{SANS}" font-size="13.5" fill="{c["tile_b"]}">{escape(label_b)}</text></g>')
+            f'<text x="22" y="60" font-family="{SANS}" font-size="54" font-weight="800" letter-spacing="-1" fill="url(#number)">{escape(value)}</text>'
+            f'<text x="22" y="89" font-family="{SANS}" font-size="18" font-weight="700" fill="{c["text"]}">{escape(label_a)}</text>'
+            f'<text x="22" y="111" font-family="{SANS}" font-size="13.5" fill="{c["tile_b"]}">{escape(label_b)}</text></g>')
 
 
 def icon(x, y, size):
@@ -218,12 +253,12 @@ def hero(theme, data, org=False):
     c = BANNERS[theme]
     rows = data["benchmarks"]
     best = max(rows, key=lambda r: r["speedup"])
-    lean = max(rows, key=lambda r: r["cpython_mb"] / r["party_mb"])
+    (torch, torch_programs), (numpy, numpy_programs) = cup_times("torch"), cup_times("numpy")
     tiles = [
-        (f'{best["speedup"]:.0f}×', "faster than CPython", f'on its best benchmark ({best["name"]})'),
-        (f'{data["geometric_mean"]:.1f}×', "faster on average", f'geometric mean, {len(rows)} benchmarks'),
-        (f'{lean["cpython_mb"] / lean["party_mb"]:.0f}×', "less memory", f'{lean["party_mb"]} MB against {lean["cpython_mb"]} MB'),
-        (f'{SERVICE[0][1] / SERVICE[1][1]:.0f}×', "faster API endpoint", "FastAPI service, compiled analytics"),
+        (f'{data["geometric_mean"]:.1f}×', "the speed of Python", f'average of {len(rows)} programs, {best["speedup"]:.0f}× at best'),
+        (f"{torch:.1f}×", "the speed of PyTorch", f"{torch_programs} whole programs, on the CPU"),
+        (f"{numpy:.1f}×", "the speed of NumPy", f"average of {numpy_programs} whole programs"),
+        (f"{YAML[0][1] / YAML[2][1]:.0f}×", "the speed of PyYAML", f"loading 100 KB; {YAML[1][1] / YAML[2][1]:.0f}× its C library"),
     ]
     sub = "Python, compiled straight to ARM64 assembly." if not org else "We compile Python straight to ARM64 assembly."
     stops = ""
@@ -238,11 +273,13 @@ def hero(theme, data, org=False):
     edge = (f'<rect x="0.5" y="0.5" width="1199" height="419" rx="21.5" fill="none" stroke="{c["edge"]}"/>'
             if c["edge"] else "")
     out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" '
-           'aria-label="Party: Python compiled straight to ARM64 assembly">',
+           'aria-label="Party: Python compiled straight to ARM64 assembly. ' + ". ".join(f"{v} {a}" for v, a, _ in tiles) + '">',
            '<defs>',
            f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["ground"][0]}"/>'
            f'<stop offset="0.55" stop-color="{c["ground"][1]}"/><stop offset="1" stop-color="{c["ground"][2]}"/></linearGradient>',
            f'<linearGradient id="party" gradientUnits="userSpaceOnUse" x1="90" y1="400" x2="290" y2="120">{stops}</linearGradient>',
+           f'<linearGradient id="number" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["number"][0]}"/>'
+           f'<stop offset="1" stop-color="{c["number"][1]}"/></linearGradient>',
            glows,
            '<clipPath id="card"><rect width="1200" height="420" rx="22"/></clipPath>',
            '</defs>',
@@ -253,11 +290,11 @@ def hero(theme, data, org=False):
            # the popper's square starts at y=40; at this scale the letters stand on y=144 and the y hangs to
            # y=167, which leaves the line below it clear
            wordmark(55, 40, 0.34, c["text"]),
-           f'<text x="64" y="204" font-family="{SANS}" font-size="27" font-weight="600" fill="{c["lead"]}">{escape(sub)}</text>',
-           f'<text x="64" y="234" font-family="{SANS}" font-size="17" fill="{c["small"]}">No interpreter in the binary. '
-           'Its runtime library is Python too, compiled by itself.</text>',
+           f'<text x="64" y="202" font-family="{SANS}" font-size="27" font-weight="700" fill="{c["lead"]}">{escape(sub)}</text>',
+           f'<text x="64" y="231" font-family="{SANS}" font-size="18.5" font-weight="600" fill="{c["lead"]}">Your NumPy, PyTorch and YAML programs run on it, '
+           f'<tspan fill="{c["shine"]}">unchanged.</tspan></text>',
            # a terminal: dark in both, as terminals are
-           '<g transform="translate(742,58)">',
+           '<g transform="translate(742,50)">',
            f'<rect width="398" height="168" rx="14" fill="{box}" stroke="{box_line}" stroke-opacity="{box_line_opacity}"/>',
            '<circle cx="24" cy="22" r="6" fill="#ff5f57"/><circle cx="44" cy="22" r="6" fill="#febc2e"/>'
            '<circle cx="64" cy="22" r="6" fill="#28c840"/>',
@@ -265,8 +302,8 @@ def hero(theme, data, org=False):
            '<tspan x="24" y="62"><tspan fill="#ffcb4b">$</tspan> party fib.py</tspan>',
            '<tspan x="24" y="88"><tspan fill="#ffcb4b">$</tspan> ./fib</tspan>',
            '<tspan x="24" y="114" fill="#a497ae">14930352</tspan>',
-           '<tspan x="24" y="140"><tspan fill="#ffcb4b">$</tspan> </tspan></text>',
-           '<rect x="46" y="126" width="10" height="18" fill="#ffcb4b"><animate attributeName="opacity" values="1;1;0;0" '
+           '<tspan x="24" y="140"><tspan fill="#ffcb4b">$</tspan> python3 -m party.cups gpt.py</tspan></text>',
+           '<rect x="320" y="126" width="10" height="18" fill="#ffcb4b"><animate attributeName="opacity" values="1;1;0;0" '
            'dur="1.1s" repeatCount="indefinite"/></rect>',
            '</g>']
     for i, (value, a, b) in enumerate(tiles):
@@ -282,6 +319,7 @@ def main():
         save(f"org-banner-{theme}.svg", hero(theme, data, org=True))
         save(f"speed-{theme}.svg", speed_chart(theme, data))
         save(f"service-{theme}.svg", service_chart(theme))
+        save(f"yaml-{theme}.svg", yaml_chart(theme))
         save(f"pipeline-{theme}.svg", pipeline(theme))
 
 

@@ -1,12 +1,12 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-banner-dark.svg">
-    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 34 times faster than CPython on its best benchmark, 9.5 times on average." width="100%">
+    <img src="docs/assets/hero-banner-light.svg" alt="Party: Python compiled straight to ARM64 assembly. 9.4 times the speed of Python on average, 5.0 times PyTorch on the CPU, 2.3 times NumPy, 266 times PyYAML. NumPy, PyTorch and YAML programs run on it unchanged." width="100%">
   </picture>
 </div>
 
 <p align="center">
-  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-9.5%C3%97%20CPython-7000a3?style=for-the-badge" alt="9.5 times the speed of CPython"></a>
+  <a href="docs/performance.md"><img src="https://img.shields.io/badge/speed-9.4%C3%97%20CPython-7000a3?style=for-the-badge" alt="9.4 times the speed of CPython"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/tests-74%20of%2074-2ea44f?style=for-the-badge" alt="74 of 74 tests pass"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Apple%20silicon-macOS-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Apple silicon, macOS"></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9 or newer"></a>
@@ -87,17 +87,16 @@ python3 -m party.cups train.py
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cups-dark.svg">
-  <img src="docs/assets/cups-light.svg" alt="Bar chart of 15 programs: party.torch is 2.9 to 6.9 times as fast as PyTorch, party.numpy 1.0 to 4.3 times as fast as NumPy" width="100%">
+  <img src="docs/assets/cups-light.svg" alt="Bar chart of 15 programs: party.torch is 2.8 to 7.1 times as fast as PyTorch, party.numpy 1.1 to 4.5 times as fast as NumPy" width="100%">
 </picture>
 
 | Cup | Instead of | Speed | The same answers |
 |---|---|---:|---|
-| [party.torch](docs/torch.md) | PyTorch, on the CPU | **5.3×** (five whole programs) | Hugging Face's `transformers` runs the real GPT-2 on it and writes the same text |
+| [party.torch](docs/torch.md) | PyTorch, on the CPU | **5.0×** (five whole programs) | Hugging Face's `transformers` runs the real GPT-2 on it and writes the same text |
 | [party.numpy](docs/numpy.md) | NumPy | **2.3×** (ten whole programs) | 31,611 of 32,827 tests in the chosen files of NumPy's own suite |
-| [party.yaml](docs/yaml.md) | PyYAML | **272×**, and **32×** its C library (loading 100 KB) | 1.5 million random texts and objects, none different |
+| [party.yaml](docs/yaml.md) | PyYAML | **266×**, and **32×** its C library (loading 100 KB) | 1.5 million random texts and objects, none different |
 
-All fifteen programs print the same with the library and with the cup, and one
-is a draw. [Every row](docs/performance.md#the-cups), [notebooks that race
+All fifteen programs print the same with the library and with the cup. [Every row](docs/performance.md#the-cups), [notebooks that race
 them](demos/notebooks/README.md), and what is [still missing](docs/conversion.md).
 On Python 3.11 or newer, an Apple M5 Max in these measurements.
 
@@ -107,19 +106,19 @@ On Python 3.11 or newer, an Apple M5 Max in these measurements.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
-  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 2.0 to 33.7 times faster than CPython 3.15.2" width="100%">
+  <img src="docs/assets/speed-light.svg" alt="Bar chart of 13 benchmarks: Party binaries run 2.0 to 34.1 times faster than CPython 3.15.2" width="100%">
 </picture>
 
 | Benchmark | What it stresses | CPython 3.15.2 | Party | Speedup |
 |---|---|---:|---:|---:|
-| `nbody` | Float arithmetic: planets moving under gravity | 0.670 s | 0.020 s | **33.7×** |
-| `matrix` | Nested lists: matrix multiplication | 0.449 s | 0.015 s | **29.3×** |
-| `collatz` | Integer arithmetic in a tight loop | 2.191 s | 0.076 s | **29.0×** |
-| `shapes` | Method calls that are decided by the object: inheritance | 0.628 s | 0.026 s | **23.9×** |
-| `fib` | Recursive calls | 0.786 s | 0.046 s | **17.2×** |
-| `queens` | Backtracking search: recursion with lists | 1.938 s | 0.186 s | **10.4×** |
+| `nbody` | Float arithmetic: planets moving under gravity | 0.672 s | 0.020 s | **34.1×** |
+| `matrix` | Nested lists: matrix multiplication | 0.454 s | 0.015 s | **30.6×** |
+| `collatz` | Integer arithmetic in a tight loop | 2.208 s | 0.078 s | **28.4×** |
+| `shapes` | Method calls that are decided by the object: inheritance | 0.654 s | 0.027 s | **24.3×** |
+| `fib` | Recursive calls | 0.846 s | 0.049 s | **17.3×** |
+| `queens` | Backtracking search: recursion with lists | 1.920 s | 0.189 s | **10.2×** |
 
-- **9.5× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
+- **9.4× faster** as a geometric mean over all 13 benchmarks; the other 7 are in [Performance](docs/performance.md).
 - **Same output, byte for byte**, checked on every run.
 - **1.5 MB of memory** where CPython needs about 14 MB, for the programs that do not hold much data.
 - **Where it gains least:** sorting, dicts and strings (2.0× to 2.5×). Their time goes into Party's runtime library, which is still simple.
@@ -191,8 +190,8 @@ annotations.
   [party.torch](docs/torch.md), which runs a PyTorch program on Party's own engine.
 - **Cups**: Party's own versions of libraries, under the same names. The same programs with the
   same output run 2.3× as fast on [party.numpy](docs/numpy.md) as on NumPy (ten programs) and
-  5.3× as fast on [party.torch](docs/torch.md) as on PyTorch (five): [the table](docs/performance.md#the-cups).
-  [party.yaml](docs/yaml.md) loads a 100 KB file 270× as fast as PyYAML, 32× as fast as its C library.
+  5.0× as fast on [party.torch](docs/torch.md) as on PyTorch (five): [the table](docs/performance.md#the-cups).
+  [party.yaml](docs/yaml.md) loads a 100 KB file 266× as fast as PyYAML, 32× as fast as its C library.
   See them race in the [notebooks](demos/notebooks/README.md): a GPT that writes Shakespeare 2× sooner, letter for letter the same.
 - **Same output** as plain Python on every Python and framework version
   tried: [the results](demos/projects/RESULTS.md) have each one.

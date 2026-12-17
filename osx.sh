@@ -47,7 +47,7 @@ step "Staging the files..."
 cp -R party "$stage$PREFIX/lib/party/party"
 find "$stage" -name "__pycache__" -type d -prune -exec rm -rf {} +
 find "$stage" -name ".DS_Store" -delete
-cp LICENSE "$stage$PREFIX/lib/party/LICENSE"
+cp LICENSE THIRD-PARTY-NOTICES.md "$stage$PREFIX/lib/party/"
 
 cat > "$stage$PREFIX/bin/party" <<'LAUNCHER'
 #!/bin/sh
@@ -81,7 +81,7 @@ xattr -cr "$stage"
 
 # The package must carry what the repository has: the command, the compiler,
 # its runtime and its library modules. A package without them is a broken release.
-for f in bin/party lib/party/party/cli.py lib/party/party/rt.py lib/party/party/lib/math.py lib/party/party/accel.py; do
+for f in bin/party lib/party/party/cli.py lib/party/party/rt.py lib/party/party/lib/math.py lib/party/party/accel.py lib/party/party/cups.py lib/party/party/torch/__init__.py lib/party/THIRD-PARTY-NOTICES.md $(cd "$SCRIPT_DIR" && ls party/numpy/*.s party/yaml/*.s | sed "s|^|lib/party/|"); do
     [ -f "$stage$PREFIX/$f" ] || { echo "the package is missing $PREFIX/$f" >&2; exit 1; }
 done
 

@@ -782,6 +782,9 @@ def _slow(op, a, b, into):
         return _do1(op - 100, a) if type(a) in _EXACT else _UFUNCS[_ONE[op - 100]](a)
     if not into and (_defers(a, b) or _defers(b, a)):
         return NotImplemented
+    for x in (a, b):                    # something with its own __array_ufunc__, such as a column of pandas, says what comes of it
+        if not isinstance(x, _OURS) and type(x) not in _KNOWN and getattr(type(x), "__array_ufunc__", None) is not None:
+            return _UFUNCS[_TWO[op]](a, b, **({"out": (a,)} if into else {}))
     if op == 3 and (type(b) in (list, tuple, str, bytes) and isinstance(a, generic) or type(a) in (list, tuple, str, bytes) and isinstance(b, generic)):
         row, times = (b, a) if isinstance(a, generic) else (a, b)
         if times.dtype.kind not in "iub":
@@ -3391,6 +3394,8 @@ def imag(a):
 
 
 def around(a, decimals=0, out=None):
+    if _has_own(a, "round"):
+        return a.round(decimals=decimals, out=out)
     a = a if isinstance(a, _OURS) else asarray(a)
     if a.dtype._t == 14:
         return a.round(decimals, out)
@@ -3441,6 +3446,8 @@ def _select(condition, x, y):
 
 
 def clip(a, a_min=None, a_max=None, out=None, *, min=None, max=None):
+    if not isinstance(a, _OURS) and _has_own(a, "clip"):
+        return a.clip(a_min if a_min is not None else min, a_max if a_max is not None else max, out=out)
     return _whole_or(a).clip(a_min if a_min is not None else min, a_max if a_max is not None else max, out)
 
 
@@ -3471,6 +3478,11 @@ def count_nonzero(a, axis=None, *, keepdims=False):
 def _whole_or(a):
     """a itself if it is an array, of a derived class or not; else a as an array."""
     return a if isinstance(a, ndarray) else asarray(a)
+
+
+def _has_own(a, name):
+    """Whether something that is no array has a method of this name, which NumPy's functions then call."""
+    return not isinstance(a, _OURS) and type(a) not in _KNOWN and callable(getattr(a, name, None))
 
 
 def _with_methods(a, name):
@@ -3601,7 +3613,7 @@ def copy(a, order="K", subok=False):
 
 
 def transpose(a, axes=None):
-    a = _whole_or(a)
+    a = a if _has_own(a, "transpose") else _whole_or(a)
     return a.transpose() if axes is None else a.transpose(axes)
 
 
@@ -3941,6 +3953,8 @@ def take(a, indices, axis=None, out=None, mode="raise"):
     """The elements, or the rows along an axis, at some places."""
     if type(a) is not ndarray and isinstance(a, ndarray):
         return a.take(indices, axis, out, mode)
+    if _has_own(a, "take"):
+        return a.take(indices, axis=axis, out=out, mode=mode)
     a, picks = asarray(a), asarray(indices)
     if picks.dtype.kind not in "iub" and not (not picks.size and isinstance(indices, (list, tuple))):
         raise TypeError(f"Cannot cast array data from {picks.dtype!r} to dtype('int64') according to the rule 'safe'")
@@ -3973,6 +3987,8 @@ def take(a, indices, axis=None, out=None, mode="raise"):
 
 def repeat(a, repeats, axis=None):
     """Every element, or every row along an axis, so many times."""
+    if _has_own(a, "repeat"):
+        return a.repeat(repeats, axis=axis)
     a = _whole_or(a)
     if axis is None or not a.ndim and axis in (0, -1):
         a, axis = a.ravel(), 0
@@ -3985,6 +4001,13 @@ def repeat(a, repeats, axis=None):
     if counts.ndim > 1:
         raise ValueError("object too deep for desired array")
     n = a.shape[axis]
+    if counts.size > 64:
+        if counts.size != n:
+            raise ValueError(f"operands could not be broadcast together with shape ({n},) ({counts.size},)")
+        counts = ascontiguousarray(counts.reshape(-1), dtype=int64)
+        if counts.min() < 0:
+            raise ValueError("repeats may not contain negative values.")
+        return a.take(_lib.spread(counts), axis)
     counts = counts.reshape(-1).tolist()
     if len(counts) == 1 and counts[0] >= 0:         # every row as often: a window that repeats each, copied
         dims, steps = list(a.shape), list(a.strides)
@@ -4010,7 +4033,7 @@ def tile(a, reps):
     a = a.reshape((1,) * (len(reps) - a.ndim) + a.shape)
     reps = (1,) * (a.ndim - len(reps)) + reps
     for d, r in enumerate(reps):
-        made = concatenate([a] * r, d) if r != 1 else a
+        made = concatenate([a] * r, d) if r > 1 else a if r else a[(slice(None),) * d + (slice(0),)]
         a = made if made.dtype is a.dtype else made.astype(a.dtype)         # the order of the bytes stays
     return ascontiguousarray(a)
 

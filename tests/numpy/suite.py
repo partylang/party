@@ -13,6 +13,7 @@ is not needed. A name the cup does not have does not stop a file from loading: o
 does a process that dies: the test it was at counts as an error, and the next process goes on after it.
 """
 import argparse
+import concurrent.futures
 import ast
 import builtins
 import contextlib
@@ -44,10 +45,21 @@ USUAL = ["lib/tests", "polynomial/tests", "ma/tests", "linalg/tests", "fft/tests
         "umath", "multiarray", "numeric", "ufunc", "indexing", "shape_base", "einsum", "scalarmath", "dtype")]
 PACKAGE, HOME = "numpy", NUMPY             # whose tests these are: tests/scipy/suite.py puts SciPy here
 MORE_FIXTURES = {}                          # fixtures that belong to no file: name -> a function that makes it
+SHARED = []                                 # functions that give the modules whose fixtures a test module has as well, the nearest last
+JOBS = 1                                    # how many files at once (--jobs)
 MEMORY = 6 << 20        # kilobytes a test process may have
 
 
 # ================================================================ what the tests use of pytest
+
+def signature(function):
+    """inspect.signature, also for annotations with names that only a type checker has."""
+    try:
+        return inspect.signature(function)
+    except NameError:
+        import annotationlib
+        return inspect.signature(function, annotation_format=annotationlib.Format.FORWARDREF)
+
 
 class Skipped(Exception):
     """Raised by a test that does not want to run."""
@@ -209,6 +221,14 @@ class MonkeyPatch:
         old = os.getcwd()
         self.undo_list.append(lambda: os.chdir(old))
         os.chdir(path)
+
+    @contextlib.contextmanager
+    def context(self):
+        patch = MonkeyPatch()
+        try:
+            yield patch
+        finally:
+            patch.undo()
 
     def undo(self):
         while self.undo_list:
@@ -401,6 +421,11 @@ def put_cup_in_place(with_numpy):
 
 # ================================================================ loading a file
 
+def parse(path):
+    """The source of a test file as a tree."""
+    return ast.parse(path.read_text())
+
+
 def load(path):
     """(the names of a test file, its parts that could not be run as [(names of tests, exception)]).
 
@@ -422,7 +447,7 @@ def load(path):
             raise
     builtins.__build_class__ = build
     try:
-        for node in ast.parse(path.read_text()).body:
+        for node in parse(path).body:
             while True:
                 try:
                     exec(compile(ast.Module([node], []), str(path), "exec"), vars(module))
@@ -527,7 +552,8 @@ class Fixtures:
     def __init__(self, module, cls, instance, chosen):
         self.instance, self.chosen, self.cleanups, self.made = instance, chosen, [], {}
         self.known = {}
-        for space in (vars(module), *(vars(c) for c in reversed(cls.__mro__))) if cls else (vars(module),):
+        shared = [vars(m) for give in SHARED for m in give(module)]
+        for space in (*shared, vars(module), *(vars(c) for c in reversed(cls.__mro__))) if cls else (*shared, vars(module)):
             for key, value in list(space.items()):
                 about = getattr(value, "_fixture", None)
                 if isinstance(about, dict):
@@ -538,7 +564,7 @@ class Fixtures:
         found = []
         for name in names:
             if name in self.known and name not in found:
-                found += [name, *self.needs(inspect.signature(self.known[name][0]).parameters)]
+                found += [name, *self.needs(signature(self.known[name][0]).parameters)]
         return found
 
     def choices(self, names):
@@ -554,17 +580,26 @@ class Fixtures:
     def _own(self, name):
         f, _ = self.known[name]
         param = self.chosen.get(name)
-        request = types.SimpleNamespace(param=param.values[0] if isinstance(param, Param) else param, getfixturevalue=self.get,
-                                        node=types.SimpleNamespace(name="test"))
+        request = self._request()
+        request.param = param.values[0] if isinstance(param, Param) else param
         special = {"self": self.instance, "cls": self.instance, "request": request}
-        result = f(*(special[p] if p in special else self.get(p) for p in inspect.signature(f).parameters))
+        result = f(*(special[p] if p in special else self.get(p) for p in signature(f).parameters))
         if inspect.isgenerator(result):
             self.cleanups.append(lambda: next(result, None))
             return next(result)
         return result
 
     def _request(self):
-        return types.SimpleNamespace(getfixturevalue=self.get, node=types.SimpleNamespace(name="test"))
+        node = types.SimpleNamespace(name="test", add_marker=self._marked, get_closest_marker=lambda name: None)
+        return types.SimpleNamespace(getfixturevalue=self.get, node=node, applymarker=self._marked, fixturenames=[*self.known, *self.made], config=self._pytestconfig())
+
+    def _marked(self, mark):
+        """A test that says of itself that it fails, or is to be skipped."""
+        if getattr(mark, "name", "") in ("xfail", "skip"):
+            raise Skipped("marked so while it ran")
+
+    def _pytestconfig(self):
+        return types.SimpleNamespace(getoption=lambda name, default=None: default, getini=lambda name: None)
 
     def _tmp_path(self):
         path = pathlib.Path(tempfile.mkdtemp())
@@ -596,28 +631,38 @@ class TimedOut(BaseException):
     """Raised in a test that takes too long."""
 
 
+class _Everything:
+    def __contains__(self, name):
+        return True
+
+
 def runs(module, name, cls, function, marks):
     """The runs of one test: (name, a function that does it, its marks)."""
-    wanted = [p for p in inspect.signature(function).parameters.values() if p.default is p.empty and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)]
+    wanted = [p for p in signature(function).parameters.values() if p.default is p.empty and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)]
     is_method = cls is not None and not isinstance(inspect.getattr_static(cls, function.__name__, None), staticmethod)
+    takes = {p.name for p in signature(function).parameters.values()} if not any(p.kind == p.VAR_KEYWORD for p in signature(function).parameters.values()) else _Everything()
     wanted = [p.name for p in wanted][1 if is_method else 0:]
     used = [m.args for m in marks if m.name == "usefixtures"]
     shelf = Fixtures(module, cls, None, {})
     autos = [n for n, (_, about) in shelf.known.items() if about["autouse"]]
-    choices = shelf.choices([*autos, *(n for names in used for n in names), *wanted])
+    rows = list(cases(marks))
+    given = set(rows[0][0]) if rows else set()              # what parametrize gives is no fixture here, even if one has that name
+    choices = shelf.choices([*autos, *(n for names in used for n in names), *(n for n in wanted if n not in given)])
 
-    for k, ((args, more), choice) in enumerate(itertools.product(cases(marks), choices)):
+    for k, ((args, more), choice) in enumerate(itertools.product(rows, choices)):
         def run(args=args, choice=choice):
             lack = missing_in(args) or missing_in(choice)
             if lack is not None:
                 raise NotInCup(f"{lack._name} is not in the cup")
             instance = cls() if cls and not hasattr(cls, "assertEqual") else cls(function.__name__) if cls else None
             fixtures = Fixtures(module, cls, instance, choice)
+            fixtures.made.update(args)                          # (a fixture may ask for what parametrize gives)
+            args = {k: v for k, v in args.items() if k in takes}
             try:
                 for setup in ("setup_class", "setup_method", "setUp"):
                     if hasattr(instance, setup):
                         f = getattr(instance, setup)
-                        f(*([function] if setup == "setup_method" and len(inspect.signature(f).parameters) else []))
+                        f(*([function] if setup == "setup_method" and len(signature(f).parameters) else []))
                 for n in [*autos, *(n for names in used for n in names)]:
                     fixtures.get(n)
                 found = {n: fixtures.get(n) for n in wanted if n not in args}
@@ -627,7 +672,8 @@ def runs(module, name, cls, function, marks):
                 for teardown in ("teardown_method", "tearDown"):
                     if hasattr(instance, teardown):
                         getattr(instance, teardown)()
-        yield f"{name}[{k}]" if args or choice else name, run, marks + more
+        chosen = [m for param in choice.values() if isinstance(param, Param) for m in param.marks]
+        yield f"{name}[{k}]" if args or choice else name, run, marks + more + chosen
 
 
 def skipped_by(marks):
@@ -651,13 +697,18 @@ def apply_filters(marks):
                     warnings.filterwarnings(action, re.escape(message), kind)
 
 
+def in_place(mode):
+    """The cup instead of the library."""
+    put_cup_in_place(mode == "with-numpy")
+
+
 def one_file(path, mode, done, out, limit):
     """Run the tests of a file that are not in `done`, writing a line of JSON before and after each."""
     if mode != "real":
-        put_cup_in_place(mode == "with-numpy")
+        in_place(mode)
     sys.modules["pytest"] = pytest_module()
-    sys.meta_path.insert(0, Finder({}, None)) if mode == "real" and importlib.util.find_spec("hypothesis") is None else None
-    if mode == "real":
+    if mode == "real" and "hypothesis" not in sys.modules and importlib.util.find_spec("hypothesis") is None:
+        sys.meta_path.insert(0, Finder({}, None))
         sys.meta_path[0].find_spec = lambda name, path=None, target=None: (
             importlib.machinery.ModuleSpec(name, sys.meta_path[0], is_package=True) if name.split(".")[0] == "hypothesis" else None)
 
@@ -812,6 +863,7 @@ def main():
     parser.add_argument("--causes", type=int, default=40)
     parser.add_argument("--save")
     parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--jobs", type=int, default=JOBS)
     for name in ("--one", "--mode", "--done", "--log"):
         parser.add_argument(name, help=argparse.SUPPRESS)
     options = parser.parse_args()
@@ -823,9 +875,12 @@ def main():
     mode = "real" if options.real else "with-numpy" if options.with_numpy else "alone"
     kinds, everything, sums = ("passed", "failed", "error", "skipped"), [], dict.fromkeys(("passed", "failed", "error", "skipped"), 0)
     print(f"{'file':44}{'passed':>8}{'failed':>8}{'errors':>8}{'skipped':>8}   share of those run")
-    for path in files_of(options.files):
+    paths = list(files_of(options.files))
+    if options.jobs > 1:                        # the longest first, so that the last ones do not hold everything up
+        paths.sort(key=lambda p: -p.stat().st_size)
+    pool = concurrent.futures.ThreadPoolExecutor(options.jobs)
+    for path, results in zip(paths, pool.map(lambda p: run_file(p, mode, options.limit), paths)):
         name = str(path.relative_to(HOME))
-        results = run_file(path, mode, options.limit)
         everything += [{"file": name, **r} for r in results]
         counts = {k: sum(r["outcome"] == k for r in results) for k in kinds}
         for k in kinds:

@@ -45,7 +45,7 @@ statement and all 29 kinds of expression in Python 3.15's grammar, from
 
 ## Get Party
 
-**[Download the installer for macOS](https://github.com/partylang/party/releases/latest/download/party-0.2.0.pkg)**
+**[Download the installer for macOS](https://github.com/partylang/party/releases/latest/download/party-0.3.1.pkg)**
 (Apple silicon; signed and notarized). It puts the `party` command in
 `/usr/local/bin`. Party needs `python3` and `cc`, which Apple's command line
 tools provide: `xcode-select --install`.

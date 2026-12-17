@@ -17,6 +17,7 @@ import collections as _collections
 import collections.abc as _abc
 import contextlib as _contextlib
 import csv as _csv
+import functools as _functools
 import itertools as _itertools
 import numbers as _numbers
 import operator as _operator
@@ -2595,21 +2596,60 @@ def convolve(a, v, mode='full'):
     return _correlation(a, v, mode)
 
 
-def _interp_line(x, xp, fp, left, right):
+@_functools.cache
+def _points(name, *kinds):
+    import ctypes as ct
+    import os
+    from .. import accel
+    f = getattr(ct.PyDLL(accel.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_points.py"))._lib._name), "pyx_" + name)
+    f.argtypes, f.restype = [getattr(ct, k) for k in kinds], None
+    return f
+
+
+def quick_order(keys):
+    """The places of int64 numbers in order, equal ones as numpy.argsort (an introsort) leaves them; np.argsort of this cup keeps
+    them in their own order."""
+    keys = np.ascontiguousarray(keys, dtype=np.int64)
+    n = keys.shape[0]
+    if n <= 16:                                         # (so few are sorted by inserting, which keeps equal ones in their order)
+        return np.argsort(keys, kind="stable")
+    sample = np.sort(keys[::n // 256]) if n > 4096 else keys[:0]
+    if not (sample[1:] == sample[:-1]).any():           # without equal ones there is only one order, and np.argsort finds it faster
+        order = np.argsort(keys, kind="stable")
+        ordered = keys[order]
+        if not (ordered[1:] == ordered[:-1]).any():
+            return order
+    out = np.empty(n, np.int64)
+    _points("quick", *["c_int64"] * 3)(np._f_address(keys), n, np._f_address(out))
+    return out
+
+
+def spread(counts):
+    """The number of each count as often as it says (int64, none of them negative)."""
+    out = np.empty(int(counts.sum()), np.int64)
+    _points("spread", *["c_int64"] * 3)(np._f_address(counts), counts.shape[0], np._f_address(out))
+    return out
+
+
+def in_whole(v):
+    """Numbers as int64 that sort as they do (no nan)."""
+    if v.dtype.kind == "f":
+        bits = (v.astype(np.float64) + 0.0).view(np.int64)
+        return np.where(bits < 0, bits ^ np.iinfo(np.int64).max, bits)
+    if v.dtype.kind == "u" and v.dtype.itemsize == 8:
+        return (v ^ np.uint64(1 << 63)).view(np.int64)
+    return v.astype(np.int64)
+
+
+def _interp_line(x, xp, fp, left, right, turned=False):
     """The straight lines through the points (xp, fp) read off at `x`; `left` and `right` outside the points."""
-    count = xp.shape[0]
-    if count == 1:
-        return np.where(x < xp[0], left, np.where(x > xp[0], right, fp[0]))
-    j = np.minimum(np.maximum(np.searchsorted(xp, x, side="right") - 1, 0), count - 2)
-    x0, x1, y0, y1 = np.take(xp, j), np.take(xp, j + 1), np.take(fp, j), np.take(fp, j + 1)
-    slope = (y1 - y0) / (x1 - x0)
-    y = slope * (x - x0) + y0
-    from_right = slope * (x - x1) + y1
-    y = np.where(np.isnan(y), np.where(np.logical_and(np.isnan(from_right), y0 == y1), y0, from_right), y)
-    y = np.where(x == x0, y0, y)
-    y = np.where(x == xp[-1], fp[-1], y)
-    y = np.where(x < xp[0], left, np.where(x > xp[-1], right, y))
-    return np.where(np.isnan(x), x, y)
+    shape = np.shape(x)
+    x, xp, fp = (np.ascontiguousarray(v, dtype=np.float64) for v in (x, xp, fp))
+    out = np.empty(shape, np.float64)
+    ends = np.array([left, right], np.float64).view(np.int64).tolist()
+    at = np._f_address
+    _points("lines", *["c_int64"] * 7, "c_bool", "c_int64")(at(x), x.size, at(xp), at(fp), xp.shape[0], *ends, turned, at(out))
+    return out
 
 
 def _safely(given, want):
@@ -2637,7 +2677,7 @@ def interp(x, xp, fp, left=None, right=None, period=None):
         if xp.shape[0] != fp.shape[0]:
             raise ValueError("fp and xp are not of the same length")
         x, xp = x % period, xp % period
-        order = np.argsort(xp)
+        order = quick_order(in_whole(xp)) if not np.isnan(xp).any() else np.argsort(xp)
         xp, fp = np.take(xp, order), np.take(fp, order)
         xp = np.concatenate((xp[-1:] - period, xp, xp[0:1] + period))
         fp = np.concatenate((fp[-1:], fp, fp[0:1]))
@@ -2651,7 +2691,11 @@ def interp(x, xp, fp, left=None, right=None, period=None):
     left = fp[0] if left is None else left
     right = fp[-1] if right is None else right
     if is_complex:
-        y = _interp_line(x, xp, fp.real, left.real, right.real) + _interp_line(x, xp, fp.imag, left.imag, right.imag) * 1j
+        y = np.empty(x.shape, np.complex128)
+        y.real = _interp_line(x, xp, fp.real, left.real, right.real, True)
+        y.imag = _interp_line(x, xp, fp.imag, left.imag, right.imag, True)
+        if xp.shape[0] > 1:
+            y.imag[np.isnan(x)] = 0.0
     else:
         y = _interp_line(x, xp, fp, left, right)
     return y[()]
